@@ -303,11 +303,14 @@ export class BezierTool extends BaseTool {
         totalLength: path.length.toFixed(2),
         closed
       }));
-    } else {
-      if (path) path.remove();
-      this.logTagged(logs.discarded);
+      this.utils.hud.clear();
+      this.paper.view.update();
+      this.completeTool();
+      return;
     }
 
+    if (path) path.remove();
+    this.logTagged(logs.discarded);
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();

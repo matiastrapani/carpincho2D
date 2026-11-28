@@ -80,12 +80,8 @@ espesores y zoom, escalar bordes?
   [x] ver barras de desplazamiento en capas
 
 no permitir la seleccion de imagen como elemento en trim/extend
-menu de superposicion de entidades en seleccion de herramientas
+menu de superposicion de entidades en seleccion de herramientas trim/extend
 resolver que hacer con la opacidad en capa
-cambiar la ventana de aviso al iniciar nuevo documento
+cambiar la ventana de aviso al crear nuevo documento
 implementar clases para las entidades
 mejorar el nombre de las entidades agregando para separar el tag #
-
-
-color salida de distancia y punto coordenadas, agregar decimales
-no cambia la herramienta en toolbar

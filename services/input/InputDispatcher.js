@@ -68,6 +68,15 @@ export class InputDispatcher {
 
     const isCtrlOrCmd = e.ctrlKey || e.metaKey;
 
+    // 1b. Permitir que la herramienta activa intercepte Tab (ej. ciclar soluciones) antes de pointsOn
+    if ((e.key === 'Tab' || e.code === 'Tab') && activeTool && typeof activeTool.onKeyDown === 'function') {
+      if (activeTool.onKeyDown(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    }
+
     // 2. Teclas de función hardware (F2 Consola, F3 Snap, F4 Extents, F7 Grid, F8 Ortho, F9 Grid Snap, F10/F11 Nodos)
     if (this._handleFunctionKeys(e, cadUtils)) {
       return;
@@ -199,7 +208,11 @@ export class InputDispatcher {
     // 5. Delegar primero a la herramienta activa si intercepta la tecla
     if (activeTool && typeof activeTool.onKeyDown === 'function') {
       const handled = activeTool.onKeyDown(e);
-      if (handled) return;
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
     }
 
     // 6. Re-evaluar cursor dinámico al presionar Shift (Ortho)

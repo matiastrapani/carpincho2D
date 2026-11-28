@@ -24,6 +24,7 @@ export const CAD_THEME = {
   // Línea auxiliar elastizada de trazado activo
   rubberBand: {
     strokeColor: '#34d399',
+    invalidStrokeColor: '#ef4444',
     dashArrayPx: [2, 2]
   },
 

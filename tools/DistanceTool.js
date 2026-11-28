@@ -81,6 +81,10 @@ export class DistanceTool extends BaseTool {
     return null;
   }
 
+  _formatExact(value) {
+    return String(Object.is(value, -0) ? 0 : value);
+  }
+
   _advanceToPoint(targetPt, { logInput = false } = {}) {
     const cm = this.utils.consoleManager;
     const logs = CAD_CATALOG.tools.distance.logs;
@@ -93,7 +97,7 @@ export class DistanceTool extends BaseTool {
       return;
     }
 
-    if (this.startPoint.getDistance(targetPt) < 0.001) {
+    if (this.startPoint.getDistance(targetPt) === 0) {
       this.logTagged(logs.samePoint);
       return;
     }
@@ -101,18 +105,16 @@ export class DistanceTool extends BaseTool {
     if (logInput) cm?.logStepInput?.(this.formatCoords(targetPt));
 
     const { distance, dx, dy, angleDeg } = this._computeMetrics(this.startPoint, targetPt);
-    const cleanDx = dx === 0 ? 0 : dx;
-    const cleanDy = dy === 0 ? 0 : dy;
 
     this.logTaggedResult(logs.measured({
-      distance: distance.toFixed(2),
-      dx: cleanDx.toFixed(2),
-      dy: cleanDy.toFixed(2),
-      angle: angleDeg.toFixed(1)
+      distance: this._formatExact(distance),
+      dx: this._formatExact(dx),
+      dy: this._formatExact(dy),
+      angle: this._formatExact(angleDeg)
     }));
 
     this.resetMeasurement(false);
-    this.exitToSelect();
+    this.completeTool();
   }
 
   onMouseDown(event) {

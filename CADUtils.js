@@ -27,7 +27,7 @@ import { CanvasViewportManager } from './services/CanvasViewportManager.js';
 import { SelectionRenderEngine } from './services/renderers/SelectionRenderEngine.js';
 import { InputDispatcher } from './services/input/InputDispatcher.js';
 import { CADIOService } from './services/io/IOService.js';
-import { getToolCatalogEntry } from './config/cadCatalog.js';
+import { getToolCatalogEntry, normalizeCommandKey } from './config/cadCatalog.js';
 
 
 import { CAD_THEME } from './config/cadTheme.js';
@@ -203,7 +203,7 @@ export class CADUtils {
   }
 
   // Selección de herramienta con registro automático en consola
-  setTool(toolName) {
+  setTool(toolName, options = {}) {
     const previousTool = this.currentToolMode;
     this.isChangingTool = true;
     this.currentToolMode = toolName;
@@ -230,6 +230,10 @@ export class CADUtils {
       this.lastActiveToolMode = toolName;
     }
 
+    // 1. Limpiar y cerrar la herramienta saliente ANTES de abrir el grupo de consola de la entrante
+    this.toolManager.setTool(toolName, options);
+
+    // 2. Actualizar grupos de consola para la herramienta entrante
     if (this.consoleManager) {
       if (toolName === 'select' || isPanMode) {
         this.consoleManager.endCommandGroup?.();
@@ -248,13 +252,8 @@ export class CADUtils {
         }
         this.consoleManager._skipNextToolEcho = false;
         this.consoleManager.state = 'COMMAND_ACTIVE';
+        this.consoleManager.focusInput?.();
       }
-    }
-
-    this.toolManager.setTool(toolName);
-
-    if (this.consoleManager && toolName !== 'select' && !isPanMode) {
-      this.consoleManager.focusInput?.();
     }
 
     this.isChangingTool = false;
@@ -412,7 +411,8 @@ export class CADUtils {
     ignoreEntities = null,
     selectedPointsCoords = null,
     disableFromPoint = false,
-    osnapMode = null
+    osnapMode = null,
+    selfEndpointEntity = null
   } = {}) {
     const effectiveOrtho = Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift);
     const hasOrigin = Boolean(fromPoint);
@@ -423,6 +423,7 @@ export class CADUtils {
     if (selectedPointsCoords) osnapOptions.selectedPointsCoords = selectedPointsCoords;
     if (disableFromPoint) osnapOptions.disableFromPoint = true;
     if (osnapMode) osnapOptions.osnapMode = osnapMode;
+    if (selfEndpointEntity) osnapOptions.selfEndpointEntity = selfEndpointEntity;
 
     const osnap = this.service.calculateOsnap(
       rawPoint,

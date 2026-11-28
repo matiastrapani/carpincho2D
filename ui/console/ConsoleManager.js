@@ -365,11 +365,7 @@ export class ConsoleManager {
       (this.utils.currentToolMode && this.utils.currentToolMode !== 'select');
 
     if (isCommandRunning) {
-      const tag = this._getActiveCommandTag();
-      const cancelMsg = tag ? `${tag} ${CAD_CATALOG.system.cancelled}` : CAD_CATALOG.system.cancelled;
-      this.logSystem(cancelMsg);
-      this.endCommandGroup();
-      this.utils.setTool('select');
+      this.utils.setTool('select', { reason: 'cancelled' });
       const canvas = this.utils.canvasElement || document.getElementById('cadCanvas');
       if (canvas) canvas.focus();
       return;

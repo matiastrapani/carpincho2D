@@ -20,6 +20,10 @@ export class PointCoordsTool extends BaseTool {
     this.setStep(CAD_CATALOG.tools.point_coords.prompts.pick);
   }
 
+  _formatExact(value) {
+    return String(Object.is(value, -0) ? 0 : value);
+  }
+
   _inspectPoint(pt, { logInput = false } = {}) {
     if (!pt) return;
 
@@ -28,12 +32,12 @@ export class PointCoordsTool extends BaseTool {
       this.utils.consoleManager?.logStepInput?.(this.formatCoords(pt));
     }
 
-    const x = (pt.x === 0 ? 0 : pt.x).toFixed(2);
-    const y = (pt.y === 0 ? 0 : -pt.y).toFixed(2);
+    const x = this._formatExact(pt.x);
+    const y = this._formatExact(-pt.y);
 
     this.logTaggedResult(logs.measured({ x, y }));
     this.utils.hud.clear();
-    this.exitToSelect();
+    this.completeTool();
   }
 
   onMouseDown(event) {

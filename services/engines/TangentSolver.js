@@ -63,6 +63,18 @@ function isTrulyCurved(curve) {
 }
 
 export class TangentSolver {
+  static _resolvePaper(entity, cadService = null) {
+    const scope =
+      cadService?.paper ||
+      cadService?.utils?.paper ||
+      entity?.project?._scope ||
+      (typeof paper !== 'undefined' ? paper : null);
+    if (!scope) {
+      throw new Error('TangentSolver: instancia de Paper.js no disponible.');
+    }
+    return scope;
+  }
+
   /**
    * Busca una entidad con geometría curva bajo `point` (círculos, splines, Bézier o tramos curvos de polilíneas mixtas).
    * Devuelve la entidad y el punto proyectado sobre su tramo curvo más cercano, o `null` si no aplica.
@@ -70,6 +82,7 @@ export class TangentSolver {
   static pickCurvedTargetAt(cadService, point, tolerance, layerManager = null) {
     if (!cadService?.entities || !point) return null;
 
+    const paperLib = this._resolvePaper(null, cadService);
     let bestHit = null;
     let bestDist = tolerance;
 
@@ -89,7 +102,7 @@ export class TangentSolver {
 
         if (distToEdge <= bestDist) {
           const angle = distFromCenter > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
-          const snapPt = new paper.Point(
+          const snapPt = new paperLib.Point(
             center.x + radius * Math.cos(angle),
             center.y + radius * Math.sin(angle)
           );
@@ -99,7 +112,7 @@ export class TangentSolver {
         continue;
       }
 
-      if ((ent instanceof paper.Path || ent instanceof paper.CompoundPath) && (ent.curves?.length || ent.children?.length)) {
+      if ((ent instanceof paperLib.Path || ent instanceof paperLib.CompoundPath) && (ent.curves?.length || ent.children?.length)) {
         const { curves } = this._collectCurvedSegments(ent);
         if (curves.length === 0) continue;
 
@@ -133,25 +146,31 @@ export class TangentSolver {
       kind: hit.kind,
       lastPoint: hit.point.clone(),
       lastAngle: hit.angle ?? null,
-      lastOffset: hit.offset ?? null
+      lastOffset: hit.offset ?? null,
+      branchIndex: 0
     };
   }
 
   /**
-   * Calcula el punto de tangencia exacto sobre `tracker.entity` hacia `targetPoint`.
-   * Si desde `targetPoint` NO existe tangente válida, devuelve `null` y conserva `tracker.lastPoint`.
+   * Calcula todas las soluciones tangentes hacia `targetPoint`, ordenadas por continuidad
+   * respecto a la rama activa. `branchOffset` permite ciclar con Tab entre soluciones.
    */
-  static solveStep(tracker, targetPoint) {
+  static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
     if (!tracker?.entity || !targetPoint) return null;
 
     if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity) {
-      return this._solveCircleAnalytic(tracker, targetPoint);
+      return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleNext });
     }
 
-    return this._solvePathNumeric(tracker, targetPoint);
+    return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleNext });
   }
 
-  static _solveCircleAnalytic(tracker, targetPoint) {
+  static solveStep(tracker, targetPoint) {
+    const res = this.solveAllSteps(tracker, targetPoint, { commit: true, cycleNext: false });
+    return res ? res.active : null;
+  }
+
+  static _solveCircleAnalyticAll(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
     const circle = tracker.entity;
     const center = circle.position;
     const radius = circle.data?.radius || (circle.bounds.width / 2);
@@ -160,30 +179,54 @@ export class TangentSolver {
     const dy = targetPoint.y - center.y;
     const dist = Math.hypot(dx, dy);
 
-    // Dentro o sobre la circunferencia no existe tangente real
     if (dist <= radius + 1e-6) {
       return null;
     }
 
+    const paperLib = this._resolvePaper(circle);
     const alpha = Math.acos(Math.min(1, radius / dist));
     const baseAngle = Math.atan2(dy, dx);
-    const candidates = [baseAngle + alpha, baseAngle - alpha];
+    const ordered = [baseAngle - alpha, baseAngle + alpha]
+      .map((a) => ((a % TWO_PI) + TWO_PI) % TWO_PI)
+      .sort((a, b) => a - b)
+      .map((angle) => ({
+        angle,
+        point: new paperLib.Point(
+          center.x + radius * Math.cos(angle),
+          center.y + radius * Math.sin(angle)
+        )
+      }));
 
-    let chosenAngle = candidates[0];
+    let idx = 0;
     if (tracker.lastAngle !== null && tracker.lastAngle !== undefined) {
-      const diff0 = shortestAngleDiff(candidates[0], tracker.lastAngle);
-      const diff1 = shortestAngleDiff(candidates[1], tracker.lastAngle);
-      chosenAngle = diff0 <= diff1 ? candidates[0] : candidates[1];
+      let bestDiff = Infinity;
+      ordered.forEach((cand, i) => {
+        const diff = shortestAngleDiff(cand.angle, tracker.lastAngle);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          idx = i;
+        }
+      });
     }
 
-    const tanPt = new paper.Point(
-      center.x + radius * Math.cos(chosenAngle),
-      center.y + radius * Math.sin(chosenAngle)
-    );
+    if (cycleNext && ordered.length > 1) {
+      idx = (idx + 1) % ordered.length;
+    }
 
-    tracker.lastAngle = chosenAngle;
-    tracker.lastPoint = tanPt.clone();
-    return tanPt;
+    const chosen = ordered[idx];
+    const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
+
+    if (commit || cycleNext) {
+      tracker.lastAngle = chosen.angle;
+      tracker.lastPoint = chosen.point.clone();
+    }
+
+    return {
+      active: chosen.point.clone(),
+      alternatives,
+      activeIndex: idx,
+      total: ordered.length
+    };
   }
 
   /**
@@ -256,12 +299,12 @@ export class TangentSolver {
     return 0.5 * (a + b);
   }
 
-  static _solvePathNumeric(tracker, targetPoint) {
+  static _solvePathNumericAll(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
     const { curves, totalLength, closed } = this._collectCurvedSegments(tracker.entity);
     if (!curves.length) return null;
 
-    const SAMPLES = 32;
-    const candidates = [];
+    const SAMPLES = 48;
+    const rawCandidates = [];
 
     for (const entry of curves) {
       const { curve, startOffset, length } = entry;
@@ -276,8 +319,11 @@ export class TangentSolver {
           const rootT = this._refineRoot(curve, prevT, currT, prevF, currF, targetPoint);
           const rootPt = curve.getPointAtTime(rootT);
           if (rootPt && rootPt.getDistance(targetPoint) > 1e-4) {
-            const offset = startOffset + getCurveOffsetAtTime(curve, rootT, length);
-            candidates.push({ point: rootPt, offset });
+            const isDup = rawCandidates.some((c) => c.point.getDistance(rootPt) < 1e-2);
+            if (!isDup) {
+              const offset = startOffset + getCurveOffsetAtTime(curve, rootT, length);
+              rawCandidates.push({ point: rootPt, offset });
+            }
           }
         }
 
@@ -286,25 +332,42 @@ export class TangentSolver {
       }
     }
 
-    if (candidates.length === 0) {
+    if (rawCandidates.length === 0) {
       return null;
     }
 
-    let best = candidates[0];
+    const ordered = rawCandidates.sort((a, b) => a.offset - b.offset);
+
+    let idx = 0;
     if (tracker.lastOffset !== null && tracker.lastOffset !== undefined && totalLength > 0) {
       let bestDelta = Infinity;
-      for (const cand of candidates) {
+      ordered.forEach((cand, i) => {
         let delta = Math.abs(cand.offset - tracker.lastOffset);
         if (closed) delta = Math.min(delta, totalLength - delta);
         if (delta < bestDelta) {
           bestDelta = delta;
-          best = cand;
+          idx = i;
         }
-      }
+      });
     }
 
-    tracker.lastOffset = best.offset;
-    tracker.lastPoint = best.point.clone();
-    return best.point.clone();
-  } 
+    if (cycleNext && ordered.length > 1) {
+      idx = (idx + 1) % ordered.length;
+    }
+
+    const chosen = ordered[idx];
+    const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
+
+    if (commit || cycleNext) {
+      tracker.lastOffset = chosen.offset;
+      tracker.lastPoint = chosen.point.clone();
+    }
+
+    return {
+      active: chosen.point.clone(),
+      alternatives,
+      activeIndex: idx,
+      total: ordered.length
+    };
+  }
 }

@@ -91,6 +91,8 @@ export class TrimTool extends BaseTool {
   _finishTool() {
     if (this.sessionCutCount > 0) {
       this.logTagged(CAD_CATALOG.tools.trim.logs.finished);
+      this.completeTool();
+      return;
     }
     this.exitToSelect();
   }
@@ -247,8 +249,8 @@ export class TrimTool extends BaseTool {
     this.utils.hud.clear();
   }
 
-  exitToSelect() {
+  exitToSelect(reason = 'cancelled') {
     this.cancel();
-    super.exitToSelect();
+    super.exitToSelect(reason);
   }
 }

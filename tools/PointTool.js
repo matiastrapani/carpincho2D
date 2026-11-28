@@ -190,7 +190,7 @@ export class PointTool extends BaseTool {
   _finishPointMode() {
     if (this.lastInsertedPoint) {
       this.logTagged(CAD_CATALOG.tools.point.logs.finished);
-      this.exitToSelect();
+      this.completeTool();
       return;
     }
     if (this.utils.consoleManager) {
@@ -207,16 +207,18 @@ export class PointTool extends BaseTool {
       return;
     }
 
+    const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
+    const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+
     if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
-      this.divisionSelector.executeDivision(() => this.exitToSelect());
+      this.divisionSelector.executeDivision(exitWithReason);
     } else if (this.divisionSelector.step === 'input') {
-      this.divisionSelector.acceptDefaultValue(
-        (msg, opts) => this._setStepFromLegacyPrompt(msg, opts),
-        () => this.exitToSelect()
-      );
+      if (!this.divisionSelector.acceptDefaultValue(setStepCb, exitWithReason)) {
+        this.divisionSelector.repromptDivisionValue(setStepCb);
+      }
     } else if (this.divisionSelector.step === 'select') {
       if (this.divisionSelector.getTargets().length > 0) {
-        this.divisionSelector.askForDivisionValue((msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
+        this.divisionSelector.askForDivisionValue(setStepCb);
       }
     }
   }
@@ -232,23 +234,24 @@ export class PointTool extends BaseTool {
       return true;
     }
 
+    const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
+    const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+
     if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
-      this.divisionSelector.executeDivision(() => this.exitToSelect());
+      this.divisionSelector.executeDivision(exitWithReason);
       return true;
     }
 
     if (this.divisionSelector.step === 'input') {
-      if (this.divisionSelector.acceptDefaultValue(
-        (msg, opts) => this._setStepFromLegacyPrompt(msg, opts),
-        () => this.exitToSelect()
-      )) {
-        return true;
+      if (!this.divisionSelector.acceptDefaultValue(setStepCb, exitWithReason)) {
+        this.divisionSelector.repromptDivisionValue(setStepCb);
       }
+      return true;
     }
 
     if (this.divisionSelector.step === 'select') {
       if (this.divisionSelector.getTargets().length > 0) {
-        this.divisionSelector.askForDivisionValue((msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
+        this.divisionSelector.askForDivisionValue(setStepCb);
         return true;
       }
     }
@@ -273,26 +276,27 @@ export class PointTool extends BaseTool {
         return true;
       }
 
+      const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
+      const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+
       if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
         if (typeof event.preventDefault === 'function') event.preventDefault();
-        this.divisionSelector.executeDivision(() => this.exitToSelect());
+        this.divisionSelector.executeDivision(exitWithReason);
         return true;
       }
 
       if (this.divisionSelector.step === 'input') {
-        if (this.divisionSelector.acceptDefaultValue(
-          (msg, opts) => this._setStepFromLegacyPrompt(msg, opts),
-          () => this.exitToSelect()
-        )) {
-          if (typeof event.preventDefault === 'function') event.preventDefault();
-          return true;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (!this.divisionSelector.acceptDefaultValue(setStepCb, exitWithReason)) {
+          this.divisionSelector.repromptDivisionValue(setStepCb);
         }
+        return true;
       }
 
       if (this.divisionSelector.step === 'select') {
         if (this.divisionSelector.getTargets().length > 0) {
           if (typeof event.preventDefault === 'function') event.preventDefault();
-          this.divisionSelector.askForDivisionValue((msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
+          this.divisionSelector.askForDivisionValue(setStepCb);
           return true;
         }
       }
@@ -324,7 +328,7 @@ export class PointTool extends BaseTool {
     return this.divisionSelector.handleCommandInput(
       input,
       (msg, opts) => this._setStepFromLegacyPrompt(msg, opts),
-      () => this.exitToSelect()
+      (reason = 'completed') => this.exitToSelect(reason)
     );
   }
 
@@ -358,8 +362,8 @@ export class PointTool extends BaseTool {
     this.resetToolState();
   }
 
-  exitToSelect() {
+  exitToSelect(reason = 'cancelled') {
     this.resetToolState();
-    super.exitToSelect();
+    super.exitToSelect(reason);
   }
 }

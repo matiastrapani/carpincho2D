@@ -220,7 +220,7 @@ export class CircleTool extends BaseTool {
   onConfirmDefault() {
     if (this.centerPoint) return this.commitDefaultRadius();
     if (this.hasCreatedInSession) {
-      this.exitToSelect();
+      this.completeTool();
       return true;
     }
     return false;
@@ -280,7 +280,7 @@ export class CircleTool extends BaseTool {
       }
       if (!this.centerPoint && this.hasCreatedInSession) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
-        this.exitToSelect();
+        this.completeTool();
         return true;
       }
     }
@@ -347,7 +347,7 @@ export class CircleTool extends BaseTool {
     }
 
     if (this.hasCreatedInSession) {
-      this.exitToSelect();
+      this.completeTool();
       return true;
     }
 

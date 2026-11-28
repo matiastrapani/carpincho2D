@@ -247,7 +247,7 @@ export class LineTool extends BaseTool {
       this.service.suppressOsnapUntilLeave?.(this.startPoint);
     }
     this.logTagged(CAD_CATALOG.tools.line.logs.finished);
-    this.exitToSelect();
+    this.completeTool();
   }
 
   onConfirmDefault() {

@@ -245,12 +245,15 @@ export class SplineTool extends BaseTool {
         totalLength: path.length.toFixed(2),
         closed
       }));
-    } else {
-      this.utils.activePath = null;
-      if (path) path.remove();
-      this.logTagged(logs.discarded);
+      this.utils.hud.clear();
+      this.paper.view.update();
+      this.completeTool();
+      return;
     }
 
+    this.utils.activePath = null;
+    if (path) path.remove();
+    this.logTagged(logs.discarded);
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();

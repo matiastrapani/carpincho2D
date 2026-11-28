@@ -163,6 +163,7 @@ export const CAD_CATALOG = {
         end: 'Especifique punto final de la línea tangente'
       },
       options: {
+        nextSolution: { key: 'S', label: 'Siguiente tangente' },
         changeEntity: { key: 'E', label: 'Entidad' }
       },
       logs: {

@@ -131,6 +131,19 @@ export class DivisionSelectionHandler {
     this.utils.consoleManager?.focusInput?.();
   }
 
+  repromptDivisionValue(setStepFn) {
+    if (this.step !== 'input') return false;
+
+    const logs = CAD_CATALOG.tools.divide?.logs;
+    const msg = this.divisionMode === 'distance'
+      ? (logs?.needDistance || 'Debe especificar una distancia de división válida.')
+      : (logs?.needCount || 'Debe especificar un número de segmentos válido (mínimo 2).');
+
+    this._logTagged(msg);
+    this._promptDivisionValue(setStepFn);
+    return true;
+  }
+
   askForDivisionValue(setStepFn) {
     const p = this._getPaper();
     const count = this.syncTargetsCache().length;
@@ -185,7 +198,7 @@ export class DivisionSelectionHandler {
 
     if (parsed.type === 'ACCEPT_DEFAULT') {
       if (!this.acceptDefaultValue(setStepFn, exitToSelectFn)) {
-        exitToSelectFn?.();
+        this._promptDivisionValue(setStepFn);
       }
       return true;
     }
@@ -250,8 +263,11 @@ export class DivisionSelectionHandler {
 
     if (allCreatedPoints.length > 0) {
       this.service.executeCommand(new DivideCommand(this.service, allCreatedPoints));
+      exitToSelectFn?.('completed');
+      return;
     }
-    exitToSelectFn?.();
+
+    exitToSelectFn?.('cancelled');
   }
 
   isEntitySelectable(entity) {

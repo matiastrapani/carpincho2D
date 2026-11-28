@@ -213,7 +213,7 @@ export class MoveTool extends BaseTool {
     this.basePoint = null;
     this.phase = 'SELECT_OBJECTS';
     this._refreshView();
-    this.exitToSelect();
+    this.completeTool();
   }
 
   onUndo() {

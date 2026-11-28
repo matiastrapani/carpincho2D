@@ -328,11 +328,14 @@ export class PolylineTool extends BaseTool {
           ? logs.created({ name, vertexCount, totalLength, closed })
           : `${name} creada${closed ? ' (cerrada)' : ''}: Vértices = ${vertexCount}, Longitud = ${totalLength}`
       );
-    } else {
-      if (path) path.remove();
-      this.logTagged(logs?.discarded || 'Trazado de polilínea descartado.');
+      this.utils.hud.clear();
+      this.paper.view.update();
+      this.completeTool();
+      return;
     }
 
+    if (path) path.remove();
+    this.logTagged(logs?.discarded || 'Trazado de polilínea descartado.');
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();

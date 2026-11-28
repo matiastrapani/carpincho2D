@@ -3,7 +3,9 @@
  */
 
 import {
-  resolveFromPoint, collectExtendedOsnapCandidates
+  resolveFromPoint,
+  collectExtendedOsnapCandidates,
+  getCurveQuadrantCandidates
 } from './OsnapGeometryMath.js';
 import {
   buildRasterContourPath, collectPrimitiveOsnapCandidates
@@ -125,6 +127,37 @@ export class OsnapEngine {
             osnapMode: ignoreContext?.osnapMode || null
           })
         );
+        const selfEndpointEntity = ignoreContext?.selfEndpointEntity || null;
+        if (selfEndpointEntity) {
+          if (snapFilters.endpoint && selfEndpointEntity.segments?.length > 0) {
+            selfEndpointEntity.segments.forEach((seg) => {
+              if (isSelfPoint(seg.point)) return;
+              const dist = seg.point.getDistance(mousePoint);
+              if (dist <= snapRadius) {
+                candidatePoints.push({
+                  point: seg.point.clone(),
+                  type: 'endpoint',
+                  entity: selfEndpointEntity,
+                  dist,
+                  priority: 1
+                });
+              }
+            });
+          }
+
+          if (snapFilters.quadrant && selfEndpointEntity instanceof paper.Path) {
+            const quadCandidates = getCurveQuadrantCandidates(
+              selfEndpointEntity,
+              mousePoint,
+              snapRadius,
+              isSelfPoint,
+              () => false
+            );
+            quadCandidates.forEach((c) => {
+              candidatePoints.push(c.entity ? c : { ...c, entity: selfEndpointEntity });
+            });
+          }
+        }
       } finally {
         rasterContourMap.forEach((contour) => contour.remove());
         rasterContourMap.clear();

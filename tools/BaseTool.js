@@ -150,7 +150,7 @@ export class BaseTool {
     this.paper.view.update();
   }
 
-  resolvePreviewStyle() {
+  resolvePreviewStyle({ valid = true } = {}) {
     const propMgr = this.utils.propertyManager;
     const layerManager = this.utils.layerManager;
     if (!propMgr || !layerManager) {
@@ -162,9 +162,12 @@ export class BaseTool {
     const fallbackColor = CAD_THEME.properties.customFallbackColor;
 
     const isColorByLayer = defaults.color === 'BYLAYER' || !defaults.color;
-    const color = isColorByLayer
+    const baseColor = isColorByLayer
       ? (activeLayer ? activeLayer.color : fallbackColor)
       : defaults.color;
+    const color = valid
+      ? baseColor
+      : (CAD_THEME.rubberBand?.invalidStrokeColor || baseColor);
 
     const isOpacityByLayer = defaults.opacity === 'BYLAYER' || defaults.opacity === undefined;
     const opacity = isOpacityByLayer
@@ -178,9 +181,9 @@ export class BaseTool {
     return { color, opacity, strokeWidth, dashArray };
   }
 
-  syncLineGuide(guideLine, fromPt, toPt) {
+  syncLineGuide(guideLine, fromPt, toPt, { valid = true } = {}) {
     const hudLayer = this.getHudLayer();
-    const style = this.resolvePreviewStyle();
+    const style = this.resolvePreviewStyle({ valid });
 
     let line = guideLine;
     if (!line) {
@@ -349,10 +352,14 @@ export class BaseTool {
     }
   }
 
+  completeTool() {
+    this.exitToSelect('completed');
+  }
+
   /**
    * Quita el foco del input, se lo devuelve al canvas y vuelve al selector
    */
-  exitToSelect() {
+  exitToSelect(reason = 'cancelled') {
     const cmdInput = document.getElementById('cmdInput');
     if (cmdInput) cmdInput.blur();
 
@@ -362,7 +369,8 @@ export class BaseTool {
     if (typeof this.utils.setTool !== 'function') {
       throw new Error('cadUtils.setTool no está disponible.');
     }
-    this.utils.setTool('select');
+
+    this.utils.setTool('select', { reason });
   }
 
   commitNewEntity(entity, baseName, CommandClass = AddEntityCommand) {

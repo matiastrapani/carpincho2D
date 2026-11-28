@@ -88,7 +88,7 @@ export class ToolManager {
     });
   }
 
-  setTool(name) {
+  setTool(name, { reason = 'switched' } = {}) {
     // 1. Limpiar la interfaz (submenús desplegados y botones activos)
     this.updateToolButtonsUI(name);
 
@@ -115,16 +115,39 @@ export class ToolManager {
         }
       : null;
 
-    // 3. Limpieza de la herramienta saliente (invocación automática de cleanup)
-    if (this.activeTool) {
-      if (typeof this.activeTool.cleanup === 'function') {
-        this.activeTool.cleanup();
-      } else if (typeof this.activeTool.cancel === 'function') {
-        this.activeTool.cancel();
+    // 3. Registrar cancelación si sale una herramienta activa sin haber completado su tarea
+    const prevName = this.activeToolName;
+    const prevTool = this.activeTool;
+    const isExitingInteractiveTool =
+      prevTool &&
+      prevName &&
+      prevName !== 'select' &&
+      prevName !== 'pan' &&
+      prevName !== name &&
+      !isPanMode &&
+      reason !== 'completed';
+
+    if (isExitingInteractiveTool && this.utils?.consoleManager) {
+      const cancelText = CAD_CATALOG.system?.cancelled || 'Cancelado.';
+      if (typeof prevTool.logTagged === 'function') {
+        prevTool.logTagged(cancelText);
+      } else {
+        const rawName = prevTool.commandName || this.getToolDisplayName(prevName);
+        const tag = normalizeCommandKey(rawName);
+        this.utils.consoleManager.logSystem(tag ? `[${tag}] ${cancelText}` : cancelText);
       }
     }
 
-    // 4. Restaurar la selección y el estado de edición resguardados en el servicio
+    // 4. Limpieza de la herramienta saliente
+    if (prevTool) {
+      if (typeof prevTool.cleanup === 'function') {
+        prevTool.cleanup();
+      } else if (typeof prevTool.cancel === 'function') {
+        prevTool.cancel();
+      }
+    }
+
+    // 5. Restaurar la selección y el estado de edición resguardados
     if (preservedSelection && preservedSelection.length > 0) {
       this.service.selectedEntities = preservedSelection;
     }
@@ -134,7 +157,7 @@ export class ToolManager {
       this.service.selectedHandles = preservedEditState.selectedHandles;
     }
 
-    // 5. Cambiar a la nueva herramienta y ejecutar su onActivate
+    // 6. Cambiar a la nueva herramienta y ejecutar su onActivate
     this.activeToolName = name;
     this.activeTool = nextTool;
 
