@@ -69,10 +69,6 @@ export class ColorPickerPopover {
     popover.id = 'figmaColorPickerPopover';
     popover.className = 'fixed z-50 bg-[#1e1e24] border border-[#2a2a32] rounded-lg shadow-2xl p-3 w-[260px] text-zinc-300 font-sans text-xs flex flex-col gap-2.5 select-none';
 
-    const topPos = Math.min(rect.bottom + 6, window.innerHeight - 410);
-    const leftPos = Math.max(12, Math.min(rect.left - 210, window.innerWidth - 280));
-    popover.style.top = `${topPos}px`;
-    popover.style.left = `${leftPos}px`;
     popover.innerHTML = ColorPickerTemplate.buildPopoverHTML({
       format: this.format,
       opacity: this.a,
@@ -80,11 +76,27 @@ export class ColorPickerPopover {
     });
 
     document.body.appendChild(popover);
+
+    const margin = 8;
+    const gap = 6;
+    const popoverHeight = popover.offsetHeight || 390;
+    const popoverWidth = popover.offsetWidth || 260;
+
+    let topPos = rect.bottom + gap;
+    if (topPos + popoverHeight > window.innerHeight - margin) {
+      const aboveTop = rect.top - popoverHeight - gap;
+      topPos = aboveTop >= margin ? aboveTop : Math.max(margin, window.innerHeight - popoverHeight - margin);
+    }
+
+    const leftPos = Math.max(margin, Math.min(rect.left - 210, window.innerWidth - popoverWidth - margin));
+    popover.style.top = `${topPos}px`;
+    popover.style.left = `${leftPos}px`;
+
     this.popoverEl = popover;
     this.widgets = new ColorCanvasWidgets(popover);
 
     this._bindEvents();
-    ColorCanvasWidgets.attachModalDrag(popover.querySelector('#cpHeader'), popover, '#cpCloseBtn');
+    this.widgets.bindModalDrag('#cpCloseBtn');
     this.widgets.bindAlphaInput(
       (alpha) => {
         this.opacityChanged = true;
@@ -297,7 +309,7 @@ export class ColorPickerPopover {
     if (this._isClosing) return;
     this._isClosing = true;
 
-    this.widgets?.cancelDrags();
+    this.widgets?.cleanup();
 
     if (this._outsideClickTimer) clearTimeout(this._outsideClickTimer);
     if (this._outsideClickListener) document.removeEventListener('pointerdown', this._outsideClickListener);

@@ -101,11 +101,6 @@ export class ImageController {
 
     if (['nw', 'ne', 'se', 'sw'].includes(gripId)) {
       this._scaleFromCorner(gripId, currentPt, startPt, isShift);
-      return;
-    }
-
-    if (['n', 's', 'e', 'w'].includes(gripId)) {
-      this._stretchFromEdge(gripId, currentPt, isShift);
     }
   }
 
@@ -206,6 +201,19 @@ export class ImageController {
     const val = Math.max(0, Math.min(1, parseFloat(value) || 0));
     this.raster.data.opacityByLayer = isByLayer;
     this.raster.data.baseOpacity = val;
+
+    if (isByLayer) {
+      if (typeof this.layerManager?.applyLayerStylesToItem === 'function') {
+        this.layerManager.applyLayerStylesToItem(this.raster);
+      } else {
+        const layerId = String(this.raster.data?.layerId || '0');
+        const layer = this.layerManager?.layers?.get(layerId);
+        this.raster.opacity = layer?.opacity !== undefined ? layer.opacity : 1.0;
+      }
+      return;
+    }
+
+    this.raster.opacity = val;
   }
 
   applyTransformState(state) {

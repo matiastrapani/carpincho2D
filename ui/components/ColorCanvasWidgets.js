@@ -15,6 +15,16 @@ export class ColorCanvasWidgets {
     this.alphaHandle = popoverEl.querySelector('#cpAlphaHandle');
     this.alphaGradient = popoverEl.querySelector('#cpAlphaGradient');
     this._dragCancelers = [];
+    this._modalDragCleanup = null;
+  }
+
+  bindModalDrag(ignoreSelector = null) {
+    if (typeof this._modalDragCleanup === 'function') {
+      this._modalDragCleanup();
+      this._modalDragCleanup = null;
+    }
+    const headerEl = this.popoverEl?.querySelector('#cpHeader');
+    this._modalDragCleanup = ColorCanvasWidgets.attachModalDrag(headerEl, this.popoverEl, ignoreSelector);
   }
 
   drawSatValCanvas(hue) {
@@ -207,8 +217,16 @@ export class ColorCanvasWidgets {
     this._dragCancelers = [];
   }
 
+  cleanup() {
+    this.cancelDrags();
+    if (typeof this._modalDragCleanup === 'function') {
+      this._modalDragCleanup();
+      this._modalDragCleanup = null;
+    }
+  }
+
   static attachModalDrag(headerEl, modalEl, ignoreSelector = null) {
-    if (!headerEl || !modalEl) return;
+    if (!headerEl || !modalEl) return () => {};
 
     let isDraggingModal = false;
     let startX = 0;
@@ -216,7 +234,7 @@ export class ColorCanvasWidgets {
     let initialLeft = 0;
     let initialTop = 0;
 
-    headerEl.addEventListener('pointerdown', (e) => {
+    const onPointerDown = (e) => {
       if (ignoreSelector && e.target.closest(ignoreSelector)) return;
       isDraggingModal = true;
       startX = e.clientX;
@@ -225,13 +243,13 @@ export class ColorCanvasWidgets {
       initialLeft = rect.left;
       initialTop = rect.top;
       headerEl.setPointerCapture(e.pointerId);
-    });
+    };
 
-    headerEl.addEventListener('pointermove', (e) => {
+    const onPointerMove = (e) => {
       if (!isDraggingModal) return;
       modalEl.style.left = `${initialLeft + (e.clientX - startX)}px`;
       modalEl.style.top = `${initialTop + (e.clientY - startY)}px`;
-    });
+    };
 
     const stopModalDrag = (e) => {
       if (!isDraggingModal) return;
@@ -241,7 +259,17 @@ export class ColorCanvasWidgets {
       } catch (_) {}
     };
 
+    headerEl.addEventListener('pointerdown', onPointerDown);
+    headerEl.addEventListener('pointermove', onPointerMove);
     headerEl.addEventListener('pointerup', stopModalDrag);
     headerEl.addEventListener('pointercancel', stopModalDrag);
+
+    return () => {
+      isDraggingModal = false;
+      headerEl.removeEventListener('pointerdown', onPointerDown);
+      headerEl.removeEventListener('pointermove', onPointerMove);
+      headerEl.removeEventListener('pointerup', stopModalDrag);
+      headerEl.removeEventListener('pointercancel', stopModalDrag);
+    };
   }
 }

@@ -2,6 +2,7 @@
  * ColorMath.js - Funciones puras de conversión entre espacios de color (HEX, RGB, HSL, HSB)
  * y parseo de cadenas ingresadas por el usuario.
  */
+import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class ColorMath {
   static hsbToRgb(h, s, b) {
@@ -41,7 +42,7 @@ export class ColorMath {
       }
       h /= 6;
     }
-    return { h: Math.round(h * 360), s: Math.round(s), b: Math.round(v) };
+    return { h: h * 360, s, b: v };
   }
 
   static hsbToHsl(h, s, b) {
@@ -49,7 +50,7 @@ export class ColorMath {
     b /= 100;
     const l = b * (1 - s / 2);
     const sl = (l === 0 || l === 1) ? 0 : (b - l) / Math.min(l, 1 - l);
-    return { h: Math.round(h), s: Math.round(sl * 100), l: Math.round(l * 100) };
+    return { h, s: sl * 100, l: l * 100 };
   }
 
   static hslToHsb(h, s, l) {
@@ -57,7 +58,7 @@ export class ColorMath {
     l /= 100;
     const b = l + s * Math.min(l, 1 - l);
     const sb = b === 0 ? 0 : 2 * (1 - l / b);
-    return { h: Math.round(h), s: Math.round(sb * 100), b: Math.round(b * 100) };
+    return { h, s: sb * 100, b: b * 100 };
   }
 
   static hsbToHex(h, s, b) {
@@ -85,7 +86,7 @@ export class ColorMath {
   }
   
   static formatDisplay(format, h, s, b) {
-    const pad3 = (n) => String(n).padStart(3, ' ');
+    const pad3 = (n) => String(Math.round(n)).padStart(3, ' ');
     if (format === 'HEX') {
       return ColorMath.hsbToHex(h, s, b).replace('#', '').toUpperCase();
     }
@@ -97,7 +98,7 @@ export class ColorMath {
       const { h: hh, s: ss, l } = ColorMath.hsbToHsl(h, s, b);
       return `${pad3(hh)}, ${pad3(ss)}%, ${pad3(l)}%`;
     }
-    return `${pad3(Math.round(h))}, ${pad3(Math.round(s))}%, ${pad3(Math.round(b))}%`;
+    return `${pad3(h)}, ${pad3(s)}%, ${pad3(b)}%`;
   }
 
   static parseInput(format, rawStr) {
@@ -134,8 +135,9 @@ export class ColorMath {
     };
   }
 
-  static normalizeToHex(color, fallback = '#FFFFFF') {
-    const safeFallback = (typeof fallback === 'string' ? fallback : '#FFFFFF').toUpperCase();
+  static normalizeToHex(color, fallback = CAD_THEME.properties.defaultColor) {
+    const themeDefault = CAD_THEME.properties.defaultColor.toUpperCase();
+    const safeFallback = (typeof fallback === 'string' ? fallback : themeDefault).toUpperCase();
     if (!color) return safeFallback;
 
     if (typeof color === 'string') {
@@ -161,5 +163,5 @@ export class ColorMath {
       return color.toCSS(true).toUpperCase();
     }
     return safeFallback;
-  } 
+  }
 }

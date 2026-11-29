@@ -95,25 +95,25 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] COL-01: Evitar pérdida de precisión por redondeo prematuro en conversiones de `ColorMath`
+## [OK] COL-01: Evitar pérdida de precisión por redondeo prematuro en conversiones de `ColorMath`
 * **Archivo y métodos afectados:** `ui/components/ColorMath.js` -> `rgbToHsb`, `hsbToHsl`, `hslToHsb`, `formatDisplay`.
 * **Problema detectado:** `rgbToHsb`, `hsbToHsl` y `hslToHsb` ejecutan `Math.round()` en los valores internos de retorno (`h`, `s`, `b`, `l`). Al escribir valores en `RGB` o `HSL` o alternar entre pestañas de formato, se acumula error de redondeo y el color se desplaza ligeramente.
 * **Solución requerida:** Mantener precisión decimal en las funciones matemáticas puras (`rgbToHsb`, `hsbToHsl`, `hslToHsb`) y aplicar `Math.round()` únicamente en `formatDisplay()` al formatear la cadena visible en el `<input>`.
 * **Criterio de aceptación:** Convertir un color `HEX -> RGB -> HSL -> HSB -> HEX` mantiene exactamente el mismo valor hexadecimal original sin deriva de tono ni saturación.
 
-## [PENDIENTE] COL-02: Posicionamiento inteligente arriba/abajo en `ColorPickerPopover.render()`
+## [OK] COL-02: Posicionamiento inteligente arriba/abajo en `ColorPickerPopover.render()`
 * **Archivo y método afectados:** `ui/components/ColorPickerPopover.js` -> `ColorPickerPopover.render()`.
 * **Problema detectado:** `topPos` calcula siempre `rect.bottom + 6` clampeado a `window.innerHeight - 410`. Cuando el botón disparador está en la zona inferior del panel lateral, el popover se superpone sobre el propio botón disparador y los controles vecinos.
 * **Solución requerida:** Medir la altura real del popover tras insertarlo (`popover.offsetHeight`) y posicionarlo por encima de `anchorEl` (`rect.top - height - 6`) cuando no haya espacio suficiente debajo, manteniendo el clamp seguro dentro del viewport.
 * **Criterio de aceptación:** Al abrir el Color Picker desde controles ubicados cerca del borde inferior de la ventana, el popover se despliega hacia arriba sin tapar el botón origen ni salirse del viewport.
 
-## [PENDIENTE] COL-03: Unificar fallback de color por defecto en `ColorMath.normalizeToHex()` con `CAD_THEME`
+## [OK] COL-03: Unificar fallback de color por defecto en `ColorMath.normalizeToHex()` con `CAD_THEME`
 * **Archivo y método afectados:** `ui/components/ColorMath.js` -> `ColorMath.normalizeToHex(color, fallback)`.
 * **Problema detectado:** El parámetro por defecto `fallback = '#FFFFFF'` está hardcodeado en lugar de tomar el token de `CAD_THEME.properties.defaultColor` (`UI_GUIDELINES.md §1`).
 * **Solución requerida:** Importar `CAD_THEME` en `ColorMath.js` y usar `CAD_THEME.properties.defaultColor` como valor por defecto del parámetro `fallback`.
 * **Criterio de aceptación:** `ColorMath.js` no contiene colores fallback hardcodeados fuera de `CAD_THEME`.
 
-## [PENDIENTE] COL-04: Homogeneizar limpieza de listeners en `ColorCanvasWidgets.attachModalDrag()`
+## [OK] COL-04: Homogeneizar limpieza de listeners en `ColorCanvasWidgets.attachModalDrag()`
 * **Archivo y métodos afectados:** `ui/components/ColorCanvasWidgets.js` (`attachModalDrag`, `cancelDrags`) y `ui/components/ColorPickerPopover.js` (`render`).
 * **Problema detectado:** A diferencia de `attachDrag()` que devuelve una función `cleanup()` registrada en `_dragCancelers`, `attachModalDrag()` no retorna función de desmontaje para sus listeners en `headerEl`.
 * **Solución requerida:** Hacer que `attachModalDrag()` retorne una función de limpieza que remueva los listeners de `headerEl` y registrar dicha función en `widgets._dragCancelers` (o un `cleanup()` dedicado llamado en `ColorPickerPopover.close()`).
@@ -388,7 +388,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] IO-01: Sincronizar `raster.opacity` en `ImageController.setOpacity()` y limpiar grips de arista
+## [OK] IO-01: Sincronizar `raster.opacity` en `ImageController.setOpacity()` y limpiar grips de arista
 * **Archivos afectados:** `controllers/ImageController.js`.
 * **Problema detectado:**
   1. `setOpacity(value, isByLayer)` guarda `baseOpacity` en `raster.data` pero no actualiza `this.raster.opacity` (ni delega a `layerManager` si `isByLayer === true`), dejando la opacidad visual desincronizada.
@@ -398,7 +398,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   2. Definir si los grips de arista (`n`, `s`, `e`, `w`) deben exponerse en `getGrips()` o eliminar `_stretchFromEdge` para mantener coherencia API.
 * **Criterio de aceptación:** Llamar a `controller.setOpacity(0.5, false)` actualiza inmediatamente `raster.opacity` a `0.5` en el canvas y `getGrips()` coincide exactamente con los grips soportados por `onGripDrag()`.
 
-## [PENDIENTE] IO-02: Evitar cierre forzado de paths SVG abiertos y unificar selección/nombrado en `IOService.js`
+## [OK] IO-02: Evitar cierre forzado de paths SVG abiertos y unificar selección/nombrado en `IOService.js`
 * **Archivos afectados:** `services/io/IOService.js`.
 * **Problema detectado:**
   1. `importSVGToCanvas()` fuerza `ent.closed = true` en todo `paper.Path` con `fillColor`, deformando trazados abiertos con relleno.
