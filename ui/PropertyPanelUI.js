@@ -116,15 +116,7 @@ export class PropertyPanelUI {
   }
 
   _ensureDefaultSettings() {
-    if (this.utils?.propertyManager) {
-      if (!this.utils.propertyManager.defaultSettings) {
-        this.utils.propertyManager.defaultSettings = {};
-      }
-      const defaults = this.utils.propertyManager.defaultSettings;
-      if (defaults.color === undefined) defaults.color = 'BYLAYER';
-      if (defaults.strokeWidth === undefined) defaults.strokeWidth = 'BYLAYER';
-      if (defaults.opacity === undefined) defaults.opacity = 'BYLAYER';
-    }
+    this.utils?.propertyManager?.ensureDefaultSettings?.();
   }
 
   get selectedEntities() {

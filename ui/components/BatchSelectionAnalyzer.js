@@ -65,14 +65,14 @@ export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer,
       state.allSameOpacity = false;
     }
 
-    // Grosor
+    // Grosor (0 = hairline '-', nunca fallback a 1)
     const widthByLayer = ent.data?.widthByLayer !== false;
     if (widthByLayer) state.allWidthCustom = false;
     else state.allWidthByLayer = false;
 
     const entW = widthByLayer
-      ? (layerOfEnt && layerOfEnt.strokeWidth !== undefined ? layerOfEnt.strokeWidth : 1)
-      : (ent.data?.baseStrokeWidth !== undefined ? ent.data.baseStrokeWidth : (ent.strokeWidth !== undefined ? ent.strokeWidth : 1));
+      ? (layerOfEnt && layerOfEnt.strokeWidth !== undefined ? layerOfEnt.strokeWidth : 0)
+      : (ent.data?.baseStrokeWidth !== undefined ? ent.data.baseStrokeWidth : 0);
 
     if (state.sharedWidth === null) {
       state.sharedWidth = entW;

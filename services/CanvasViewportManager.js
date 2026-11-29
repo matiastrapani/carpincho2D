@@ -228,7 +228,6 @@ export class CanvasViewportManager {
     }
   }
 
-
   drawGrid(forceRedraw = false) {
     if (!this.isGridVisible) {
       if (this.gridGroup) {
@@ -254,10 +253,8 @@ export class CanvasViewportManager {
       if (c.mainStep === mainStep && c.subStep === subStep) {
         if (bounds.left >= c.minX && bounds.right <= c.maxX &&
             bounds.top >= c.minY && bounds.bottom <= c.maxY) {
-          
-          // Solo actualizamos grosores en lugar de recrear objetos en el DOM de Paper.js
           const currentZoom = zoom;
-          this.gridGroup.children.forEach(item => {
+          this.gridGroup.children.forEach((item) => {
             if (item.data) {
               if (item.data.type === 'axis') item.strokeWidth = axisWidthPx / currentZoom;
               else if (item.data.type === 'major') item.strokeWidth = majorWidthPx / currentZoom;
@@ -269,12 +266,16 @@ export class CanvasViewportManager {
       }
     }
 
-    // 2. RECONSTRUCCIÓN CON BUFFER EXTRA: Solo ocurre al cruzar el umbral de escala o al salirse del margen
+    // 2. RECONSTRUCCIÓN CON BUFFER EXTRA: Insertada siempre al fondo de drawLayer
     if (this.gridGroup) this.gridGroup.remove();
-    this.gridGroup = new paper.Group();
-    this.gridGroup.sendToBack();
+    this.gridGroup = new paper.Group({ insert: false });
+    this.gridGroup.name = 'gridGroup';
 
-    // Margen expandido del 150% alrededor de la vista para evitar reconstrucción al hacer Pan leve
+    const targetLayer = this.drawLayer || paper.project?.layers?.['drawLayer'] || paper.project?.activeLayer;
+    if (targetLayer) {
+      targetLayer.insertChild(0, this.gridGroup);
+    }
+
     const padX = Math.max(bounds.width * 1.5, subStep * 4);
     const padY = Math.max(bounds.height * 1.5, subStep * 4);
 
@@ -434,8 +435,13 @@ export class CanvasViewportManager {
 
   toggleGrid() {
     this.isGridVisible = !this.isGridVisible;
-    const btnGrid = document.getElementById('btnGrid');
-    if (btnGrid) btnGrid.classList.toggle('active', this.isGridVisible);
+    const uiMgr = this.utils?.uiManager || this.utils?.cadUI;
+    if (typeof uiMgr?.syncGridButtonState === 'function') {
+      uiMgr.syncGridButtonState(this.isGridVisible);
+    } else {
+      const btnGrid = document.getElementById('btnGrid');
+      if (btnGrid) btnGrid.classList.toggle('active', this.isGridVisible);
+    }
     this.drawGrid(true);
   }
 
@@ -702,14 +708,6 @@ export class CanvasViewportManager {
     if (this.utils.toolManager.activeTool && typeof this.utils.toolManager.activeTool.onContextMenu === 'function') {
       const handled = this.utils.toolManager.activeTool.onContextMenu(e);
       if (handled) return;
-    }
-
-    if (this.utils.currentToolMode === 'trim') {
-      const activeTool = this.utils.toolManager.activeTool;
-      if (activeTool && typeof activeTool.confirmTrimBoundaries === 'function') {
-        activeTool.confirmTrimBoundaries();
-        return;
-      }
     }
 
     const cm = this.utils.consoleManager;

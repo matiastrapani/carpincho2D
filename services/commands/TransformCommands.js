@@ -330,56 +330,11 @@ export class TransformEntityCommand {
   }
 
   getDescription() {
-    const data = this.moveData || {};
-    const items = Array.isArray(data)
-      ? data
-      : (data.entities || (data.entity ? [data.entity] : []));
-    const names = items.map((it) => it?.entity?.name || it?.name).filter(Boolean);
-    const segs = data.segments || [];
-    const handles = data.handles || [];
-    const meta = data.dragMeta || null;
-    let target;
-
-    if (names.length === 1) {
-      target = names[0];
-    } else if (names.length > 1) {
-      target = `${names.length} entidades`;
-    } else if (meta?.kind === 'arm' && segs.length === 1) {
-      const ctx = this._formatEntityContext([meta]);
-      const side = meta.handleType === 'handleIn' ? 'de entrada' : (meta.handleType === 'handleOut' ? 'de salida' : '');
-      const idx = typeof meta.segmentIndex === 'number' ? ` (nodo ${meta.segmentIndex + 1})` : '';
-      target = `brazo ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
-    } else if (meta?.kind === 'segment' && segs.length === 2) {
-      const ctx = this._formatEntityContext([meta]);
-      const idx = typeof meta.segmentIndex === 'number' ? ` ${meta.segmentIndex + 1}` : '';
-      target = `tramo${idx}${ctx}`.trim();
-    } else if (segs.length > 0) {
-      const ctx = this._formatEntityContext(segs);
-      if (segs.length === 1) {
-        const idx = typeof segs[0].segmentIndex === 'number' ? segs[0].segmentIndex + 1 : null;
-        target = idx ? `nodo ${idx}${ctx}` : `1 nodo${ctx}`;
-      } else {
-        target = `${segs.length} nodos${ctx}`;
-      }
-    } else if (handles.length > 0) {
-      const ctx = this._formatEntityContext(handles);
-      if (handles.length === 1) {
-        const h = handles[0];
-        const side = h.handleType === 'handleIn' ? 'de entrada' : (h.handleType === 'handleOut' ? 'de salida' : '');
-        const idx = typeof h.segmentIndex === 'number' ? ` (nodo ${h.segmentIndex + 1})` : '';
-        target = `tirador ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
-      } else {
-        target = `${handles.length} tiradores${ctx}`;
-      }
-    } else {
-      target = '1 entidad';
-    }
-
+    const target = this.entity?.name || 'Entidad';
     return {
-      tag: 'MOVER',
+      tag: 'TRANSFORMAR',
       label: target,
-      historyLabel: `Desplazamiento ${target}`,
-      skipExecuteLog: Boolean(data.skipExecuteLog || data.skipTargetLog)
+      historyLabel: `Transformación ${target}`
     };
   }
 

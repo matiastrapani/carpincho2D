@@ -19,6 +19,7 @@ export class BezierHandleController {
 
   reset() {
     this.isSettingHandle = false;
+    this.isAsymmetric = false;
     this._backup = null;
     this._didDrag = false;
     this.clearPreview();

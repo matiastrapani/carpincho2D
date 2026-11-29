@@ -2,6 +2,25 @@
  * services/commands/EditCommands.js - Comandos de edición topológica (División, Recorte y Extensión)
  */
 
+export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
+  if (!path || !Array.isArray(segmentsData)) return;
+
+  const PointCtor = paperInst?.Point || (typeof paper !== 'undefined' ? paper.Point : null);
+
+  while (path.segments.length > segmentsData.length) {
+    path.removeSegment(path.segments.length - 1);
+  }
+  while (path.segments.length < segmentsData.length && PointCtor) {
+    path.addSegment(new PointCtor(0, 0));
+  }
+
+  segmentsData.forEach((s, i) => {
+    path.segments[i].point = s.point.clone();
+    path.segments[i].handleIn = s.handleIn.clone();
+    path.segments[i].handleOut = s.handleOut.clone();
+  });
+}
+
 export class DivideCommand {
   constructor(cadService, pointsCreated) {
     this.cadService = cadService;
@@ -126,6 +145,7 @@ export class TrimCommand {
 
   execute() {
     const { utils, paperInst } = this._getRuntime();
+    const layerManager = utils?.layerManager;
     const idx = this.cadService.entities.indexOf(this.originalPath);
     if (idx !== -1) {
       this.cadService.entities.splice(idx, 1);
@@ -141,6 +161,7 @@ export class TrimCommand {
       }
     });
 
+    layerManager?.syncZOrder();
     this.cleanupEditState();
     const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
     if (renderEngine?.renderBezierHandles) {
@@ -153,6 +174,7 @@ export class TrimCommand {
 
   undo() {
     const { utils, paperInst } = this._getRuntime();
+    const layerManager = utils?.layerManager;
 
     this.remainingPaths.forEach((p) => {
       const idx = this.cadService.entities.indexOf(p);
@@ -175,6 +197,7 @@ export class TrimCommand {
       }
     }
 
+    layerManager?.syncZOrder();
     this.cleanupEditState();
     const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
     if (renderEngine?.renderBezierHandles) {
@@ -212,20 +235,8 @@ export class ExtendCommand {
 
     const utils = this.cadService?.utils || null;
     const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-    const PointCtor = paperInst?.Point || (typeof paper !== 'undefined' ? paper.Point : null);
 
-    while (this.path.segments.length > segmentsData.length) {
-      this.path.removeSegment(this.path.segments.length - 1);
-    }
-    while (this.path.segments.length < segmentsData.length && PointCtor) {
-      this.path.addSegment(new PointCtor(0, 0));
-    }
-
-    segmentsData.forEach((s, i) => {
-      this.path.segments[i].point = s.point.clone();
-      this.path.segments[i].handleIn = s.handleIn.clone();
-      this.path.segments[i].handleOut = s.handleOut.clone();
-    });
+    applyPathSegmentsSnapshot(paperInst, this.path, segmentsData);
 
     const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
     if (renderEngine) {
@@ -261,3 +272,4 @@ export class BatchTrimCommand {
     }
   }
 }
+

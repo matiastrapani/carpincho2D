@@ -66,12 +66,12 @@ export class PropertyColorHandler {
     if (selectEl) PropertyControls.updateSelectValueSilently(selectEl, 'CUSTOM');
     if (inputEl && document.activeElement !== inputEl) {
       inputEl.value = Math.round(alphaValue * 100);
-      inputEl.classList.remove('text-zinc-500');
-      inputEl.classList.add('text-white');
+      inputEl.classList.remove('text-zinc-500', 'font-bold');
+      inputEl.classList.add('text-white', 'font-normal');
     }
     const span = containerEl?.querySelector('span');
     if (span) {
-      span.classList.remove('text-zinc-500');
+      span.classList.remove('hidden', 'text-zinc-500');
       span.classList.add('text-white');
     }
   }
@@ -306,7 +306,7 @@ export class PropertyColorHandler {
           this._syncCustomColorDOM('propBatchColorPicker', 'propBatchColorModeSelect', hexColor, true);
         }
         if (flags.opacityChanged) {
-          this._syncCustomOpacityDOM(null, 'propBatchOpacityInput', null, alphaValue);
+          this._syncCustomOpacityDOM('propBatchOpacityModeSelect', 'propBatchOpacityInput', 'propBatchOpacityContainer', alphaValue);
         }
         if (Object.keys(newState).length > 0) {
           propManager.previewEntitiesProperty(entities, newState);

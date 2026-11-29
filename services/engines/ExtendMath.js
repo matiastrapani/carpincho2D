@@ -177,3 +177,39 @@ export function computeExtendInfo(paperInst, path, clickPt) {
     }
   };
 }
+
+export function computeBezierExtensionSegment(controls, isStart, k) {
+  const baseP0 = isStart ? controls.P3 : controls.P0;
+  const baseP1 = isStart ? controls.P2 : controls.P1;
+  const baseP2 = isStart ? controls.P1 : controls.P2;
+  const baseP3 = isStart ? controls.P0 : controls.P3;
+
+  const { p0, p1, p2, p3 } = extrapolateCubicBezier(baseP0, baseP1, baseP2, baseP3, k);
+  const s = k > 1e-6 ? 1 / k : 1;
+  const u = 1 - s;
+
+  const lerp = (a, b, t) => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t
+  });
+
+  const q0 = lerp(p0, p1, s);
+  const q1 = lerp(p1, p2, s);
+  const q2 = lerp(p2, p3, s);
+
+  const r0 = lerp(q0, q1, s);
+  const r1 = lerp(q1, q2, s);
+
+  const startPt = lerp(r0, r1, s); // equivale a baseP3 (ancla original)
+  const ctrl1 = r1;
+  const ctrl2 = q2;
+  const endPt = p3;
+
+  return {
+    startPt,
+    handleOut: { x: ctrl1.x - startPt.x, y: ctrl1.y - startPt.y },
+    endPt,
+    handleIn: { x: ctrl2.x - endPt.x, y: ctrl2.y - endPt.y },
+    u
+  };
+}

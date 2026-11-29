@@ -73,8 +73,8 @@ export class SelectionRenderEngine {
     if (!paperInst?.view) return;
 
     const cadUtils = this.utils;
-    if (cadUtils?.canvasViewportManager) {
-      cadUtils.canvasViewportManager.previousViewState = null;
+    if (cadUtils?.viewportManager) {
+      cadUtils.viewportManager.previousViewState = null;
     }
 
     const zoom = paperInst.view.zoom;
@@ -89,6 +89,7 @@ export class SelectionRenderEngine {
     const selectedSet = new Set(this.service?.selectedEntities || []);
     const lockedColor = CAD_THEME?.locked?.strokeColor || '#71717a';
     const lockedRasterOpacity = CAD_THEME?.locked?.rasterOpacity ?? 0.45;
+    const nonInteractiveSelected = [];
 
     entitiesToUpdate.forEach((ent) => {
       if (!ent) return;
@@ -104,6 +105,10 @@ export class SelectionRenderEngine {
         : (isVisible && !(layer?.locked === true) && !ent.data.isLocked);
       const isLocked = isVisible && !isInteractive;
 
+      if (!isInteractive && (selectedSet.has(ent) || editingSet.has(ent))) {
+        nonInteractiveSelected.push(ent);
+      }
+
       ent.visible = isVisible;
       if (!isVisible) return;
 
@@ -112,7 +117,7 @@ export class SelectionRenderEngine {
         ? layerOpacity
         : (ent.data.origOpacity !== undefined ? ent.data.origOpacity : (ent.opacity ?? 1.0));
 
-      const isEditing = editingSet.has(ent);
+      const isEditing = isInteractive && editingSet.has(ent);
       const isSelected = isInteractive && selectedSet.has(ent);
       const isHovered = isInteractive && !isEditing && (this.service?.hoveredEntity === ent);
 
@@ -192,6 +197,15 @@ export class SelectionRenderEngine {
         ent.strokeWidth = this._getResolvedStrokeWidth(ent, mult, zoom);
       }
     });
+
+    if (nonInteractiveSelected.length > 0 && !this._isPurgingNonInteractive && this.service?.selectionManager) {
+      this._isPurgingNonInteractive = true;
+      try {
+        this.service.selectionManager.purgeEntitiesSelection(nonInteractiveSelected);
+      } finally {
+        this._isPurgingNonInteractive = false;
+      }
+    }
 
     this.updatePointEntitiesScale();
 

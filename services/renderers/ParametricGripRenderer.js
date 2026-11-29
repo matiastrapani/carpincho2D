@@ -17,7 +17,7 @@ export class ParametricGripRenderer {
       forceActiveHighlight = false
     }
   ) {
-    const paperInst = paperArg || (typeof paper !== 'undefined' ? paper : null);
+    const paperInst = paperArg;
     const controller = entity?.data?.controller;
     if (!paperInst || !controller || !controlHandlesGroup) return;
 

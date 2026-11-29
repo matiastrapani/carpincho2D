@@ -42,12 +42,7 @@ export class LineTool extends BaseTool {
   }
 
   _computeMetrics(fromPt, toPt) {
-    const length = fromPt.getDistance(toPt);
-    const dx = toPt.x - fromPt.x;
-    const dy = -(toPt.y - fromPt.y);
-    let angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    if (angleDeg < 0) angleDeg += 360;
-    return { length, angleDeg };
+    return this.computeSegmentMetrics(fromPt, toPt);
   }
 
   _refreshPreviewFromMouse() {

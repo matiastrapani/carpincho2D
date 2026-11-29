@@ -14,12 +14,15 @@ Genera el reporte con esta estructura exacta:
 
 No escribas código de implementación todavía; solo el diagnóstico y el backlog.
 
+
+
+
 # Backlog de Auditoría — Área 1: Capas
 **Archivos auditados:** `LayerManager.js`, `LayerCommands.js`, `LayerPanelUI.js`, `LayerColorHandler.js`, `LayerDeleteModal.js`, `LayerRowBuilder.js`, `LayerDragDropHandler.js`.
 
 ---
 
-## [PENDIENTE] CAP-01: Snapshots mutables en comandos de historial (`DeleteLayerCommand` y `ReorderLayersCommand`)
+## [OK] CAP-01: Snapshots mutables en comandos de historial (`DeleteLayerCommand` y `ReorderLayersCommand`)
 * **Archivo y métodos afectados:** `services/commands/LayerCommands.js` -> `DeleteLayerCommand` (`constructor`, `undo`) y `ReorderLayersCommand` (`constructor`, `execute`, `undo`).
 * **Problema detectado:** Se guarda `Array.from(this.manager.layers.entries())` copiando solo el `Map`, pero manteniendo referencias directas a los objetos `layerData` vivos. Cuando `deleteLayer()` anula `layer.paperGroup = null` o se mutan propiedades de capa entre transacciones, el snapshot del historial comparte estado mutable con las capas activas.
 * **Solución requerida:** Clonar por valor cada objeto de capa al capturar `oldEntries` / `newEntries` (`[id, { ...layer, paperGroup: null }]`) y reconstruir las referencias visuales mediante `this.manager.ensureLayerGroups()` al restaurar.
@@ -31,7 +34,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Eliminar la condición `entity.data.useColorByLayer !== false` y dejar únicamente `entity.data.colorByLayer !== false` (verificando previamente con búsqueda global que ningún módulo escriba `useColorByLayer`).
 * **Criterio de aceptación:** Ningún archivo del dominio de Capas referencia `useColorByLayer` y la asignación de color `BYLAYER` funciona idénticamente.
 
-## [PENDIENTE] CAP-03: Inicializar `opacity: 1` por defecto en el modelo de capas
+## [OK] CAP-03: Inicializar `opacity: 1` por defecto en el modelo de capas
 * **Archivo y métodos afectados:** `services/LayerManager.js` -> `LayerManager.createLayer()` y `LayerManager.initDefaultLayers()`.
 * **Problema detectado:** Al crear una capa, la propiedad `opacity` no se inicializa en `layerData` (queda `undefined`). Esto obliga a `LayerRowBuilder`, `LayerColorHandler` y `UpdateLayerPropertyCommand` a repetir fallbacks defensivos (`layer.opacity !== undefined ? layer.opacity : 1`).
 * **Solución requerida:** Incluir `opacity = 1` en los parámetros de `createLayer()` y asignarlo explícitamente en `layerData` (normalizado en rango `0..1`).
@@ -54,13 +57,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] PROP-01: Corregir fallback de grosor de trazo (`1` -> `0`) en `BatchSelectionAnalyzer`
+## [OK] PROP-01: Corregir fallback de grosor de trazo (`1` -> `0`) en `BatchSelectionAnalyzer`
 * **Archivo y función afectados:** `ui/components/BatchSelectionAnalyzer.js` -> `analyzeBatchSelection(selectedEntities, context)`.
 * **Problema detectado:** Cuando `widthByLayer` es verdadero y `layerOfEnt.strokeWidth` es `undefined` (o `ent.strokeWidth` es `undefined`), `analyzeBatchSelection` hace fallback a `1`, contradiciendo `PropertyManager.getResolvedStrokeWidth()` y `LayerManager` donde el grosor base sin definir es `0` (`-`). Esto provoca que la selección múltiple muestre `1.0` en lugar de `-`.
 * **Solución requerida:** Cambiar ambos fallbacks de grosor (`: 1`) a `: 0` para alinearlos con `PropertyManager.getResolvedStrokeWidth()`.
 * **Criterio de aceptación:** Al seleccionar múltiples entidades con grosor `0` (`BYLAYER` o personalizado en `0`), el campo Grosor en lote muestra `-` en lugar de `1.0`.
 
-## [PENDIENTE] PROP-02: Sincronizar modo y símbolo `%` de opacidad en selección en lote (`PropertyBatchView` y `PropertyColorHandler`)
+## [OK] PROP-02: Sincronizar modo y símbolo `%` de opacidad en selección en lote (`PropertyBatchView` y `PropertyColorHandler`)
 * **Archivos y métodos afectados:** `ui/components/PropertyColorHandler.js` (`openForBatch`) y `ui/components/PropertyBatchView.js` (`render`, `_bindBatchOpacityEvents`).
 * **Problema detectado:**
   1. En `PropertyColorHandler.openForBatch`, se invoca `_syncCustomOpacityDOM(null, 'propBatchOpacityInput', null, alphaValue)`, omitiendo actualizar `#propBatchOpacityModeSelect` a `'CUSTOM'` y el color del `<span>%</span>`.
@@ -68,7 +71,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Pasar `'propBatchOpacityModeSelect'` y `'propBatchOpacityContainer'` en `openForBatch`, y renderizar siempre el `<span id="propBatchOpacityUnit">` (oculto con `hidden` cuando `!s.allSameOpacity` y visible en `onLiveChange` / `_syncCustomOpacityDOM`).
 * **Criterio de aceptación:** Al editar opacidad en lote desde estado mixto o desde el ColorPicker, el selector cambia a `Personalizado` y el símbolo `%` se muestra en blanco junto al valor.
 
-## [PENDIENTE] PROP-03: Delegar filtro de interactividad y normalización de defaults en `PropertyPanelUI` y `PropertyManager`
+## [OK] PROP-03: Delegar filtro de interactividad y normalización de defaults en `PropertyPanelUI` y `PropertyManager`
 * **Archivos y métodos afectados:** `ui/PropertyPanelUI.js` (`selectedEntities`, `_bindSubscriptions`, `_ensureDefaultSettings`) y `services/PropertyManager.js` (`constructor`, `resetDefaultSettings`).
 * **Problema detectado:**
   1. `PropertyPanelUI.selectedEntities` duplica la lógica de comprobación de visibilidad/bloqueo de capa en lugar de usar `layerManager.isEntityInteractive(ent)`.
@@ -90,7 +93,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** Al cambiar de selección o colapsar el panel de propiedades, `document.querySelectorAll('.cad-custom-dropdown')` contiene únicamente los dropdowns activos visibles en el DOM actual.
 
 
-# Backlog de Auditoría — Área 3: Color Picker
+# [OK] Backlog de Auditoría — Área 3: Color Picker
 **Archivos auditados:** `ColorPickerPopover.js`, `ColorCanvasWidgets.js`, `ColorMath.js`, `ColorPickerHistory.js`, `ColorPickerTemplate.js`.
 
 ---
@@ -125,7 +128,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] OSN-01: Importar `buildRasterContourPath` en `OsnapGeometryMath.js`
+## [OK] OSN-01: Importar `buildRasterContourPath` en `OsnapGeometryMath.js`
 * **Archivo y función afectados:** `services/engines/OsnapGeometryMath.js` -> `collectExtendedOsnapCandidates(...)`.
 * **Problema detectado:** La línea 302 llama a `buildRasterContourPath(raster)` como fallback cuando no se provee `rasterContourMap`, pero la función no está importada desde `./OsnapPrimitiveSolvers.js`, lo que provoca un `ReferenceError` latente si se invoca `collectExtendedOsnapCandidates` de forma aislada.
 * **Solución requerida:** Importar `{ buildRasterContourPath }` desde `./OsnapPrimitiveSolvers.js` en `OsnapGeometryMath.js`.
@@ -179,7 +182,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Crear `MultiVertexTool extends BaseTool` con la gestión común de vértices, `redoVertices`, dirección de cursor y cancelación/finalización contextual, dejando `BezierTool.js` por debajo de ~260 líneas y reduciendo la duplicación en `PolylineTool` y `SplineTool`.
 * **Criterio de aceptación:** `BezierTool.js` queda por debajo de 300 líneas y el manejo de historial local de vértices vive en un único lugar.
 
-## [PENDIENTE] DIB-03: Unificar cálculo de métricas polares (`computeSegmentMetrics`) y consolidar `EntityCommands.js`
+## [OK] DIB-03: Unificar cálculo de métricas polares (`computeSegmentMetrics`) y consolidar `EntityCommands.js`
 * **Archivos afectados:** `tools/BaseTool.js`, `tools/LineTool.js`, `tools/TangentLineTool.js` y `services/commands/EntityCommands.js`.
 * **Problema detectado:**
   1. `_computeMetrics(fromPt, toPt)` está duplicado en `LineTool.js` y `TangentLineTool.js`.
@@ -193,7 +196,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Delegar la actualización de botones de herramientas mediante un callback/listener UI registrado en `cadUtils` (`this.utils.onToolChanged?.(name)`), delegar el foco del canvas/consola en `consoleManager`/`cadUtils`, y exigir `this.utils.paper` sin fallback global implícito.
 * **Criterio de aceptación:** `ToolManager.js` no contiene llamadas a `document.querySelectorAll` y `BaseTool.js` no depende del global `paper` ni manipula elementos DOM directamente.
 
-## [PENDIENTE] DIB-05: Resetear `isAsymmetric` en `BezierHandleController.reset()` y evitar deriva en escala de nodos guía
+## [OK] DIB-05: Resetear `isAsymmetric` en `BezierHandleController.reset()` y evitar deriva en escala de nodos guía
 * **Archivo y métodos afectados:** `tools/curve/BezierHandleController.js` (`reset`, `renderPreview`).
 * **Problema detectado:**
   1. `reset()` no restablece `this.isAsymmetric = false`, por lo que el modo asimétrico persiste entre sesiones distintas de `BezierTool` tras cancelar o reiniciar la herramienta.
@@ -207,13 +210,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] EDI-01: Corregir `TransformEntityCommand.getDescription()` en `TransformCommands.js`
+## [OK] EDI-01: Corregir `TransformEntityCommand.getDescription()` en `TransformCommands.js`
 * **Archivo y método afectado:** `services/commands/TransformCommands.js` (`TransformEntityCommand.getDescription`).
 * **Problema detectado:** `TransformEntityCommand.getDescription()` es un copia-pega de `MoveCommand.getDescription()` que lee `this.moveData` (inexistente en `TransformEntityCommand`), reportando siempre `"MOVER — 1 entidad"` en el historial y consola en lugar del nombre y acción de la entidad paramétrica (`this.entity`).
 * **Solución requerida:** Reescribir `TransformEntityCommand.getDescription()` usando `this.entity?.name || 'Entidad paramétrica'` con etiqueta apropiada (`tag: 'TRANSFORMAR'` o `'EDITAR'`, `label: entityName`, `historyLabel: 'Transformación de ...'`).
 * **Criterio de aceptación:** Al modificar un grip paramétrico y hacer Undo/Redo, el historial y la consola muestran el nombre real de la entidad transformada.
 
-## [PENDIENTE] EDI-02: Limpiar tiradores huérfanos en `SelectionManager.deselectEntity()` y consolidar purgas
+## [OK] EDI-02: Limpiar tiradores huérfanos en `SelectionManager.deselectEntity()` y consolidar purgas
 * **Archivo y métodos afectados:** `services/SelectionManager.js` (`deselectEntity`, `deselectEntities`, `purgeLayerSelection`, `purgeEntitiesSelection`).
 * **Problema detectado:**
   1. `deselectEntity()` y `deselectEntities()` limpian `selectedSegments` de la entidad deseleccionada, pero omiten limpiar `selectedHandles` asociados a sus segmentos.
@@ -242,7 +245,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] MOD-01: Sincronizar orden Z en `TrimCommand.undo()` y unificar reconstrucción de segmentos en `EditCommands.js`
+## [OK] MOD-01: Sincronizar orden Z en `TrimCommand.undo()` y unificar reconstrucción de segmentos en `EditCommands.js`
 * **Archivo y métodos afectados:** `services/commands/EditCommands.js` (`TrimCommand.execute`, `TrimCommand.undo`, `ExtendCommand.applySegments`).
 * **Problema detectado:**
   1. `TrimCommand.undo()` restaura `this.originalPath` sin invocar `layerManager?.syncZOrder()`, pudiendo alterar el orden visual entre capas.
@@ -279,7 +282,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] CON-01: Corregir flujo de `_executeCatalogCommand` y ciclo de vida en `ConsoleManager` / `ConsoleLogRenderer`
+## [OK] CON-01: Corregir flujo de `_executeCatalogCommand` y ciclo de vida en `ConsoleManager` / `ConsoleLogRenderer`
 * **Archivos y métodos afectados:** `ui/console/ConsoleManager.js` (`_executeCatalogCommand`, `cleanup`) y `ui/console/ConsoleLogRenderer.js` (`cleanup`).
 * **Problema detectado:**
   1. En `ConsoleManager._executeCatalogCommand()`, la rama `commandId === 'clear'` carece de `return;` final y la rama de importación omite `this.focusInput()`.
@@ -314,7 +317,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Extraer `drawGrid` y `_gridCache` a `ViewportGridRenderer.js`, y extraer `resetView`, `zoomReset` y `animateViewportTo` a `ViewportCameraAnimator.js`, manteniendo intacta la interfaz pública de `CanvasViewportManager`.
 * **Criterio de aceptación:** Ningún archivo del subsistema viewport supera las 350 líneas y todas las llamadas existentes a `canvasViewportManager.*` siguen funcionando sin cambios.
 
-## [PENDIENTE] VPT-02: Garantizar inserción de `gridGroup` en `drawLayer` y eliminar código muerto/parches en `CanvasViewportManager.js`
+## [OK] VPT-02: Garantizar inserción de `gridGroup` en `drawLayer` y eliminar código muerto/parches en `CanvasViewportManager.js`
 * **Archivo y métodos afectados:** `services/CanvasViewportManager.js` (`drawGrid`, `toggleGrid`, `_handleContextMenu`, `_handleCmdInputKeydown`).
 * **Problema detectado:**
   1. `new paper.Group()` en `drawGrid()` se inserta en `project.activeLayer` en lugar de `this.drawLayer`, arriesgando quedar dentro de `hudLayer` si cambia la capa activa.
@@ -363,7 +366,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Extraer la gestión de arrastre/acople/columnas de `#verticalToolbar` a `ToolbarDockController.js` y el colapsado/redimensionamiento horizontal y vertical de `#rightSidebar` a `SidebarLayoutController.js`, manteniendo intacta la API pública de `CADUIManager`.
 * **Criterio de aceptación:** `UIManager.js` y ambos controllers quedan por debajo de 350 líneas cada uno.
 
-## [PENDIENTE] UI-02: Corregir bindings rotos, fuga de listeners y llamadas obsoletas a `window.Iconify`
+## [OK] UI-02: Corregir bindings rotos, fuga de listeners y llamadas obsoletas a `window.Iconify`
 * **Archivos afectados:** `modules/UIManager.js` y `ui/components/HeaderToolbarComponent.js`.
 * **Problema detectado:**
   1. `UIManager.bindTogglesAndActions()` enlaza `#btnCmdOk` a `viewportManager.executeCommandLine()` (inexistente).
@@ -383,7 +386,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** HTML válido en `ToolbarComponent.render()`, sin variables sin usar en `icons.js` ni valores CSS desincronizados respecto a `cadTheme.js`.
 
 
-# Backlog de Auditoría — Área 12: I/O e Imágenes
+# [OK] Backlog de Auditoría — Área 12: I/O e Imágenes
 **Archivos auditados:** `IOService.js`, `ImageController.js`.
 
 ---
@@ -415,7 +418,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 ---
 
-## [PENDIENTE] CORE-01: Estandarizar referencia `uiManager` en `app.js` y limpiar código muerto en `CADUtils.js`
+## [OK] CORE-01: Estandarizar referencia `uiManager` en `app.js` y limpiar código muerto en `CADUtils.js`
 * **Archivos afectados:** `app.js` y `CADUtils.js`.
 * **Problema detectado:**
   1. `app.js` asigna `window.cadUtils.cadUI = window.cadUI` pero omite `window.cadUtils.uiManager = window.cadUI`, dejando inactivas las llamadas a `utils?.uiManager` en `CADService` y `StyleCommands`.
@@ -437,7 +440,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Extraer las fábricas de primitivas (`createPointEntity`, `createLineEntity`, `createCircleEntity`, `createPathEntity`) de `CADService.js` a `services/EntityFactory.js` (manteniendo métodos delegados en `CADService` para retrocompatibilidad), y recortar la duplicación en `CADUtils.js`.
 * **Criterio de aceptación:** `CADService.js`, `CADUtils.js` y `EntityFactory.js` tienen cada uno menos de 350 líneas sin cambios en sus firmas públicas.
 
-## [PENDIENTE] CORE-04: Encapsular baja de entidades en `DeleteLayerCommand` y evitar mutar `activeLayer` al crear puntos
+## [OK] CORE-04: Encapsular baja de entidades en `DeleteLayerCommand` y evitar mutar `activeLayer` al crear puntos
 * **Archivos y métodos afectados:** `services/commands/LayerCommands.js` (`DeleteLayerCommand.execute`, `DeleteLayerCommand.undo`) y `services/CADService.js` (`createPointEntity`).
 * **Problema detectado:**
   1. `DeleteLayerCommand` manipula directamente `cadService.entities.splice` y `.push` en lugar de usar métodos oficiales de `CADService` (`ARCHITECTURE.md §1`).
@@ -460,7 +463,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 - **Solución requerida:** Extraer la lógica de recorte (`performTrim`, `performBoxTrim` y sus helpers privados) hacia `services/engines/TrimEngine.js` (< 350 líneas), manteniendo delegados públicos en `GeometryEngine.js`, reutilizar el array de puntos muestreados en `_isSubIntervalSelectedByBox()` y resolver `paper`/`utils` desde `this.service`.
 - **Criterio de aceptación:** Tanto `GeometryEngine.js` como `TrimEngine.js` quedan por debajo de 350 líneas, sin referencias a `window.cadUtils` o `paper` global y sin bucles de muestreo duplicados.
 
-## [PENDIENTE] REND-01: Corregir caché de viewport, purgar selección de entidades ocultas y limpiar fallback global en renderers
+## [OK] REND-01: Corregir caché de viewport, purgar selección de entidades ocultas y limpiar fallback global en renderers
 - **Archivos afectados:** `services/renderers/SelectionRenderEngine.js` y `services/renderers/ParametricGripRenderer.js`.
 - **Problema detectado:**
   1. `SelectionRenderEngine.updateEntitiesStroke()` intenta invalidar `cadUtils.canvasViewportManager.previousViewState`, propiedad inexistente (el nombre correcto en `CADUtils` es `viewportManager`).

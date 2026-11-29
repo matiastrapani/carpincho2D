@@ -232,7 +232,9 @@ export class ConsoleManager {
       this.logSystem(`[LIMPIAR] ${CAD_CATALOG.commands.clear.logs.done}`, { grouped: false });
       this.lastCommand = clearLabel;
       this.focusInput();
+      return;
     }
+
     if (['import', 'import_image', 'import_svg'].includes(commandId)) {
       const entry = CAD_CATALOG.commands[commandId];
       this.beginCompactBlock();
@@ -248,6 +250,7 @@ export class ConsoleManager {
 
       const ioService = this.utils.ioService;
       ioService?.promptFileImport?.({ accept, source: 'console' });
+      this.focusInput();
       return;
     }
 
@@ -442,6 +445,7 @@ export class ConsoleManager {
     fixedConsoleEl?.removeEventListener('contextmenu', this._onConsoleContextMenu);
     floatingConsoleEl?.removeEventListener('contextmenu', this._onConsoleContextMenu);
 
+    this.renderer?.cleanup?.();
     this.fixedUI?.cleanup?.();
     this.floatingUI?.destroy?.();
   }

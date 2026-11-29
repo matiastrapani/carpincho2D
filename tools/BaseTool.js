@@ -76,6 +76,18 @@ export class BaseTool {
     return `${x}, ${y}`;
   }
 
+  computeSegmentMetrics(fromPt, toPt) {
+    if (!fromPt || !toPt) {
+      return { length: 0, angleDeg: 0, dx: 0, dy: 0 };
+    }
+    const length = fromPt.getDistance(toPt);
+    const dx = toPt.x - fromPt.x;
+    const dy = -(toPt.y - fromPt.y);
+    let angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (angleDeg < 0) angleDeg += 360;
+    return { length, angleDeg, dx, dy };
+  }
+
   getCommandTag() {
     const clean = normalizeCommandKey(this.commandName);
     return clean ? `[${clean}]` : '';

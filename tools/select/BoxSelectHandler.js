@@ -160,13 +160,25 @@ export class BoxSelectHandler {
     const boxBounds = this.selectionBoxRect.bounds;
     const isWindowSelection = endPoint.x >= startPt.x;
 
-    // A. CUADRO EN MODO EDICIÓN DE NODOS (siempre selección convencional)
+    // A. CUADRO EN MODO EDICIÓN DE NODOS Y TIRADORES (siempre selección convencional)
     if (hasEditingEntities) {
       const segmentsToSelect = [];
+      const handlesToSelect = [];
       const seenSegments = new Set(isShift ? this.service.selectedSegments : []);
+      const seenHandles = new Set(
+        isShift ? this.service.selectedHandles.map((h) => `${h.segment?._id ?? h.segment?.index}:${h.type}`) : []
+      );
 
       this.service.editingEntities.forEach((entity) => {
-        if (paperInst && entity instanceof paperInst.Path && entity.segments && !entity.data?.isPointEntity) {
+        if (
+          paperInst &&
+          entity instanceof paperInst.Path &&
+          entity.segments &&
+          !entity.data?.isPointEntity &&
+          !entity.data?.controller
+        ) {
+          this._collectHandlesInBox(entity, boxBounds, seenHandles, handlesToSelect);
+
           if (entity.bounds && !boxBounds.intersects(entity.bounds)) return;
 
           entity.segments.forEach((seg) => {
@@ -194,6 +206,7 @@ export class BoxSelectHandler {
       });
 
       this.service.selectionManager.selectSegments(segmentsToSelect, isShift);
+      this.service.selectionManager.selectHandles(handlesToSelect, isShift);
     }
 
     // B. CUADRO EN MODO SELECCIÓN DE OBJETOS (aditivo/sustractivo dentro de herramientas)
@@ -208,6 +221,32 @@ export class BoxSelectHandler {
     }
 
     this.clean();
+  }
+
+  _collectHandlesInBox(entity, boxBounds, seenHandles, handlesToSelect) {
+    const segments = entity?.segments || [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!seg?.point) continue;
+
+      if (seg.handleIn && !seg.handleIn.isZero()) {
+        const handleInPos = seg.point.add(seg.handleIn);
+        const key = `${seg._id ?? seg.index}:handleIn`;
+        if (boxBounds.contains(handleInPos) && !seenHandles.has(key)) {
+          seenHandles.add(key);
+          handlesToSelect.push({ segment: seg, type: 'handleIn' });
+        }
+      }
+
+      if (seg.handleOut && !seg.handleOut.isZero()) {
+        const handleOutPos = seg.point.add(seg.handleOut);
+        const key = `${seg._id ?? seg.index}:handleOut`;
+        if (boxBounds.contains(handleOutPos) && !seenHandles.has(key)) {
+          seenHandles.add(key);
+          handlesToSelect.push({ segment: seg, type: 'handleOut' });
+        }
+      }
+    }
   }
 
   consumeBoxRect(endPoint, minDragPx = 3) {

@@ -137,7 +137,7 @@ export class PropertyBatchView {
           <div class="flex items-center flex-1 min-w-0 gap-1.5">
             <div id="propBatchOpacityContainer" class="tooltip-bottom flex items-center justify-end w-[62px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
               <input type="text" id="propBatchOpacityInput" value="${opacityDisplay}" class="w-9 bg-transparent text-right outline-none border-0 ${opacityColorClass} ${opacityWeightClass} text-[11px] font-sans tabular-nums p-0 cursor-ew-resize focus:cursor-text">
-              ${s.allSameOpacity ? `<span class="text-[11px] ${opacityColorClass} font-sans tabular-nums ml-0.5 pointer-events-none">%</span>` : ''}
+              <span id="propBatchOpacityPercent" class="text-[11px] ${opacityColorClass} font-sans tabular-nums ml-0.5 pointer-events-none ${s.allSameOpacity ? '' : 'hidden'}">%</span>
             </div>
             <div class="relative flex-1 min-w-0 flex items-center">
               <select id="propBatchOpacityModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
@@ -213,6 +213,7 @@ export class PropertyBatchView {
     const batchOpacityModeSelect = container.querySelector('#propBatchOpacityModeSelect');
     const batchOpacityContainer = container.querySelector('#propBatchOpacityContainer');
     const batchOpacityInput = container.querySelector('#propBatchOpacityInput');
+    const batchOpacityPercent = container.querySelector('#propBatchOpacityPercent');
 
     batchOpacityModeSelect?.addEventListener('change', (e) => {
       const isByLayer = e.target.value === 'BYLAYER';
@@ -259,9 +260,16 @@ export class PropertyBatchView {
           this.onPreviewStateChange?.(true);
         }
         propManager.previewEntitiesProperty(selectedEntities, { opacity: val / 100 });
+        if (batchOpacityModeSelect) {
+          PropertyControls.updateSelectValueSilently(batchOpacityModeSelect, 'CUSTOM');
+        }
         if (batchOpacityInput) {
-          batchOpacityInput.classList.remove('text-zinc-500');
-          batchOpacityInput.classList.add('text-white');
+          batchOpacityInput.classList.remove('text-zinc-500', 'font-bold');
+          batchOpacityInput.classList.add('text-white', 'font-normal');
+        }
+        if (batchOpacityPercent) {
+          batchOpacityPercent.classList.remove('hidden', 'text-zinc-500');
+          batchOpacityPercent.classList.add('text-white');
         }
       }
     });

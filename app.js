@@ -37,6 +37,7 @@ const onLoadHandler = () => {
 
   // 3. Inicializar Administradores de UI
   window.cadUI = new CADUIManager(window.cadUtils, window.cadService);
+  window.cadUtils.uiManager = window.cadUI;
   window.cadUtils.cadUI = window.cadUI;
   window.cadService.onHistoryChange = () => window.cadUI.updateUndoRedoUI();
   window.layerPanelUI = new LayerPanelUI(window.cadUtils, 'layerPanelContainer');

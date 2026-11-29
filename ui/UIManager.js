@@ -280,7 +280,6 @@ export class CADUIManager {
             if (mainIcon && itemIcon) {
               const iconName = itemIcon.getAttribute('data-icon') || itemIcon.className;
               mainIcon.setAttribute('data-icon', iconName);
-              if (window.Iconify) window.Iconify.scan(mainIcon.parentElement);
             }
 
             if (typeof this.cadUtils.setTool === 'function') {
@@ -336,12 +335,21 @@ export class CADUIManager {
         }
       });
     }
-    
+
     const btnExtents = document.getElementById('btnExtents');
     if (btnExtents) btnExtents.addEventListener('click', () => this.cadUtils.viewportManager.resetView());
 
     const btnCmdOk = document.getElementById('btnCmdOk');
-    if (btnCmdOk) btnCmdOk.addEventListener('click', () => this.cadUtils.viewportManager.executeCommandLine());
+    if (btnCmdOk) {
+      btnCmdOk.addEventListener('click', () => {
+        const cm = this.cadUtils?.consoleManager;
+        if (!cm) return;
+        const activeInput = (cm.floatingUI?.isOpen && cm.floatingUI?.input)
+          ? cm.floatingUI.input
+          : cm.fixedUI?.input;
+        cm.handleExecute(activeInput?.value ?? '');
+      });
+    }
   }
 
   // 4. Modos OSNAP
@@ -593,7 +601,7 @@ export class CADUIManager {
 
       const ioService = this.cadUtils?.ioService;
       if (ioService && typeof ioService.importFile === 'function') {
-        ioService.importFile(file, null, { source: 'ui' });
+        ioService.importFile(file, null, { source: 'ui', mode: 'image' });
         return;
       }
 
@@ -611,6 +619,8 @@ export class CADUIManager {
   }
 
   bindHeaderControls() {
+    const paperInst = this.cadUtils?.paper;
+
     // 0. Botón Nuevo Dibujo (New)
     const btnNew = document.getElementById('btnHeaderNew');
     if (btnNew) {
@@ -645,7 +655,7 @@ export class CADUIManager {
           this.cadService.undo();
           this.cadUtils.selectionRenderEngine?.updateEntitiesStroke();
           this.cadUtils.selectionRenderEngine?.renderBezierHandles();
-          paper.view.update();
+          paperInst?.view?.update();
           this.updateUndoRedoUI();
         }
       });
@@ -665,7 +675,7 @@ export class CADUIManager {
           this.cadService.redo();
           this.cadUtils.selectionRenderEngine?.updateEntitiesStroke();
           this.cadUtils.selectionRenderEngine?.renderBezierHandles();
-          paper.view.update();
+          paperInst?.view?.update();
           this.updateUndoRedoUI();
         }
       });
@@ -801,14 +811,14 @@ export class CADUIManager {
   _handleGlobalKeyDown(e) {
     if (e.key === 'Escape') {
       const openMenus = document.querySelectorAll('.flyout-menu.show');
-      
+
       // Si hay algún flyout/menú abierto en el DOM
       if (openMenus.length > 0) {
         e.stopPropagation(); // Evita que el primer ESC cancele herramientas en el canvas
         this.closeAllFlyouts();
 
         // Devolver el foco al canvas para que Paper.js siga escuchando teclas
-        const canvas = document.getElementById('myCanvas') || document.querySelector('canvas');
+        const canvas = this.cadUtils?.canvasElement || document.getElementById('cadCanvas') || document.querySelector('canvas');
         if (canvas) canvas.focus();
       }
     }
@@ -972,7 +982,8 @@ export class CADUIManager {
     });
 
     document.removeEventListener('keydown', this._onGlobalKeyDown);
-    document.removeEventListener('mousedown', this._onDocumentMouseDown);
+    document.removeEventListener('mousedown', this._onDocumentMouseDown, true);
+    document.removeEventListener('contextmenu', this._onDocumentMouseDown, true);
 
     window.removeEventListener('mousemove', this._onToolbarMouseMove);
     window.removeEventListener('mouseup', this._onToolbarMouseUp);

@@ -15,6 +15,13 @@ export class SelectionManager {
     this._listeners = new Set();
   }
 
+  _invalidateViewportCache() {
+    const viewportManager = this._getUtils()?.viewportManager;
+    if (viewportManager) {
+      viewportManager.previousViewState = null;
+    }
+  }
+
   subscribe(fn) {
     this._listeners.add(fn);
     return () => this._listeners.delete(fn);
@@ -80,11 +87,7 @@ export class SelectionManager {
 
   selectEntity(entity, addToSelection = false) {
     if (!entity) return;
-
-    const viewportManager = this._getUtils()?.canvasViewportManager;
-    if (viewportManager) {
-      viewportManager.previousViewState = null;
-    }
+    this._invalidateViewportCache();
 
     if (!this._isLayerEditable(entity)) return;
 
@@ -117,10 +120,7 @@ export class SelectionManager {
 
   selectEntities(entities, addToSelection = false) {
     const list = Array.isArray(entities) ? entities : [];
-    const viewportManager = this._getUtils()?.canvasViewportManager;
-    if (viewportManager) {
-      viewportManager.previousViewState = null;
-    }
+    this._invalidateViewportCache();
 
     if (!addToSelection) {
       this._selectedEntities = [];
@@ -185,6 +185,36 @@ export class SelectionManager {
     this._notify();
   }
 
+  selectHandles(handles, addToSelection = false) {
+    const list = Array.isArray(handles) ? handles : [];
+
+    if (!addToSelection) {
+      this._clearSelectedEntitiesOnly(false);
+      this.deselectAllHandles();
+    }
+
+    let changed = !addToSelection;
+
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const segment = item?.segment;
+      const type = item?.type;
+      if (!segment || !segment.path || !type) continue;
+      if (!this._isLayerEditable(segment.path)) continue;
+
+      const exists = this.selectedHandles.some((h) => h.segment === segment && h.type === type);
+      if (exists) continue;
+
+      this.selectedHandles.push({ segment, type });
+      changed = true;
+    }
+
+    if (changed) {
+      this._refreshRender({ stroke: false, handles: true });
+      this._notify();
+    }
+  }
+
   deselectHandle(segment, type) {
     this.selectedHandles = this.selectedHandles.filter((h) => !(h.segment === segment && h.type === type));
     this._refreshRender({ stroke: false, handles: true });
@@ -200,24 +230,16 @@ export class SelectionManager {
   }
 
   deselectEntity(entity) {
+    if (!entity) return;
+    this._invalidateViewportCache();
+
     const index = this._selectedEntities.indexOf(entity);
-    const viewportManager = this._getUtils()?.canvasViewportManager;
-    if (viewportManager) {
-      viewportManager.previousViewState = null;
-    }
     if (index !== -1) {
       this._selectedEntities.splice(index, 1);
     }
 
-    const paperInst = this._getPaper();
-    if (paperInst && entity instanceof paperInst.Path && entity.segments) {
-      entity.segments.forEach((seg) => {
-        const segIdx = this.selectedSegments.indexOf(seg);
-        if (segIdx !== -1) {
-          this.selectedSegments.splice(segIdx, 1);
-        }
-      });
-    }
+    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path !== entity);
+    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path !== entity);
 
     this._refreshRender();
     this._notify();
@@ -225,27 +247,22 @@ export class SelectionManager {
 
   deselectEntities(entities) {
     const list = Array.isArray(entities) ? entities : [];
-    if (list.length === 0 || this._selectedEntities.length === 0) return;
+    if (list.length === 0) return;
 
-    const viewportManager = this._getUtils()?.canvasViewportManager;
-    if (viewportManager) {
-      viewportManager.previousViewState = null;
-    }
-
+    this._invalidateViewportCache();
     const toRemove = new Set(list);
-    const prevLen = this._selectedEntities.length;
+
+    const prevTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length;
     this._selectedEntities = this._selectedEntities.filter((ent) => !toRemove.has(ent));
+    this.selectedSegments = this.selectedSegments.filter((seg) => !seg?.path || !toRemove.has(seg.path));
+    this.selectedHandles = this.selectedHandles.filter((h) => !h?.segment?.path || !toRemove.has(h.segment.path));
 
-    const paperInst = this._getPaper();
-    if (paperInst && this.selectedSegments.length > 0) {
-      this.selectedSegments = this.selectedSegments.filter((seg) => !seg?.path || !toRemove.has(seg.path));
-    }
-
-    if (this._selectedEntities.length !== prevLen) {
+    const nextTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length;
+    if (nextTotal !== prevTotal) {
       this._refreshRender();
       this._notify();
     }
-  }  
+  } 
 
   deselectAllEditingEntities() {
     this.editingEntities = [];
@@ -310,16 +327,14 @@ export class SelectionManager {
     this.selectedSegments = [];
   }
 
-  purgeLayerSelection(layerId) {
-    const idStr = String(layerId);
-    const isOtherLayer = (ent) => String(ent?.data?.layerId || '0') !== idStr;
+ _purgeByPredicate(keepEntityFn) {
     const prevTotal = this._selectedEntities.length + this.editingEntities.length +
       this.selectedSegments.length + this.selectedHandles.length;
 
-    this._selectedEntities = this._selectedEntities.filter(isOtherLayer);
-    this.editingEntities = this.editingEntities.filter(isOtherLayer);
-    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path && isOtherLayer(seg.path));
-    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path && isOtherLayer(h.segment.path));
+    this._selectedEntities = this._selectedEntities.filter(keepEntityFn);
+    this.editingEntities = this.editingEntities.filter(keepEntityFn);
+    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path && keepEntityFn(seg.path));
+    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path && keepEntityFn(h.segment.path));
 
     const nextTotal = this._selectedEntities.length + this.editingEntities.length +
       this.selectedSegments.length + this.selectedHandles.length;
@@ -330,27 +345,16 @@ export class SelectionManager {
     }
   }
 
+  purgeLayerSelection(layerId) {
+    const idStr = String(layerId);
+    this._purgeByPredicate((ent) => Boolean(ent && String(ent.data?.layerId || '0') !== idStr));
+  }
+
   purgeEntitiesSelection(entities) {
     const list = Array.isArray(entities) ? entities : [];
     if (list.length === 0) return;
-
     const blockedSet = new Set(list);
-    const keepEntity = (ent) => Boolean(ent && !blockedSet.has(ent));
-    const prevTotal = this._selectedEntities.length + this.editingEntities.length +
-      this.selectedSegments.length + this.selectedHandles.length;
-
-    this._selectedEntities = this._selectedEntities.filter(keepEntity);
-    this.editingEntities = this.editingEntities.filter(keepEntity);
-    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path && keepEntity(seg.path));
-    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path && keepEntity(h.segment.path));
-
-    const nextTotal = this._selectedEntities.length + this.editingEntities.length +
-      this.selectedSegments.length + this.selectedHandles.length;
-
-    if (prevTotal !== nextTotal) {
-      this._refreshRender();
-      this._notify();
-    }
+    this._purgeByPredicate((ent) => Boolean(ent && !blockedSet.has(ent)));
   }
 
   deleteSelectedElements(renderBezierFn) {

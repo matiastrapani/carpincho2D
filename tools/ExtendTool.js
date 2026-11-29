@@ -6,12 +6,14 @@
 
 import { BaseTool } from './BaseTool.js';
 import { ExtendCommand } from '../services/commands/cadCommands.js';
+import { applyPathSegmentsSnapshot } from '../services/commands/EditCommands.js';
 import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import {
   extrapolateCubicBezier,
   solveBezierFactorForArcLength,
-  computeExtendInfo
+  computeExtendInfo,
+  computeBezierExtensionSegment
 } from '../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
@@ -19,6 +21,8 @@ export class ExtendTool extends BaseTool {
     super(cadService, cadUtils);
     this.initFromCatalog('extend', { defaultPromptKey: 'pick' });
     this.extendData = null;
+    this.previewLine = null;
+    this.pendingExtendDistance = null;
     this.lastCursorPoint = null;
     this.lastExtendDistance = null;
     this.extensionCount = 0;
@@ -39,12 +43,108 @@ export class ExtendTool extends BaseTool {
 
   onActivate() {
     this.selectionHandler.reset();
+    this.clearPreviews();
     this.extendData = null;
+    this.pendingExtendDistance = null;
     this.lastCursorPoint = null;
     this.extensionCount = 0;
     this.redoCount = 0;
     this.refreshCursorMode();
     this._announceStep();
+  }
+
+  clearPreviews() {
+    if (this.previewLine) {
+      this.previewLine.remove();
+      this.previewLine = null;
+    }
+  }
+
+  _resolveEntityPreviewStyle(entity) {
+    const baseStyle = this.resolvePreviewStyle();
+    if (!entity) return baseStyle;
+
+    const propertyManager = this.service?.propertyManager || this.utils?.propertyManager;
+    if (propertyManager) {
+      return {
+        ...baseStyle,
+        color: propertyManager.getResolvedColor(entity),
+        opacity: propertyManager.getResolvedOpacity(entity)
+      };
+    }
+
+    const layerId = String(entity.data?.layerId || '0');
+    const layer = this.utils.layerManager?.layers?.get(layerId);
+
+    const isColorByLayer = entity.data?.colorByLayer !== false;
+    const color = isColorByLayer
+      ? (layer?.color || baseStyle.color)
+      : (entity.data?.origStrokeColor || baseStyle.color);
+
+    const isOpacityByLayer = entity.data?.opacityByLayer !== false;
+    const opacity = isOpacityByLayer
+      ? (layer?.opacity !== undefined ? layer.opacity : baseStyle.opacity)
+      : (entity.data?.origOpacity !== undefined ? Number(entity.data.origOpacity) : baseStyle.opacity);
+
+    return {
+      ...baseStyle,
+      color,
+      opacity
+    };
+  }
+
+  _syncExtensionPreview(anchorPt, tipPt, bezierSeg = null) {
+    const hudLayer = this.getHudLayer();
+    const style = this._resolveEntityPreviewStyle(this.extendData?.path);
+    const p = this.paper;
+
+    if (!this.previewLine) {
+      this.previewLine = new p.Path({
+        segments: [
+          new p.Segment(anchorPt.clone()),
+          new p.Segment(tipPt.clone())
+        ],
+        guide: true,
+        data: { isAuxiliary: true },
+        insert: false
+      });
+    }
+
+    if (this.previewLine.parent !== hudLayer) {
+      hudLayer.addChild(this.previewLine);
+    }
+
+    const seg0 = this.previewLine.segments[0];
+    const seg1 = this.previewLine.segments[1];
+
+    if (bezierSeg) {
+      seg0.point.set(bezierSeg.startPt.x, bezierSeg.startPt.y);
+      seg0.handleIn.set(0, 0);
+      seg0.handleOut.set(bezierSeg.handleOut.x, bezierSeg.handleOut.y);
+
+      seg1.point.set(bezierSeg.endPt.x, bezierSeg.endPt.y);
+      seg1.handleIn.set(bezierSeg.handleIn.x, bezierSeg.handleIn.y);
+      seg1.handleOut.set(0, 0);
+    } else {
+      seg0.point.set(anchorPt.x, anchorPt.y);
+      seg0.handleIn.set(0, 0);
+      seg0.handleOut.set(0, 0);
+
+      seg1.point.set(tipPt.x, tipPt.y);
+      seg1.handleIn.set(0, 0);
+      seg1.handleOut.set(0, 0);
+    }
+
+    this.previewLine.visible = true;
+    this.previewLine.strokeColor = style.color;
+    this.previewLine.strokeWidth = style.strokeWidth;
+    this.previewLine.dashArray = style.dashArray;
+    this.previewLine.opacity = style.opacity;
+
+    return {
+      length: this.previewLine.length || anchorPt.getDistance(tipPt),
+      color: style.color
+    };
   }
 
   _finishTool() {
@@ -139,7 +239,7 @@ export class ExtendTool extends BaseTool {
     }
 
     if (this.extendData) {
-      this.confirm();
+      this._applyDefaultOrConfirm();
       return;
     }
 
@@ -208,19 +308,49 @@ export class ExtendTool extends BaseTool {
   _previewExtendTo(rawPoint) {
     if (!this.extendData || !rawPoint) return;
 
-    const { isStart, startPt, endPt } = this.extendData;
+    const {
+      isBezier, isSingular, isStart, path, startPt, endPt,
+      tangentSpeed, initialControls
+    } = this.extendData;
+
+    this.restorePathToBackup(path, initialControls.segmentsBackup);
+
     const anchorPt = isStart ? startPt : endPt;
     const dir = this._getActiveDirection();
     if (!dir) return;
 
     const mouseVec = rawPoint.subtract(anchorPt);
     const projDist = Math.max(0, mouseVec.dot(dir));
-    this._applyExtensionDistance(projDist);
 
-    const tipPt = anchorPt.add(dir.multiply(projDist));
+    if (projDist <= 1e-6) {
+      this.pendingExtendDistance = 0;
+      this.clearPreviews();
+      this.utils.hud.clear();
+      this.utils.hud.updateHUD(anchorPt);
+      this.paper.view.update();
+      return;
+    }
+
+    let tipPt = anchorPt.add(dir.multiply(projDist));
+    let bezierSeg = null;
+
+    if (isBezier && this.mode === 'smooth' && !isSingular) {
+      const k = 1 + (projDist / (tangentSpeed || 1));
+      bezierSeg = computeBezierExtensionSegment(initialControls, isStart, k);
+      tipPt = new this.paper.Point(bezierSeg.endPt.x, bezierSeg.endPt.y);
+    }
+
+    const { length: previewLength, color: previewColor } = this._syncExtensionPreview(anchorPt, tipPt, bezierSeg);
+    this.pendingExtendDistance = previewLength;
+
     this.utils.hud.clear();
     this.utils.hud.updateHUD(tipPt);
-    this.utils.hud.updateFeedbackLabels(anchorPt, tipPt);
+    this.utils.hud.updateFeedbackLabels(anchorPt, tipPt, {
+      force: true,
+      primaryLabel: 'L',
+      primaryValue: previewLength,
+      color: previewColor
+    });
     this.paper.view.update();
   }
 
@@ -244,13 +374,15 @@ export class ExtendTool extends BaseTool {
   _applyDefaultOrConfirm() {
     if (!this.extendData) return;
 
-    const { isStart, startPt, endPt, path } = this.extendData;
-    const anchorBefore = isStart ? startPt : endPt;
-    const anchorAfter = isStart ? path.firstSegment.point : path.lastSegment.point;
-
-    if (anchorBefore.getDistance(anchorAfter) <= 1e-6 && this.lastExtendDistance > 0) {
+    if (!(this.pendingExtendDistance > 1e-6) && this.lastExtendDistance > 0) {
       this.utils.consoleManager?.logStepInput?.(this._formatDefaultDistance());
       this._applyExtensionDistance(this.lastExtendDistance, { exactArcLength: true });
+      this.confirm();
+      return;
+    }
+
+    if (this.pendingExtendDistance > 1e-6) {
+      this._applyExtensionDistance(this.pendingExtendDistance, { exactArcLength: true });
     }
     this.confirm();
   }
@@ -292,7 +424,7 @@ export class ExtendTool extends BaseTool {
         return true;
       }
       this._previewExtendTo(parsed.point);
-      this.confirm();
+      this._applyDefaultOrConfirm();
       return true;
     }
 
@@ -369,18 +501,7 @@ export class ExtendTool extends BaseTool {
   }
 
   restorePathToBackup(path, backup) {
-    const p = this.paper;
-    while (path.segments.length > backup.length) {
-      path.removeSegment(path.segments.length - 1);
-    }
-    while (path.segments.length < backup.length) {
-      path.addSegment(new p.Point(0, 0));
-    }
-    backup.forEach((b, i) => {
-      path.segments[i].point = b.point.clone();
-      path.segments[i].handleIn = b.handleIn.clone();
-      path.segments[i].handleOut = b.handleOut.clone();
-    });
+    applyPathSegmentsSnapshot(this.paper, path, backup);
   }
 
   applyBezierExtension(path, isStart, k, controls) {
@@ -440,7 +561,9 @@ export class ExtendTool extends BaseTool {
     this.extensionCount += 1;
     this.redoCount = 0;
 
+    this.clearPreviews();
     this.extendData = null;
+    this.pendingExtendDistance = null;
     this.lastCursorPoint = null;
     this.service.deselectAllEntities();
     this.utils.hud.clear();
@@ -496,6 +619,8 @@ export class ExtendTool extends BaseTool {
 
   cancel() {
     this.selectionHandler.reset();
+    this.clearPreviews();
+    this.pendingExtendDistance = null;
     if (!this.extendData) return;
     const { path, initialControls } = this.extendData;
 

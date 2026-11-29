@@ -17,6 +17,22 @@ export class PropertyManager {
     };
   }
 
+  ensureDefaultSettings() {
+    if (!this.defaultSettings || typeof this.defaultSettings !== 'object') {
+      this.defaultSettings = {
+        color: 'BYLAYER',
+        strokeWidth: 'BYLAYER',
+        opacity: 'BYLAYER'
+      };
+      return this.defaultSettings;
+    }
+
+    if (this.defaultSettings.color === undefined) this.defaultSettings.color = 'BYLAYER';
+    if (this.defaultSettings.strokeWidth === undefined) this.defaultSettings.strokeWidth = 'BYLAYER';
+    if (this.defaultSettings.opacity === undefined) this.defaultSettings.opacity = 'BYLAYER';
+    return this.defaultSettings;
+  }
+
   subscribe(listener) {
     if (typeof listener === 'function') {
       this._listeners.add(listener);

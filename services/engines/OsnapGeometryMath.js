@@ -2,6 +2,7 @@
  * services/engines/OsnapGeometryMath.js - Cálculos geométricos puros para OSNAP
  * (Cercano, Perpendicular y Tangente) sin dependencias globales.
  */
+import { buildRasterContourPath } from './OsnapPrimitiveSolvers.js';
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
 
 const GEOM_EPSILON = 1e-6;

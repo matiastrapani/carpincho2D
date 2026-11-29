@@ -2,111 +2,10 @@
  * services/commands/EntityCommands.js - Comandos de creación e importación de entidades
  */
 
-export class AddLineCommand {
-  constructor(cadService, lineEntity) {
-    this.cadService = cadService;
-    this.lineEntity = lineEntity;
-  }
-
-  getDescription() {
-    return { label: this.lineEntity?.name || 'Entidad', skipExecuteLog: true };
-  }
-
-  _getPaper(utils) {
-    return utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-  }
-
-  execute() {
-    const utils = this.cadService.utils;
-    const layerManager = utils?.layerManager;
-    const p = this._getPaper(utils);
-
-    if (layerManager) {
-      const targetLayerId = String(this.lineEntity.data?.layerId || layerManager.activeLayerId || '0');
-      layerManager.assignEntityToLayer(this.lineEntity, targetLayerId);
-    } else if (!this.lineEntity.parent) {
-      (utils?.drawLayer || p?.project?.activeLayer)?.addChild(this.lineEntity);
-    }
-
-    if (!this.cadService.entities.includes(this.lineEntity)) {
-      this.cadService.entities.push(this.lineEntity);
-    }
-
-    layerManager?.syncZOrder();
-    p?.view?.update();
-  }
-
-  undo() {
-    const p = this._getPaper(this.cadService.utils);
-    const idx = this.cadService.entities.indexOf(this.lineEntity);
-    if (idx !== -1) {
-      this.cadService.entities.splice(idx, 1);
-    }
-
-    this.cadService.deselectEntity(this.lineEntity);
-    this.lineEntity.remove();
-    p?.view?.update();
-  }
-}
-
-export class AddPointCommand {
-  constructor(service, pointEntity) {
-    this.service = service;
-    this.pointEntity = pointEntity;
-  }
-
-  getDescription() {
-    return { label: this.pointEntity?.name || 'Entidad', skipExecuteLog: true };
-  }
-
-  _getPaper(utils) {
-    return utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-  }
-
-  execute() {
-    if (!this.pointEntity) return;
-
-    const utils = this.service.utils;
-    const layerManager = utils?.layerManager;
-    const p = this._getPaper(utils);
-
-    if (layerManager) {
-      const targetLayerId = String(this.pointEntity.data?.layerId || layerManager.activeLayerId || '0');
-      layerManager.assignEntityToLayer(this.pointEntity, targetLayerId);
-    } else if (!this.pointEntity.parent) {
-      (utils?.drawLayer || p?.project?.activeLayer)?.addChild(this.pointEntity);
-    }
-
-    if (!this.service.entities.includes(this.pointEntity)) {
-      this.service.entities.push(this.pointEntity);
-    }
-
-    if (layerManager) {
-      layerManager.syncZOrder();
-    } else {
-      p?.view?.update();
-    }
-  }
-
-  undo() {
-    if (!this.pointEntity) return;
-
-    const p = this._getPaper(this.service.utils);
-    const idx = this.service.entities.indexOf(this.pointEntity);
-    if (idx !== -1) {
-      this.service.entities.splice(idx, 1);
-    }
-
-    this.service.deselectEntity(this.pointEntity);
-    this.pointEntity.remove();
-    p?.view?.update();
-  }
-}
-
 export class AddEntityCommand {
   constructor(cadService, entity) {
     this.cadService = cadService;
-    this.entities = Array.isArray(entity) ? entity : [entity];
+    this.entities = Array.isArray(entity) ? entity.filter(Boolean) : (entity ? [entity] : []);
   }
 
   getDescription() {
@@ -122,6 +21,8 @@ export class AddEntityCommand {
   }
 
   execute() {
+    if (this.entities.length === 0) return;
+
     const utils = this.cadService.utils;
     const layerManager = utils?.layerManager;
     const p = this._getPaper(utils);
@@ -158,6 +59,8 @@ export class AddEntityCommand {
   }
 
   undo() {
+    if (this.entities.length === 0) return;
+
     const utils = this.cadService.utils;
     const p = this._getPaper(utils);
     const setToRemove = new Set(this.entities);
@@ -181,6 +84,21 @@ export class AddEntityCommand {
   }
 }
 
+export class AddLineCommand extends AddEntityCommand {
+  constructor(cadService, lineEntity) {
+    super(cadService, lineEntity);
+    this.lineEntity = lineEntity;
+  }
+}
+
+export class AddPointCommand extends AddEntityCommand {
+  constructor(service, pointEntity) {
+    super(service, pointEntity);
+    this.service = service;
+    this.pointEntity = pointEntity;
+  }
+}
+
 export class ImportSVGCommand {
   constructor(service, cadUtils, importedEntities, createdLayers) {
     this.service = service;
@@ -190,11 +108,11 @@ export class ImportSVGCommand {
   }
 
   getDescription() {
-    const count = (this.entities || this.importedEntities)?.length || 0;
+    const count = this.entities?.length || 0;
     const label = count === 1 ? 'SVG (1 trazado)' : `SVG (${count} trazados)`;
     return { tag: 'IMPORTAR', label, skipExecuteLog: true };
   }
-  
+
   _getPaper() {
     return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
@@ -258,6 +176,7 @@ export class ImportSVGCommand {
       }
     }
 
+    layerManager?.syncZOrder();
     layerManager?._notify?.();
     this.utils?.layerPanelUI?.refresh?.();
 

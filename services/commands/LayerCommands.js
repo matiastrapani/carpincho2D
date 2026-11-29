@@ -2,6 +2,13 @@
 // COMANDOS LAYER DE HISTORIAL (UNDO / REDO)
 // =========================================================================
 
+function _cloneLayerEntries(entries) {
+  return Array.from(entries, ([id, layer]) => [
+    String(id),
+    layer ? { ...layer, paperGroup: null } : layer
+  ]);
+}
+
 export class CreateLayerCommand {
   constructor(layerManager, layerData) {
     this.manager = layerManager;
@@ -84,8 +91,9 @@ export class DeleteLayerCommand {
     this.targetLayerId = targetLayerId ? String(targetLayerId) : null;
     this.cadService = cadService;
 
-    this.oldEntries = Array.from(this.manager.layers.entries());
-    this.layerBackup = { ...this.manager.layers.get(this.layerId) };
+    this.oldEntries = _cloneLayerEntries(this.manager.layers.entries());
+    const currentLayer = this.manager.layers.get(this.layerId);
+    this.layerBackup = currentLayer ? { ...currentLayer, paperGroup: null } : null;
     this.oldActiveLayerId = String(this.manager.activeLayerId);
     this.affectedEntities = [];
   }
@@ -134,7 +142,7 @@ export class DeleteLayerCommand {
   undo() {
     if (!this.layerBackup || !this.oldEntries) return;
 
-    this.manager.layers = new Map(this.oldEntries);
+    this.manager.layers = new Map(_cloneLayerEntries(this.oldEntries));
     this.manager.ensureLayerGroups();
 
     this.affectedEntities.forEach((ent) => {
@@ -248,8 +256,8 @@ export class RenameLayerCommand {
 export class ReorderLayersCommand {
   constructor(layerManager, oldOrderEntries, newOrderEntries) {
     this.manager = layerManager;
-    this.oldOrderEntries = oldOrderEntries;
-    this.newOrderEntries = newOrderEntries;
+    this.oldOrderEntries = _cloneLayerEntries(oldOrderEntries);
+    this.newOrderEntries = _cloneLayerEntries(newOrderEntries);
   }
 
   getDescription() {
@@ -257,13 +265,15 @@ export class ReorderLayersCommand {
   }
 
   execute() {
-    this.manager.layers = new Map(this.newOrderEntries);
+    this.manager.layers = new Map(_cloneLayerEntries(this.newOrderEntries));
+    this.manager.ensureLayerGroups();
     this.manager.syncZOrder();
     this.manager._notify();
   }
 
   undo() {
-    this.manager.layers = new Map(this.oldOrderEntries);
+    this.manager.layers = new Map(_cloneLayerEntries(this.oldOrderEntries));
+    this.manager.ensureLayerGroups();
     this.manager.syncZOrder();
     this.manager._notify();
   }

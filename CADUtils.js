@@ -77,16 +77,13 @@ export class CADUtils {
     this.selectionBoxRect = null;
     this.selectionStartPoint = null;
 
-    // 7. Grupos Contenedores Visuales de Paper.js
-    this.gridGroup = null;
-    this.controlHandlesGroup = null;
-
-    // 8. Sub-Módulos Delegados (UI y Gestor de Herramientas)
+    // 7. Sub-Módulos Delegados (UI y Gestor de Herramientas)
     this.hud = new HUDManager(this);
     this.consoleManager = null;
+    this.uiManager = null;
     this.toolManager = new ToolManager(this.service, this);
 
-    // 9. Registro Organizado de Herramientas
+    // 8. Registro Organizado de Herramientas
     this._registerTools();
   }
 
@@ -322,7 +319,6 @@ export class CADUtils {
       if (btnEl) btnEl.setAttribute('data-default-tool', toolName);
       if (iconEl) {
         iconEl.setAttribute('data-icon', uiMeta.iconName);
-        if (window.Iconify) window.Iconify.scan(iconEl.parentElement);
       }
     }
   }
@@ -404,9 +400,7 @@ export class CADUtils {
   }
 
   closeAllMenus() {
-    document.querySelectorAll('.dropdown-menu, .toolbar-dropdown, .submenu, .menu-open').forEach(el => {
-      el.classList.remove('show', 'open', 'active');
-    });
+    this.uiManager?.closeAllFlyouts?.();
   }
 
   clearCanvas() {

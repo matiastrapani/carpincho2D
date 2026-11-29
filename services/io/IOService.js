@@ -59,7 +59,13 @@ export class CADIOService {
 
   // --- SELECTOR Y LECTURA UNIFICADA DE ARCHIVOS ---
 
-  promptFileImport({ accept = '.svg,image/*', source = 'console' } = {}) {
+  promptFileImport({ accept = '.svg,image/*', source = 'console', mode = null } = {}) {
+    const normalizedAccept = String(accept || '').toLowerCase();
+    const resolvedMode = mode
+      || (!normalizedAccept.includes('svg')
+        ? 'image'
+        : (normalizedAccept === '.svg,image/svg+xml' ? 'svg' : 'auto'));
+
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
@@ -88,7 +94,7 @@ export class CADIOService {
       const file = e.target?.files?.[0];
       cleanupInput(false);
       if (!file) return;
-      this.importFile(file, null, { source });
+      this.importFile(file, null, { source, mode: resolvedMode });
     }, { once: true });
 
     input.addEventListener('cancel', () => cleanupInput(true), { once: true });
@@ -97,14 +103,19 @@ export class CADIOService {
     input.click();
   }
 
-  importFile(file, dropPosition = null, { source = 'ui' } = {}) {
+  importFile(file, dropPosition = null, { source = 'ui', mode = 'auto' } = {}) {
     if (!file) return;
 
     const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
-    const isImage = !isSvg && file.type.startsWith('image/');
+    const isRasterImage = !isSvg && file.type.startsWith('image/');
 
-    if (!isSvg && !isImage) {
+    if (!isSvg && !isRasterImage) {
       this._logImport(`Formato no soportado: "${file.name}". Use SVG, PNG, JPG o WEBP.`);
+      return;
+    }
+
+    if (mode === 'svg' && !isSvg) {
+      this._logImport(`Formato no válido para Importar SVG: "${file.name}".`);
       return;
     }
 
@@ -113,7 +124,9 @@ export class CADIOService {
       this._logImport(`Error al leer el archivo "${file.name}".`);
     };
 
-    if (isSvg) {
+    const importAsVectorSvg = isSvg && mode !== 'image';
+
+    if (importAsVectorSvg) {
       reader.onload = (event) => {
         this.importSVGToCanvas(event.target.result, dropPosition, {
           fileName: file.name,
@@ -187,6 +200,20 @@ export class CADIOService {
     });
   }
 
+  _getNextEntityStartIndex(prefix) {
+    const regex = new RegExp(`^${prefix}\\s+(\\d+)$`, 'i');
+    let maxNum = 0;
+    for (const ent of this.service.entities || []) {
+      const name = ent?.name || ent?.data?.name || '';
+      const match = regex.exec(name);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    }
+    return maxNum + 1;
+  }
+
   importSVGToCanvas(svgString, dropPosition = null, options = {}) {
     const { fileName = '', source = 'ui' } = options;
     const p = this._getPaper();
@@ -217,29 +244,61 @@ export class CADIOService {
         item.position = targetPos;
 
         const importedEntities = [];
-        const layerColor = activeCadLayer?.color || activeCadLayer?.data?.color || null;
+        let nextCurveIndex = this._getNextEntityStartIndex('Curva');
 
         const processVectorEntity = (ent) => {
-          if (!ent) return;
+          if (!ent || ent.clipMask) return;
+          ent.clipMask = false;
           ent.data = ent.data || {};
-          if (layerColor) ent.strokeColor = layerColor;
 
-          const entityName = utils.generateNextEntityName ? utils.generateNextEntityName('Curva') : `Curva ${importedEntities.length + 1}`;
+          const entityName = `Curva ${nextCurveIndex++}`;
           ent.name = entityName;
           ent.data.name = entityName;
-          ent.data.origStrokeColor = ent.strokeColor?.toCSS ? ent.strokeColor.toCSS() : (ent.strokeColor || null);
-          ent.data.origFillColor = ent.fillColor?.toCSS ? ent.fillColor.toCSS() : (ent.fillColor || null);
-          ent.data.baseStrokeWidth = ent.strokeWidth || 1;
+
+          const hasExplicitStroke = Boolean(ent.strokeColor) && (ent.strokeColor.alpha ?? 1) > 0;
+          if (hasExplicitStroke) {
+            const strokeHex = ent.strokeColor.toCSS ? ent.strokeColor.toCSS(false) : String(ent.strokeColor);
+            ent.data.colorByLayer = false;
+            ent.data.origStrokeColor = strokeHex;
+          } else {
+            ent.data.colorByLayer = true;
+            delete ent.data.origStrokeColor;
+          }
+
+          if (ent.fillColor && (ent.fillColor.alpha ?? 1) > 0) {
+            ent.data.origFillColor = ent.fillColor.toCSS ? ent.fillColor.toCSS() : ent.fillColor;
+          } else {
+            delete ent.data.origFillColor;
+          }
+
+          if (hasExplicitStroke && typeof ent.strokeWidth === 'number' && ent.strokeWidth > 0) {
+            ent.data.widthByLayer = false;
+            ent.data.baseStrokeWidth = ent.strokeWidth;
+          } else {
+            ent.data.widthByLayer = false;
+            ent.data.baseStrokeWidth = 0;
+          }
+
+          if (typeof ent.opacity === 'number' && ent.opacity < 1) {
+            ent.data.opacityByLayer = false;
+            ent.data.origOpacity = ent.opacity;
+          } else {
+            ent.data.opacityByLayer = true;
+            delete ent.data.origOpacity;
+          }
+
           ent.data.isSvgEntity = true;
           if (activeCadLayer?.id) ent.data.layerId = String(activeCadLayer.id);
 
           targetContainer?.addChild?.(ent);
-          cadService.registerEntity?.(ent);
+          if (cadService.registerEntity) {
+            if (!cadService.registerEntity(ent)) return;
+          }
           importedEntities.push(ent);
         };
 
         const registerChildren = (parent) => {
-          if (!parent) return;
+          if (!parent || parent.clipMask) return;
           if (parent instanceof p.CompoundPath) {
             processVectorEntity(parent);
           } else if (parent.children?.length > 0) {
@@ -258,8 +317,13 @@ export class CADIOService {
         }
 
         cadService.executeCommand?.(new ImportSVGCommand(cadService, utils, importedEntities, []));
-        cadService.deselectAllEntities?.();
-        importedEntities.forEach((ent, idx) => cadService.selectEntity?.(ent, idx > 0));
+
+        if (cadService.selectionManager?.selectEntities) {
+          cadService.selectionManager.selectEntities(importedEntities, false);
+        } else {
+          cadService.deselectAllEntities?.();
+          importedEntities.forEach((ent, idx) => cadService.selectEntity?.(ent, idx > 0));
+        }
 
         utils.selectionRenderEngine?.updateEntitiesStroke?.();
         utils.selectionRenderEngine?.renderBezierHandles?.();

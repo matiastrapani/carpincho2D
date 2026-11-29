@@ -12,7 +12,7 @@ modo colaborativo en linea
 FIXME
 herramienta de seleccion y edicion de objetos. mejorar funcionalidad de bezier
 aumentar solo 1px el espesor de la seleccion
-el export svg exporta los colores de la seleccion, y los puntos escalados por zoom
+  [x] el export svg exporta los colores de la seleccion, y los puntos escalados por zoom
 
 unificar el estilo para data-tooltips en capas y properties
 
@@ -80,12 +80,12 @@ espesores y zoom, escalar bordes?
   [x] ver barras de desplazamiento en capas
 
 no permitir la seleccion de imagen como elemento en trim/extend
-menu de superposicion de entidades en seleccion de herramientas trim/extend
+  [x] menu de superposicion de entidades en seleccion de herramientas trim/extend
 resolver que hacer con la opacidad en capa
 cambiar la ventana de aviso al crear nuevo documento
 implementar clases para las entidades
 mejorar el nombre de las entidades agregando para separar el tag #
-seleccion de handles con selection box
+  [x] seleccion de handles con selection box
 
 grilla zoom max y min y unidades de grilla
 unidades de medida mm, cm, m, etc.

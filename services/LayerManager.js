@@ -57,9 +57,10 @@ export class LayerManager {
     this.initDefaultLayers();
   }
 
-  createLayer({ id, name, color, strokeWidth = 0, visible = true, locked = false } = {}) {
+  createLayer({ id, name, color, opacity = 1, strokeWidth = 0, visible = true, locked = false } = {}) {
     const layerId = String(id || `layer_${Date.now()}`);
     const resolvedColor = color || CAD_THEME.properties.customFallbackColor;
+    const resolvedOpacity = Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1;
 
     if (this.layers.has(layerId)) {
       console.warn(`La capa ${layerId} ya existe.`);
@@ -79,6 +80,7 @@ export class LayerManager {
       id: layerId,
       name: name || `Capa ${this.layers.size + 1}`,
       color: resolvedColor,
+      opacity: resolvedOpacity,
       strokeWidth,
       visible,
       locked,

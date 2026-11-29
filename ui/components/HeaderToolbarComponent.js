@@ -26,7 +26,7 @@ export class HeaderToolbarComponent {
         <span class="iconify text-lg translate-y-[1px]" data-icon="lucide:save"></span>
       </button>
 
-      <button id="btnHeaderExportSVG" class="cad-button cad-button-square h-8 w-8 flex items-center text-xs tooltip-bottom" data-tooltip="Exportar dibujo a SVG">
+      <button id="btnHeaderExportSVG" class="cad-button cad-button-square h-8 w-8 flex items-center text-xs tooltip-bottom" data-tooltip="Exportar selección a SVG">
         <span class="iconify text-lg translate-y-[1px]" data-icon="lucide:cloud-download"></span>
       </button>
 
@@ -99,9 +99,6 @@ export class HeaderToolbarComponent {
 
     clearTimeout(btn._iconFlashTimer);
     iconEl.setAttribute('data-icon', activeIconName);
-    if (window.Iconify?.scan) {
-      window.Iconify.scan(btn);
-    }
 
     const startedAt = performance.now();
     let released = false;
@@ -109,9 +106,6 @@ export class HeaderToolbarComponent {
     const restore = () => {
       if (defaultIconName) {
         iconEl.setAttribute('data-icon', defaultIconName);
-        if (window.Iconify?.scan) {
-          window.Iconify.scan(btn);
-        }
       }
     };
 
