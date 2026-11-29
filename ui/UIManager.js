@@ -218,6 +218,7 @@ export class CADUIManager {
       const isBtnDisabled = () => btn.disabled || btn.classList.contains('disabled');
 
       const openThisMenu = () => {
+        this.bringFloatingToolbarToFront();
         this.closeAllFlyouts();
         positionMenu(btn, menu);
         menu.classList.add('show');
@@ -366,19 +367,44 @@ export class CADUIManager {
     });
   }
 
+  bringFloatingToolbarToFront() {
+    const toolbar = document.getElementById('verticalToolbar');
+    if (!toolbar) return;
+
+    if (toolbar.classList.contains('toolbar-floating')) {
+      toolbar.style.zIndex = '130';
+    } else {
+      toolbar.style.zIndex = '';
+    }
+
+    toolbar.querySelectorAll('.flyout-menu').forEach((m) => {
+      m.style.zIndex = '140';
+    });
+
+    const consoleModal = document.getElementById('cmdConsoleModal');
+    if (consoleModal) {
+      consoleModal.style.zIndex = '100';
+    }
+  }
+
   // 5. Arrastre, acople (docking) y redimensionamiento multi-columna de la barra
   bindToolbarDockAndResize() {
+    const verticalToolbar = document.getElementById('verticalToolbar');
+    const dragHandle = document.getElementById('toolbarDragHandle');
+    const toolbarWidthResizer = document.getElementById('toolbarWidthResizer');
+
+    if (!verticalToolbar || !dragHandle) return;
+
+    // Al hacer clic o arrastrar la toolbar, pasa por delante de la consola flotante
+    verticalToolbar.addEventListener('pointerdown', () => {
+      this.bringFloatingToolbarToFront();
+    }, true);
+
     // Bloquea el menú contextual nativo del navegador en toda la barra (incluso sobre botones disabled)
     verticalToolbar.addEventListener('contextmenu', this._onToolbarContextMenu, true);
     document.querySelectorAll('.flyout-menu').forEach((menu) => {
       menu.addEventListener('contextmenu', this._onToolbarContextMenu, true);
     });
-    const dragHandle = document.getElementById('toolbarDragHandle');
-    const toolbarWidthResizer = document.getElementById('toolbarWidthResizer');
-
-    if (!verticalToolbar || !dragHandle) return;
-    
-    verticalToolbar.addEventListener('contextmenu', this._onToolbarContextMenu);
 
     this._dragState.verticalToolbar = verticalToolbar;
     this._dragState.leftDockContainer = document.getElementById('leftDockContainer');
@@ -411,6 +437,7 @@ export class CADUIManager {
         verticalToolbar.style.left = `${startX}px`;
         verticalToolbar.style.top = `${startY}px`;
       }
+      this.bringFloatingToolbarToFront();
       document.body.style.cursor = 'grabbing';
 
       window.addEventListener('mousemove', this._onToolbarMouseMove);
@@ -791,12 +818,13 @@ export class CADUIManager {
     const s = this._dragState;
     const isCollapsed = this._sidebarResizeState.isCollapsed;
     s.currentDockState = dockState;
-    
+
     if (dockState === 'docked-panel-left') {
       s.panelLeftDockContainer?.appendChild(s.verticalToolbar);
       s.verticalToolbar.className = 'relative cad-panel p-1 flex flex-col items-center gap-1 z-50 toolbar-docked dock-panel-left pointer-events-auto';
       s.verticalToolbar.style.top = '';
       s.verticalToolbar.style.left = '';
+      s.verticalToolbar.style.zIndex = '';
       if (isCollapsed) {
         s.resizer?.classList.remove('has-docked-border');
       } else {
@@ -810,14 +838,17 @@ export class CADUIManager {
         s.verticalToolbar.className = 'relative cad-panel p-1 flex flex-col items-center gap-1 z-50 toolbar-docked dock-left pointer-events-auto';
         s.verticalToolbar.style.top = '';
         s.verticalToolbar.style.left = '';
+        s.verticalToolbar.style.zIndex = '';
       } else if (dockState === 'docked-right' && !isCollapsed) {
         s.rightDockContainer?.appendChild(s.verticalToolbar);
         s.verticalToolbar.className = 'relative cad-panel p-1 flex flex-col items-center gap-1 z-50 toolbar-docked dock-right pointer-events-auto';
         s.verticalToolbar.style.top = '';
         s.verticalToolbar.style.left = '';
+        s.verticalToolbar.style.zIndex = '';
       } else {
         document.body.appendChild(s.verticalToolbar);
         s.verticalToolbar.className = 'absolute cad-panel p-1 flex flex-col items-center gap-1 z-50 toolbar-floating dock-left pointer-events-auto';
+        this.bringFloatingToolbarToFront();
       }
     }
 

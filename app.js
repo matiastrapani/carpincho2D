@@ -26,8 +26,9 @@ const onLoadHandler = () => {
   window.floatingConsoleUI = window.consoleManager.floatingUI;
 
   // 2. Inicializar Servicios CAD y vincular consola
+  const paperInstance = window.paper;
   window.cadService = new CADService();
-  window.cadUtils = new CADUtils('cadCanvas', window.cadService);
+  window.cadUtils = new CADUtils('cadCanvas', window.cadService, paperInstance);
   window.cadUtils.headerToolbar = headerToolbar;
   window.cadUtils.tooltipManager = new TooltipManager(document.body);
   window.consoleManager.setUtils(window.cadUtils);
@@ -36,12 +37,13 @@ const onLoadHandler = () => {
 
   // 3. Inicializar Administradores de UI
   window.cadUI = new CADUIManager(window.cadUtils, window.cadService);
+  window.cadUtils.cadUI = window.cadUI;
   window.cadService.onHistoryChange = () => window.cadUI.updateUndoRedoUI();
   window.layerPanelUI = new LayerPanelUI(window.cadUtils, 'layerPanelContainer');
 
   window.propertyPanelUI = new PropertyPanelUI(window.cadUtils, 'propertyPanelContainer', {
     layerPanelUI: window.layerPanelUI,
-    paperInstance: window.paper
+    paperInstance
   });
 
   window.cadUtils.layerManager.subscribe(() => {
@@ -57,8 +59,8 @@ const onLoadHandler = () => {
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
       window.canvasViewportManager.handleCanvasResize();
-      paper.view.center = new paper.Point(0, 0);
-      paper.view.update();
+      paperInstance.view.center = new paperInstance.Point(0, 0);
+      paperInstance.view.update();
     });
   }
 

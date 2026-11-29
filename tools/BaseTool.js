@@ -4,7 +4,7 @@
 import { CommandInputParser } from '../services/input/CommandInputParser.js';
 import { AddEntityCommand } from '../services/commands/cadCommands.js';
 import { CAD_THEME } from '../config/cadTheme.js';
-import { normalizeCommandKey } from '../config/cadCatalog.js';
+import { CAD_CATALOG, getToolCatalogEntry, normalizeCommandKey } from '../config/cadCatalog.js';
 
 export class BaseTool {
   constructor(cadService, cadUtils) {
@@ -13,6 +13,7 @@ export class BaseTool {
     }
     this.service = cadService;
     this.utils = cadUtils;
+    this.catalogId = null;
     this.commandName = '';
     this.commandAliases = [];
     this.promptText = 'Comando:';
@@ -21,7 +22,34 @@ export class BaseTool {
     this.clearsHudOnActivate = false;
     this.cursorMode = 'draw';
     this.highlightGripsOnSelect = false;
-    this.toolOptions = {}
+    this.toolOptions = {};
+  }
+
+  initFromCatalog(toolId, { defaultPromptKey = null } = {}) {
+    this.catalogId = toolId;
+    const meta = getToolCatalogEntry(toolId);
+    if (!meta) return null;
+
+    this.commandName = normalizeCommandKey(meta.displayName);
+    this.commandAliases = Array.isArray(meta.aliases) ? [...meta.aliases] : [];
+
+    if (meta.prompts) {
+      const promptValue = (defaultPromptKey && meta.prompts[defaultPromptKey])
+        || Object.values(meta.prompts)[0];
+      if (typeof promptValue === 'string') {
+        this.promptText = `${promptValue}:`;
+      }
+    }
+
+    return meta;
+  }
+
+  getCatalogMeta() {
+    return this.catalogId ? getToolCatalogEntry(this.catalogId) : null;
+  }
+
+  refreshCursorMode() {
+    this.utils.syncToolCursor?.();
   }
 
   setToolOption(key, value) {
@@ -34,6 +62,11 @@ export class BaseTool {
       return defaultValue;
     }
     return this.toolOptions[key];
+  }
+
+  _isOption(parsed, optionDef) {
+    if (!parsed || parsed.type !== 'OPTION' || !optionDef?.key) return false;
+    return String(parsed.key).toUpperCase() === String(optionDef.key).toUpperCase();
   }
 
   formatCoords(pt) {
@@ -353,6 +386,7 @@ export class BaseTool {
   }
 
   completeTool() {
+    //this.logTagged(CAD_CATALOG.system?.completed || 'Terminado.');
     this.exitToSelect('completed');
   }
 

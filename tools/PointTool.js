@@ -15,6 +15,12 @@ export class PointTool extends BaseTool {
     this.lastInsertedPoint = null;
   }
 
+  getCursorMode() {
+    const mode = this._resolvePointMode();
+    if (mode === 'point') return 'draw';
+    return this.divisionSelector.step === 'select' ? 'pick' : 'draw';
+  }
+
   _resolvePointMode() {
     const mode = this.utils?.currentToolMode;
     return (mode === 'point' || mode === 'divide') ? mode : 'point';
@@ -58,6 +64,7 @@ export class PointTool extends BaseTool {
     const mode = this._resolvePointMode();
 
     if (mode === 'point') {
+      this.refreshCursorMode();
       this.setStep(CAD_CATALOG.tools.point.prompts.start);
       return;
     }
@@ -71,6 +78,7 @@ export class PointTool extends BaseTool {
         options: this.divisionSelector.getStepOptions()
       });
     }
+    this.refreshCursorMode();
   }
 
   onMouseDown(event) {
@@ -189,7 +197,6 @@ export class PointTool extends BaseTool {
 
   _finishPointMode() {
     if (this.lastInsertedPoint) {
-      this.logTagged(CAD_CATALOG.tools.point.logs.finished);
       this.completeTool();
       return;
     }
@@ -207,8 +214,13 @@ export class PointTool extends BaseTool {
       return;
     }
 
-    const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
-    const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+    const exitWithReason = (reason = 'completed') => (
+      reason === 'completed' ? this.completeTool() : this.exitToSelect(reason)
+    );
+    const setStepCb = (msg, opts) => {
+      this.refreshCursorMode();
+      this._setStepFromLegacyPrompt(msg, opts);
+    };
 
     if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
       this.divisionSelector.executeDivision(exitWithReason);
@@ -234,8 +246,13 @@ export class PointTool extends BaseTool {
       return true;
     }
 
-    const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
-    const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+    const exitWithReason = (reason = 'completed') => (
+      reason === 'completed' ? this.completeTool() : this.exitToSelect(reason)
+    );
+    const setStepCb = (msg, opts) => {
+      this.refreshCursorMode();
+      this._setStepFromLegacyPrompt(msg, opts);
+    };
 
     if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
       this.divisionSelector.executeDivision(exitWithReason);
@@ -276,8 +293,13 @@ export class PointTool extends BaseTool {
         return true;
       }
 
-      const exitWithReason = (reason = 'completed') => this.exitToSelect(reason);
-      const setStepCb = (msg, opts) => this._setStepFromLegacyPrompt(msg, opts);
+      const exitWithReason = (reason = 'completed') => (
+        reason === 'completed' ? this.completeTool() : this.exitToSelect(reason)
+      );
+      const setStepCb = (msg, opts) => {
+        this.refreshCursorMode();
+        this._setStepFromLegacyPrompt(msg, opts);
+      };
 
       if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
         if (typeof event.preventDefault === 'function') event.preventDefault();
@@ -327,8 +349,13 @@ export class PointTool extends BaseTool {
 
     return this.divisionSelector.handleCommandInput(
       input,
-      (msg, opts) => this._setStepFromLegacyPrompt(msg, opts),
-      (reason = 'completed') => this.exitToSelect(reason)
+      (msg, opts) => {
+        this.refreshCursorMode();
+        this._setStepFromLegacyPrompt(msg, opts);
+      },
+      (reason = 'completed') => (
+        reason === 'completed' ? this.completeTool() : this.exitToSelect(reason)
+      )
     );
   }
 

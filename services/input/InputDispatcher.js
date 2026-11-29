@@ -355,9 +355,7 @@ export class InputDispatcher {
     if (e.key === pointsOnKey) {
       e.preventDefault();
       if (e.shiftKey) {
-        if (this.service?.selectionManager?.exitEditMode() && cadUtils?.setPrompt) {
-          cadUtils.setPrompt('Herramienta Selección: selecciona objetos o haz doble clic en un trazo para editar sus nodos.');
-        }
+        this.service?.selectionManager?.exitEditMode();
         return true;
       }
 
@@ -368,21 +366,14 @@ export class InputDispatcher {
       const append = (this.service?.editingEntities?.length || 0) > 0;
       const edited = this.service?.selectionManager?.enterEditMode(null, { append }) || [];
 
-      if (edited.length > 0 && cadUtils?.setPrompt) {
-        const total = this.service.editingEntities.length;
-        const label = total === 1 ? '1 entidad' : `${total} entidades`;
-        const pointsOffLabel = getShortcutLabel('pointsOff') || `Shift+${pointsOnKey}`;
-        cadUtils.setPrompt(`Modo edición de nodos activo (${label}). Presiona Esc o ${pointsOffLabel} para salir.`);
-      } else if (append && this.service?.selectionManager?.exitEditMode()) {
-        cadUtils?.setPrompt?.('Herramienta Selección: selecciona objetos o haz doble clic en un trazo para editar sus nodos.');
+      if (edited.length === 0 && append) {
+        this.service?.selectionManager?.exitEditMode();
       }
       return true;
     }
     if (e.key === pointsOffWinKey) {
       e.preventDefault();
-      if (this.service?.selectionManager?.exitEditMode() && cadUtils?.setPrompt) {
-        cadUtils.setPrompt('Herramienta Selección: selecciona objetos o haz doble clic en un trazo para editar sus nodos.');
-      }
+      this.service?.selectionManager?.exitEditMode();
       return true;
     }
 

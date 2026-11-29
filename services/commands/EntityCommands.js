@@ -8,6 +8,10 @@ export class AddLineCommand {
     this.lineEntity = lineEntity;
   }
 
+  getDescription() {
+    return { label: this.lineEntity?.name || 'Entidad', skipExecuteLog: true };
+  }
+
   _getPaper(utils) {
     return utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
@@ -49,6 +53,10 @@ export class AddPointCommand {
   constructor(service, pointEntity) {
     this.service = service;
     this.pointEntity = pointEntity;
+  }
+
+  getDescription() {
+    return { label: this.pointEntity?.name || 'Entidad', skipExecuteLog: true };
   }
 
   _getPaper(utils) {
@@ -99,6 +107,10 @@ export class AddEntityCommand {
   constructor(cadService, entity) {
     this.cadService = cadService;
     this.entities = Array.isArray(entity) ? entity : [entity];
+  }
+
+  getDescription() {
+    return { label: this.entity?.name || 'Entidad', skipExecuteLog: true };
   }
 
   get entity() {
@@ -177,6 +189,12 @@ export class ImportSVGCommand {
     this.createdLayers = createdLayers || [];
   }
 
+  getDescription() {
+    const count = (this.entities || this.importedEntities)?.length || 0;
+    const label = count === 1 ? 'SVG (1 trazado)' : `SVG (${count} trazados)`;
+    return { tag: 'IMPORTAR', label, skipExecuteLog: true };
+  }
+  
   _getPaper() {
     return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }

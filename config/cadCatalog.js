@@ -42,8 +42,7 @@ export const CAD_CATALOG = {
       logs: {
         created: ({ name, coords }) => `${name} creado en (${coords})`,
         samePoint: 'El punto coincide con el último punto insertado.',
-        invalidCoords: 'Sintaxis de coordenadas inválida. Use X,Y, @dx,dy o @dist<ang.',
-        finished: 'Inserción de puntos finalizada.'
+        invalidCoords: 'Sintaxis de coordenadas inválida. Use X,Y, @dx,dy o @dist<ang.'
       }
     },
     divide: {
@@ -54,7 +53,9 @@ export const CAD_CATALOG = {
       prompts: {
         select: 'Seleccione entidades a dividir y presione Enter / clic derecho',
         selectedCount: (count) => `Objetivos seleccionados: ${count}. Presione Enter / clic derecho para continuar`,
-        selectedSummary: (count) => `Objetivos seleccionados: ${count}.`,
+        selectedSummary: (count) => count === 1
+          ? '1 entidad seleccionada.'
+          : `${count} entidades seleccionadas.`,
         inputCount: 'Especifique el número de segmentos',
         inputDistance: 'Especifique la distancia de división',
         startPoint: 'Haga clic en una entidad para cambiar su punto de inicio, o presione Enter / clic derecho para ejecutar',
@@ -121,8 +122,7 @@ export const CAD_CATALOG = {
         samePoint: 'El punto coincide con el origen actual.',
         needStart: 'Marque primero el punto de inicio o ingrese coordenadas X,Y.',
         invalidDistance: 'La distancia debe ser mayor a cero.',
-        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.',
-        finished: 'Trazado de línea finalizado.'
+        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
       }
     },
     polyline: {
@@ -149,8 +149,7 @@ export const CAD_CATALOG = {
         samePoint: 'El punto coincide con el vértice anterior.',
         needStart: 'Marque primero el punto de inicio o ingrese coordenadas X,Y.',
         invalidDistance: 'La distancia debe ser mayor a cero.',
-        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.',
-        discarded: 'Trazado de polilínea descartado.'
+        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
       }
     },
     line_tangent: {
@@ -167,7 +166,7 @@ export const CAD_CATALOG = {
         changeEntity: { key: 'E', label: 'Entidad' }
       },
       logs: {
-        picked: ({ name }) => `Entidad base: ${name}. Indique el punto final.`,
+        picked: ({ name }) => `Entidad base: ${name}.`,
         created: ({ name, startCoords, length, angle }) =>
           `${name} tangente creada: Inicio = (${startCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
         invalidTarget: 'Seleccione un círculo, arco o tramo curvo válido.',
@@ -203,8 +202,7 @@ export const CAD_CATALOG = {
         samePoint: 'El punto coincide con el punto anterior.',
         needStart: 'Marque primero el punto inicial o ingrese coordenadas X,Y.',
         invalidDistance: 'La distancia debe ser mayor a cero.',
-        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.',
-        discarded: 'Trazado de spline descartado.'
+        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
       }
     },
     bezier: {
@@ -215,24 +213,24 @@ export const CAD_CATALOG = {
       prompts: {
         start: 'Especifique punto inicial de la curva',
         next: 'Especifique el siguiente punto (arrastre para definir tiradores)',
-        handle: 'Especifique extremo de manija (X,Y, @dx,dy, @dist<ang o distancia)'
+        handle: 'Especifique extremo de tirador (X,Y, @dx,dy, @dist<ang o distancia)'
       },
       options: {
-        handle: { key: 'M', label: 'Manija' },
-        symmetric: { key: 'A', label: 'Modo=Simétrica' },
-        asymmetric: { key: 'A', label: 'Modo=Asimétrica' },
+        handle: { key: 'T', label: 'Tirador' },
+        symmetric: { key: 'S', label: 'Modo=Simétrica' },
+        asymmetric: { key: 'S', label: 'Modo=Asimétrica' },
         undo: { key: 'D', label: 'Deshacer' },
         close: { key: 'C', label: 'Cerrar' },
-        finish: { key: 'T', label: 'Terminar' }
+        finish: { key: 'R', label: 'Terminar' }
       },
       logs: {
         created: ({ name, vertexCount, totalLength, closed }) =>
           `${name} Bézier creada${closed ? ' (cerrada)' : ''}: Nodos = ${vertexCount}, Longitud = ${totalLength}`,
         handleSet: ({ coords, length, asymmetric }) =>
-          `Manija (${asymmetric ? 'asimétrica' : 'simétrica'}) fijada: Extremo = (${coords}), Longitud = ${length}`,
+          `Tirador (${asymmetric ? 'asimétrico' : 'simétrico'}) fijado: Extremo = (${coords}), Longitud = ${length}`,
         handleModeChanged: ({ asymmetric }) =>
-          `Modo de manija: ${asymmetric ? 'Asimétrica (solo salida)' : 'Simétrica (entrada y salida)'}`,
-        handleCancelled: 'Edición de manija cancelada.',
+          `Modo de tirador: ${asymmetric ? 'Asimétrico (solo salida)' : 'Simétrico (entrada y salida)'}`,
+        handleCancelled: 'Edición de tirador cancelada.',
         undoStart: ({ coords }) => `Deshacer: Punto inicial ${coords}`,
         undoVertex: ({ coords }) => `Deshacer: Último nodo. Punto actual: ${coords}`,
         redoStart: ({ coords }) => `Rehacer: Punto inicial ${coords}`,
@@ -240,8 +238,7 @@ export const CAD_CATALOG = {
         samePoint: 'El punto coincide con el nodo anterior.',
         needStart: 'Marque primero el punto inicial o ingrese coordenadas X,Y.',
         invalidDistance: 'La distancia debe ser mayor a cero.',
-        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.',
-        discarded: 'Trazado de curva Bézier descartado.'
+        needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
       }
     },
     circle: {
@@ -276,7 +273,7 @@ export const CAD_CATALOG = {
         destPoint: 'Especifique segundo punto o desplazamiento'
       },
       options: {
-        undo: { key: 'C', label: 'Cancelar' }
+        cancel: { key: 'C', label: 'Cancelar' }
       },
       logs: {
         moved: ({ dx, dy, distance }) =>
@@ -304,12 +301,13 @@ export const CAD_CATALOG = {
       },
       options: {
         undo: { key: 'D', label: 'Deshacer' },
+        redo: { key: 'R', label: 'Rehacer' },
         finish: { key: 'T', label: 'Terminar' }
       },
       logs: {
         needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
         undone: 'Deshacer: Último recorte revertido.',
-        finished: 'Recorte finalizado.'
+        redone: 'Recorte rehecho.'
       }
     },
     extend: {
@@ -323,14 +321,19 @@ export const CAD_CATALOG = {
       },
       options: {
         modeSmooth: { key: 'M', label: 'Modo=Suave' },
-        modeLine: { key: 'M', label: 'Modo=Lineal' }
+        modeLine: { key: 'M', label: 'Modo=Lineal' },
+        undo: { key: 'D', label: 'Deshacer' },
+        redo: { key: 'R', label: 'Rehacer' }
       },
       logs: {
+        picked: ({ name }) => `Entidad seleccionada: ${name}.`,
         modeChanged: ({ modeLabel }) => `Modo de extensión: ${modeLabel}`,
         created: ({ name }) => `Extensión aplicada en ${name}.`,
+        undone: 'Deshacer: Última extensión revertida.',
+        redone: 'Extensión rehecha.',
+        cancelled: 'Extensión cancelada.',
         needTarget: 'Seleccione primero el extremo de una entidad abierta.',
-        invalidDistance: 'La distancia debe ser mayor a cero.',
-        cancelled: 'Extensión descartada.'
+        invalidDistance: 'La distancia debe ser mayor a cero.'
       }
     }
   },
@@ -381,8 +384,14 @@ export const CAD_CATALOG = {
     }
   },
   system: {
-    cancelled: 'Comando cancelado.',
-    unknownCommand: (rawText) => `Comando desconocido: "${rawText}"`
+    cancelled: 'Cancelado',
+    completed: 'Terminado',
+    unknownCommand: (rawText) => `Comando desconocido: "${rawText}"`,
+    editModeStarted: ({ summary, append }) =>
+      append
+        ? `[EDICIÓN] Agregado a edición: ${summary}.`
+        : `[EDICIÓN] Modo edición iniciado: ${summary}.`,
+    editModeEnded: ({ suffix }) => `[EDICIÓN] Modo edición finalizado${suffix}.`
   }
 };
 

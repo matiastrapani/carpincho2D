@@ -3,17 +3,13 @@
  */
 
 import { BaseTool } from './BaseTool.js';
-import { CommandInputParser } from '../services/input/CommandInputParser.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { BezierHandleController } from './curve/BezierHandleController.js';
 
 export class BezierTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.bezier;
-    this.commandName = 'BÉZIER';
-    this.commandAliases = meta.aliases;
-    this.promptText = `${meta.prompts.start}:`;
+    this.initFromCatalog('bezier', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
     this.redoSegments = [];
@@ -310,7 +306,6 @@ export class BezierTool extends BaseTool {
     }
 
     if (path) path.remove();
-    this.logTagged(logs.discarded);
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();
@@ -334,25 +329,30 @@ export class BezierTool extends BaseTool {
 
   onCommandInput(rawInput) {
     const lastSeg = this.utils.activePath?.lastSegment || null;
+    const { options, logs } = CAD_CATALOG.tools.bezier;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       referencePoint: lastSeg ? lastSeg.point : null,
       direction: () => this._getCursorDirection(),
-      logs: CAD_CATALOG.tools.bezier.logs
+      logs
     });
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'M' && this.handleCtrl.enter(lastSeg)) {
+      if (this._isOption(parsed, options.handle) && this.handleCtrl.enter(lastSeg)) {
         this._announceStep();
         this._refreshPreviewFromMouse();
-      } else if (parsed.key === 'A') {
+      } else if (this._isOption(parsed, options.symmetric) || this._isOption(parsed, options.asymmetric)) {
         this.handleCtrl.toggleAsymmetric();
         this._announceStep();
         this._refreshPreviewFromMouse();
-      } else if (parsed.key === 'D') this.onUndo();
-      else if (parsed.key === 'C') this._finishActivePath({ closed: true });
-      else if (parsed.key === 'T') this._finishActivePath();
+      } else if (this._isOption(parsed, options.undo)) {
+        this.onUndo();
+      } else if (this._isOption(parsed, options.close)) {
+        this._finishActivePath({ closed: true });
+      } else if (this._isOption(parsed, options.finish)) {
+        this._finishActivePath();
+      }
       return true;
     }
 
@@ -418,7 +418,7 @@ export class BezierTool extends BaseTool {
       return true;
     }
 
-    if (this.utils.activePath) {
+    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return true;
     }

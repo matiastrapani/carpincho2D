@@ -67,7 +67,7 @@ export class MixedDragSession {
     if (screenDistPx === null) return false;
 
     const elapsedMs = Date.now() - this.mouseDownTime;
-    if (screenDistPx >= 5 || (elapsedMs >= 180 && screenDistPx >= 2)) {
+    if ((elapsedMs >= 140 && screenDistPx >= 7) || (elapsedMs >= 260 && screenDistPx >= 4)) {
       this.isConfirmed = true;
       return true;
     }
@@ -165,7 +165,7 @@ export class MixedDragSession {
     this.snapshot.restore();
   }
 
-  commitMoveCommand({ skipTargetLog = false } = {}) {
+  commitMoveCommand({ skipTargetLog = false, targetSummary = null, dragMeta = null } = {}) {
     const cm = this.utils?.consoleManager;
     const useCompactBlock = Boolean(cm && !cm.hasActiveCommandGroup?.());
     if (useCompactBlock) {
@@ -173,7 +173,7 @@ export class MixedDragSession {
     }
 
     try {
-      const { hasMoved, delta } = this.snapshot.commitMoveCommand({ skipTargetLog });
+      const { hasMoved, delta } = this.snapshot.commitMoveCommand({ skipTargetLog, dragMeta });
 
       if (hasMoved && delta) {
         const movedText = CAD_CATALOG.tools.move?.logs?.moved?.({
@@ -182,7 +182,8 @@ export class MixedDragSession {
           distance: delta.length.toFixed(2)
         }) || `Desplazamiento aplicado: ΔX = ${delta.x.toFixed(2)}, ΔY = ${delta.y.toFixed(2)}, Distancia = ${delta.length.toFixed(2)}`;
 
-        cm?.logSystem(`[MOVER] ${movedText}`, { grouped: true });
+        const prefix = targetSummary ? `${targetSummary} — ` : '';
+        cm?.logSystem(`[MOVER] ${prefix}${movedText}`, { grouped: true });
       }
 
       return hasMoved;

@@ -3,6 +3,7 @@
  */
 
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { getShortcutLabel } from '../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
 
 export class SegmentEditHandler {
@@ -102,14 +103,7 @@ export class SegmentEditHandler {
   }
 
   enterEditMode(targetOrList, options = {}) {
-    const edited = this.service.selectionManager.enterEditMode(targetOrList, options);
-    if (edited.length === 0) return false;
-
-    const countLabel = edited.length === 1
-      ? '1 entidad'
-      : `${edited.length} entidades`;
-    this.utils.setPrompt(`Modo edición de nodos activo (${countLabel}). Presiona Esc o F11 para salir.`);
-    return true;
+    return this.service.selectionManager.enterEditMode(targetOrList, options).length > 0;
   }
 
   selectCurveAndPrepareDrag(curve, point, isShift, enableDrag = true, nativeEvent = null) {

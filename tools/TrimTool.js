@@ -3,33 +3,77 @@
  */
 
 import { BaseTool } from './BaseTool.js';
-import { TrimSelectionHandler } from './trim/TrimSelectionHandler.js';
+import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.trim;
-    this.commandName = 'RECORTAR';
-    this.commandAliases = meta?.aliases || ['RECORTAR', 'TRIM', 'RR', 'R'];
-    this.promptText = `${meta?.prompts?.select || 'Seleccione entidades límite de corte'}:`;
+    this.initFromCatalog('trim', { defaultPromptKey: 'select' });
 
-    this.selector = new TrimSelectionHandler(cadService, cadUtils);
     this.preservesSelection = 'curves';
     this.clearsHudOnActivate = true;
-    this.cursorMode = 'trim';
+    this.cursorMode = 'pick';
     this.sessionCutCount = 0;
+    this.redoCount = 0;
+
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+      commandLabel: CAD_CATALOG.tools.trim.displayName,
+      entitiesOnly: true,
+      entityFilter: (ent) => this._isEntitySelectable(ent),
+      setPrompt: () => this._syncAndAnnounceBoundaries(),
+      onRefresh: () => this._refreshView()
+    });
+  }
+
+  _isEntitySelectable(entity) {
+    if (!entity || entity.data?.isPointEntity || entity.visible === false) {
+      return false;
+    }
+    if (typeof this.utils.layerManager?.isEntityInteractive === 'function') {
+      return this.utils.layerManager.isEntityInteractive(entity);
+    }
+    const layerId = String(entity.data?.layerId || '0');
+    const layer = this.utils.layerManager?.layers?.get(layerId);
+    return !(layer && (layer.locked || layer.visible === false));
+  }
+
+  _refreshView() {
+    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper?.view?.update?.();
+  }
+
+  _syncBoundariesFromSelection() {
+    const valid = (this.service.selectedEntities || []).filter((ent) => this._isEntitySelectable(ent));
+    this.service.trimCuttingBoundaries = [...valid];
+    this._resetEditOverlays();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper?.view?.update?.();
+    return this.service.trimCuttingBoundaries;
+  }
+
+  _syncAndAnnounceBoundaries() {
+    this._syncBoundariesFromSelection();
+    this._announceStep();
+  }
+
+  getCursorMode() {
+    return this.service.isTrimCuttingPhase ? 'trim' : 'pick';
   }
 
   _getCurrentOptions() {
     if (!this.service.isTrimCuttingPhase) return [];
 
-    const optsMeta = CAD_CATALOG.tools.trim.options;
+    const { undo, redo, finish } = CAD_CATALOG.tools.trim.options;
     const options = [];
     if (this.sessionCutCount > 0) {
-      options.push({ ...optsMeta.undo, active: false });
+      options.push({ ...undo, active: false });
     }
-    options.push({ ...optsMeta.finish, active: false });
+    if (this.redoCount > 0) {
+      options.push({ ...redo, active: false });
+    }
+    options.push({ ...finish, active: false });
     return options;
   }
 
@@ -54,9 +98,10 @@ export class TrimTool extends BaseTool {
   }
 
   onActivate() {
-    this.selector.reset();
+    this.selectionPhase.reset();
     this.sessionCutCount = 0;
-    const preSelected = this.selector.syncBoundariesFromSelection();
+    this.redoCount = 0;
+    const preSelected = this._syncBoundariesFromSelection();
 
     if (preSelected.length > 0) {
       this.service.isTrimCuttingPhase = true;
@@ -66,17 +111,20 @@ export class TrimTool extends BaseTool {
       this.service.isTrimCuttingPhase = false;
     }
 
+    this.refreshCursorMode();
     this._announceStep();
   }
 
   confirmTrimBoundaries() {
-    const boundaries = this.selector.syncBoundariesFromSelection();
+    const boundaries = this._syncBoundariesFromSelection();
     if (boundaries.length === 0) {
       this.logTagged(CAD_CATALOG.tools.trim.logs.needBoundaries);
       return false;
     }
 
+    this.selectionPhase.reset();
     this.service.isTrimCuttingPhase = true;
+    this.refreshCursorMode();
     this._logBoundariesSummary(boundaries.length);
     this._announceStep();
     return true;
@@ -90,25 +138,10 @@ export class TrimTool extends BaseTool {
 
   _finishTool() {
     if (this.sessionCutCount > 0) {
-      this.logTagged(CAD_CATALOG.tools.trim.logs.finished);
       this.completeTool();
       return;
     }
     this.exitToSelect();
-  }
-
-  onUndo() {
-    if (!this.service.isTrimCuttingPhase || this.sessionCutCount <= 0) return false;
-    if (!this.service.undo({ silentLog: true })) return false;
-
-    this.sessionCutCount = Math.max(0, this.sessionCutCount - 1);
-    this._resetEditOverlays();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.paper.view.update();
-    this.logTagged(CAD_CATALOG.tools.trim.logs.undone);
-    this._announceStep();
-    this.refreshUndoRedoUI();
-    return true;
   }
 
   onConfirmDefault() {
@@ -124,7 +157,41 @@ export class TrimTool extends BaseTool {
     this._finishTool();
   }
 
+  onUndo() {
+    if (!this.service.isTrimCuttingPhase || this.sessionCutCount <= 0) return false;
+    if (!this.service.undo({ silentLog: true })) return false;
+
+    this.sessionCutCount = Math.max(0, this.sessionCutCount - 1);
+    this.redoCount += 1;
+    this._resetEditOverlays();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(CAD_CATALOG.tools.trim.logs.undone);
+    this._announceStep();
+    this.refreshUndoRedoUI();
+    return true;
+  }
+
+  onRedo() {
+    if (!this.service.isTrimCuttingPhase || this.redoCount <= 0) {
+      this.logTagged(CAD_CATALOG.commands.redo.logs.empty);
+      return true;
+    }
+    if (!this.service.redo({ silentLog: true })) return false;
+
+    this.redoCount = Math.max(0, this.redoCount - 1);
+    this.sessionCutCount += 1;
+    this._resetEditOverlays();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(CAD_CATALOG.tools.trim.logs.redone);
+    this._announceStep();
+    this.refreshUndoRedoUI();
+    return true;
+  }
+
   onCommandInput(rawInput) {
+    const { undo, redo, finish } = CAD_CATALOG.tools.trim.options;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       numberAsDistance: false,
@@ -133,8 +200,9 @@ export class TrimTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'D') this.onUndo();
-      else if (parsed.key === 'T') this._finishTool();
+      if (this._isOption(parsed, undo)) this.onUndo();
+      else if (this._isOption(parsed, redo)) this.onRedo();
+      else if (this._isOption(parsed, finish)) this._finishTool();
       return true;
     }
 
@@ -144,6 +212,11 @@ export class TrimTool extends BaseTool {
   onContextMenu(event) {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
+
+    if (this.selectionPhase.isMenuOpen()) {
+      this.selectionPhase.closeMenu();
+      return true;
+    }
 
     if (!this.service.isTrimCuttingPhase && (this.service.trimCuttingBoundaries?.length || 0) > 0) {
       this.confirmTrimBoundaries();
@@ -157,64 +230,70 @@ export class TrimTool extends BaseTool {
   onKeyDown(event) {
     const key = event.key || event.code;
 
-    if (key === 'Enter' || key === 'NumpadEnter' || key === ' ' || key === 'Space') {
-      if (!this.service.isTrimCuttingPhase && (this.service.trimCuttingBoundaries?.length || 0) > 0) {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        this.confirmTrimBoundaries();
-        return true;
-      }
+    if (key === 'Escape' && this.selectionPhase.isMenuOpen()) {
+      this.selectionPhase.closeMenu();
+      return true;
+    }
+
+    if (!this.service.isTrimCuttingPhase) {
+      const handled = this.selectionPhase.onKeyDown(event, {
+        onConfirm: () => this.confirmTrimBoundaries()
+      });
+      if (handled) return true;
     }
 
     return super.onKeyDown(event);
   }
 
+  _executeCutOnEntity(entity, clickPoint) {
+    if (!entity || !clickPoint) return;
+    const didCut = this.service.performTrim(entity, clickPoint, () => this._resetEditOverlays());
+    if (didCut !== false) {
+      this.sessionCutCount += 1;
+      this.redoCount = 0;
+      this._announceStep();
+    }
+    this.refreshUndoRedoUI();
+  }
+
   onMouseDown(event) {
     if (event?.event && event.event.button !== 0) return;
 
-    const p = this.paper;
-    const hitEntity = p.project.hitTest(event.point, {
-      stroke: true,
-      fill: true,
-      tolerance: 10 / (p.view.zoom || 1),
-      match: (res) => this.service.entities.includes(res.item) && this.selector.isEntitySelectable(res.item)
+    if (!this.service.isTrimCuttingPhase) {
+      this.selectionPhase.onMouseDown(event);
+      return;
+    }
+
+    const clickPt = event.point.clone();
+    const resolved = this.selectionPhase.pickSingleEntity(event, {
+      onPicked: (chosenEntity) => this._executeCutOnEntity(chosenEntity, clickPt)
     });
 
-    if (!this.service.isTrimCuttingPhase) {
-      if (hitEntity?.item && this.selector.toggleBoundary(hitEntity.item)) {
-        this._announceStep();
-        return;
-      }
-
-      this.selector.startBox(event.point);
-    } else {
-      if (hitEntity?.item) {
-        const didCut = this.service.performTrim(hitEntity.item, event.point, () => this._resetEditOverlays());
-        if (didCut !== false) {
-          this.sessionCutCount += 1;
-          this._announceStep();
-        }
-        this.refreshUndoRedoUI();
-        return;
-      }
-
-      this.selector.startBox(event.point);
+    if (!resolved) {
+      this.selectionPhase.boxSelectHandler.startBox(clickPt);
     }
   }
 
   onMouseDrag(event) {
-    if (this.selector.isSelectingBox) {
-      this.selector.updateBox(event.point);
+    if (!this.service.isTrimCuttingPhase) {
+      this.selectionPhase.onMouseDrag(event);
+      return;
+    }
+
+    if (this.selectionPhase.boxSelectHandler.selectionStartPoint && event?.point) {
+      this.selectionPhase.boxSelectHandler.updateBox(event.point);
     }
   }
 
   onMouseUp(event) {
-    if (!this.selector.isSelectingBox) return;
-
     if (!this.service.isTrimCuttingPhase) {
-      this.selector.finishBox(event.point);
-      this._announceStep();
-    } else {
-      const boxResult = this.selector.consumeBox(event.point);
+      this.selectionPhase.onMouseUp(event);
+      return;
+    }
+
+    const boxHandler = this.selectionPhase.boxSelectHandler;
+    if (boxHandler.selectionStartPoint && event?.point) {
+      const boxResult = boxHandler.consumeBoxRect(event.point);
       if (boxResult) {
         const renderFn = () => this._resetEditOverlays();
         let didCut = false;
@@ -227,6 +306,7 @@ export class TrimTool extends BaseTool {
 
         if (didCut) {
           this.sessionCutCount += 1;
+          this.redoCount = 0;
           this._announceStep();
         }
         this.refreshUndoRedoUI();
@@ -235,18 +315,33 @@ export class TrimTool extends BaseTool {
   }
 
   onMouseMove(event) {
+    if (!event?.point) return;
     this.utils.hud.updateHUD(event.point);
+
+    if (!this.service.isTrimCuttingPhase) {
+      this.selectionPhase.onMouseMove(event);
+    } else if (!this.selectionPhase.isMenuOpen()) {
+      const zoom = this.paper?.view?.zoom || 1;
+      this.selectionPhase.selectionMenuHandler.handleHover(event.point, zoom);
+    }
   }
 
   cancel() {
-    this.selector.reset();
+    this.selectionPhase.reset();
     this.service.trimCuttingBoundaries = [];
     this.service.isTrimCuttingPhase = false;
     this.sessionCutCount = 0;
+    this.redoCount = 0;
     this.service.deselectAllEntities();
     this._resetEditOverlays();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
     this.utils.hud.clear();
+  }
+
+  cleanup() {
+    this.selectionPhase.cleanup();
+    this.cancel();
+    super.cleanup();
   }
 
   exitToSelect(reason = 'cancelled') {

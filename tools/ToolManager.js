@@ -76,11 +76,9 @@ export class ToolManager {
    * Cierra submenús desplegables y actualiza el estado activo de los botones en la UI
    */
   updateToolButtonsUI(name) {
-    // 1. Cerrar todos los submenús emergentes abiertos
     const openSubmenus = document.querySelectorAll('.toolbar-submenu.open, .toolbar-dropdown.open, .dropdown-menu.open');
     openSubmenus.forEach(menu => menu.classList.remove('open', 'active'));
 
-    // 2. Actualizar la clase 'active' en los botones de herramientas
     const toolButtons = document.querySelectorAll('[data-tool]');
     toolButtons.forEach(btn => {
       const isCurrent = btn.getAttribute('data-tool') === name;
@@ -209,4 +207,3 @@ export class ToolManager {
     }
   }
 }
-

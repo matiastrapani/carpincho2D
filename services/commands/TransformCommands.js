@@ -8,6 +8,69 @@ export class MoveCommand {
     this.moveData = moveData;
   }
 
+  _getPaper() {
+    return this.cadService?.utils?.paper || null;
+  }
+
+  _formatEntityContext(items) {
+    const uniqueNames = Array.from(
+      new Set((items || []).map((it) => it?.path?.name || it?.segment?.path?.name).filter(Boolean))
+    );
+    if (uniqueNames.length === 1) return ` de ${uniqueNames[0]}`;
+    if (uniqueNames.length > 1) return ` en ${uniqueNames.length} entidades`;
+    return '';
+  }
+
+  getDescription() {
+    const data = this.moveData || {};
+    const items = Array.isArray(data)
+      ? data
+      : (data.entities || (data.entity ? [data.entity] : []));
+    const names = items.map((it) => it?.entity?.name || it?.name).filter(Boolean);
+    const segs = data.segments || [];
+    const handles = data.handles || [];
+    const meta = data.dragMeta || null;
+    let target;
+
+    if (names.length === 1) {
+      target = names[0];
+    } else if (names.length > 1) {
+      target = `${names.length} entidades`;
+    } else if (meta?.kind === 'arm' && segs.length === 1) {
+      const ctx = this._formatEntityContext([meta]);
+      const side = meta.handleType === 'handleIn' ? 'de entrada' : (meta.handleType === 'handleOut' ? 'de salida' : '');
+      const idx = typeof meta.segmentIndex === 'number' ? ` (nodo ${meta.segmentIndex + 1})` : '';
+      target = `brazo ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
+    } else if (segs.length > 0) {
+      const ctx = this._formatEntityContext(segs);
+      if (segs.length === 1) {
+        const idx = typeof segs[0].segmentIndex === 'number' ? segs[0].segmentIndex + 1 : null;
+        target = idx ? `nodo ${idx}${ctx}` : `1 nodo${ctx}`;
+      } else {
+        target = `${segs.length} nodos${ctx}`;
+      }
+    } else if (handles.length > 0) {
+      const ctx = this._formatEntityContext(handles);
+      if (handles.length === 1) {
+        const h = handles[0];
+        const side = h.handleType === 'handleIn' ? 'de entrada' : (h.handleType === 'handleOut' ? 'de salida' : '');
+        const idx = typeof h.segmentIndex === 'number' ? ` (nodo ${h.segmentIndex + 1})` : '';
+        target = `tirador ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
+      } else {
+        target = `${handles.length} tiradores${ctx}`;
+      }
+    } else {
+      target = '1 entidad';
+    }
+
+    return {
+      tag: 'MOVER',
+      label: target,
+      historyLabel: `Desplazamiento ${target}`,
+      skipExecuteLog: Boolean(data.skipExecuteLog || data.skipTargetLog)
+    };
+  }
+
   execute() {
     this.applyState(true);
   }
@@ -72,7 +135,7 @@ export class MoveCommand {
     if (this.cadService?.selectionRenderEngine?.renderBezierHandles) {
       this.cadService.selectionRenderEngine.renderBezierHandles();
     }
-    paper.view.update();
+    this._getPaper()?.view?.update?.();
   }
 
   _applyMixedState(useFinal) {
@@ -124,6 +187,14 @@ export class DeleteCommand {
     this.deleteData = deleteData;
   }
 
+  _getPaper() {
+    return this.cadService?.utils?.paper || null;
+  }
+
+  getDescription() {
+    return { tag: 'ELIMINAR', label: 'Elementos eliminados' };
+  }
+
   execute() {
     this.applyDelete();
   }
@@ -135,25 +206,27 @@ export class DeleteCommand {
   applyDelete() {
     if (!this.deleteData) return;
 
+    const paperInst = this._getPaper();
+
     if (this.deleteData.type === 'handle') {
       const { segment, handleType } = this.deleteData;
-      if (segment) {
-        if (handleType === 'handleIn') segment.handleIn = new paper.Point(0, 0);
-        if (handleType === 'handleOut') segment.handleOut = new paper.Point(0, 0);
+      if (segment && paperInst) {
+        if (handleType === 'handleIn') segment.handleIn = new paperInst.Point(0, 0);
+        if (handleType === 'handleOut') segment.handleOut = new paperInst.Point(0, 0);
       }
     } else if (this.deleteData.type === 'segments') {
-      this.deleteData.pathsAffected.forEach(item => {
-        item.indicesToDelete.forEach(idx => {
+      this.deleteData.pathsAffected.forEach((item) => {
+        item.indicesToDelete.forEach((idx) => {
           if (idx >= 0 && idx < item.path.segments.length) {
             item.path.removeSegment(idx);
           }
         });
 
-        item.path.segments.forEach(seg => {
-          const origMatch = item.originalSegmentsState.find(o => o.point.getDistance(seg.point) < 0.001);
-          if (origMatch) {
-            if (origMatch.handleIn.isZero()) seg.handleIn = new paper.Point(0, 0);
-            if (origMatch.handleOut.isZero()) seg.handleOut = new paper.Point(0, 0);
+        item.path.segments.forEach((seg) => {
+          const origMatch = item.originalSegmentsState.find((o) => o.point.getDistance(seg.point) < 0.001);
+          if (origMatch && paperInst) {
+            if (origMatch.handleIn.isZero()) seg.handleIn = new paperInst.Point(0, 0);
+            if (origMatch.handleOut.isZero()) seg.handleOut = new paperInst.Point(0, 0);
           }
         });
 
@@ -164,7 +237,7 @@ export class DeleteCommand {
         }
       });
     } else if (this.deleteData.type === 'entities') {
-      this.deleteData.entities.forEach(ent => {
+      this.deleteData.entities.forEach((ent) => {
         const idx = this.cadService.entities.indexOf(ent);
         if (idx !== -1) this.cadService.entities.splice(idx, 1);
         ent.remove();
@@ -172,16 +245,19 @@ export class DeleteCommand {
     }
 
     this.cadService.deselectAllEditingEntities();
-    if (this.cadService?.selectionRenderEngine?.renderBezierHandles) this.cadService.selectionRenderEngine.renderBezierHandles();
-    paper.view.update();
+    if (this.cadService?.selectionRenderEngine?.renderBezierHandles) {
+      this.cadService.selectionRenderEngine.renderBezierHandles();
+    }
+    paperInst?.view?.update?.();
   }
 
   restoreDelete() {
     if (!this.deleteData) return;
 
+    const paperInst = this._getPaper();
     const utils = this.cadService.utils;
     const layerManager = utils?.layerManager;
-    const drawLayer = utils?.drawLayer || paper.project.activeLayer;
+    const drawLayer = utils?.drawLayer || paperInst?.project?.activeLayer;
     const pointsLayer = utils?.pointsLayer;
 
     if (this.deleteData.type === 'handle') {
@@ -197,7 +273,7 @@ export class DeleteCommand {
           layerManager.assignEntityToLayer(item.path, targetLayerId);
         } else {
           const fallbackLayer = item.path.data?.isPointEntity ? (pointsLayer || drawLayer) : drawLayer;
-          if (!item.path.parent || item.path.layer !== fallbackLayer) {
+          if (fallbackLayer && (!item.path.parent || item.path.layer !== fallbackLayer)) {
             fallbackLayer.addChild(item.path);
           }
         }
@@ -206,11 +282,13 @@ export class DeleteCommand {
           this.cadService.entities.push(item.path);
         }
 
-        item.path.segments = item.originalSegmentsState.map((s) => new paper.Segment({
-          point: s.point.clone(),
-          handleIn: s.handleIn.clone(),
-          handleOut: s.handleOut.clone()
-        }));
+        if (paperInst) {
+          item.path.segments = item.originalSegmentsState.map((s) => new paperInst.Segment({
+            point: s.point.clone(),
+            handleIn: s.handleIn.clone(),
+            handleOut: s.handleOut.clone()
+          }));
+        }
       });
     } else if (this.deleteData.type === 'entities') {
       this.deleteData.entities.forEach((ent) => {
@@ -219,7 +297,7 @@ export class DeleteCommand {
           layerManager.assignEntityToLayer(ent, targetLayerId);
         } else {
           const fallbackLayer = ent.data?.isPointEntity ? (pointsLayer || drawLayer) : drawLayer;
-          if (!ent.parent || ent.layer !== fallbackLayer) {
+          if (fallbackLayer && (!ent.parent || ent.layer !== fallbackLayer)) {
             fallbackLayer.addChild(ent);
           }
         }
@@ -239,9 +317,7 @@ export class DeleteCommand {
       renderEngine.updateEntitiesStroke();
       renderEngine.renderBezierHandles();
     }
-    if (typeof paper !== 'undefined' && paper.view) {
-      paper.view.update();
-    }
+    paperInst?.view?.update?.();
   }
 }
 
@@ -251,6 +327,60 @@ export class TransformEntityCommand {
     this.entity = entity;
     this.initialState = initialState;
     this.finalState = finalState;
+  }
+
+  getDescription() {
+    const data = this.moveData || {};
+    const items = Array.isArray(data)
+      ? data
+      : (data.entities || (data.entity ? [data.entity] : []));
+    const names = items.map((it) => it?.entity?.name || it?.name).filter(Boolean);
+    const segs = data.segments || [];
+    const handles = data.handles || [];
+    const meta = data.dragMeta || null;
+    let target;
+
+    if (names.length === 1) {
+      target = names[0];
+    } else if (names.length > 1) {
+      target = `${names.length} entidades`;
+    } else if (meta?.kind === 'arm' && segs.length === 1) {
+      const ctx = this._formatEntityContext([meta]);
+      const side = meta.handleType === 'handleIn' ? 'de entrada' : (meta.handleType === 'handleOut' ? 'de salida' : '');
+      const idx = typeof meta.segmentIndex === 'number' ? ` (nodo ${meta.segmentIndex + 1})` : '';
+      target = `brazo ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
+    } else if (meta?.kind === 'segment' && segs.length === 2) {
+      const ctx = this._formatEntityContext([meta]);
+      const idx = typeof meta.segmentIndex === 'number' ? ` ${meta.segmentIndex + 1}` : '';
+      target = `tramo${idx}${ctx}`.trim();
+    } else if (segs.length > 0) {
+      const ctx = this._formatEntityContext(segs);
+      if (segs.length === 1) {
+        const idx = typeof segs[0].segmentIndex === 'number' ? segs[0].segmentIndex + 1 : null;
+        target = idx ? `nodo ${idx}${ctx}` : `1 nodo${ctx}`;
+      } else {
+        target = `${segs.length} nodos${ctx}`;
+      }
+    } else if (handles.length > 0) {
+      const ctx = this._formatEntityContext(handles);
+      if (handles.length === 1) {
+        const h = handles[0];
+        const side = h.handleType === 'handleIn' ? 'de entrada' : (h.handleType === 'handleOut' ? 'de salida' : '');
+        const idx = typeof h.segmentIndex === 'number' ? ` (nodo ${h.segmentIndex + 1})` : '';
+        target = `tirador ${side}${idx}${ctx}`.replace(/\s+/g, ' ').trim();
+      } else {
+        target = `${handles.length} tiradores${ctx}`;
+      }
+    } else {
+      target = '1 entidad';
+    }
+
+    return {
+      tag: 'MOVER',
+      label: target,
+      historyLabel: `Desplazamiento ${target}`,
+      skipExecuteLog: Boolean(data.skipExecuteLog || data.skipTargetLog)
+    };
   }
 
   execute() {
@@ -287,9 +417,7 @@ export class TransformEntityCommand {
       renderEngine.renderBezierHandles();
     }
 
-    const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    const paperInst = utils?.paper || null;
+    paperInst?.view?.update?.();
   }
 }

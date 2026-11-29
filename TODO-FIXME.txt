@@ -61,7 +61,7 @@ espesores y zoom, escalar bordes?
 - [ ] [Área Núcleo] **Clases de entidades (Etapa 1 — Base, Punto y Círculo):** Crear `entities/BaseEntity.js`, `PointEntity.js` y `CircleEntity.js` por composición sobre `paper.Item` (`paperItem.data.entity = this`), encapsulando centro, radio e invariantes sin alterar aún `CADService.entities`.
 - [ ] [Área Núcleo] **Clases de entidades (Etapa 2 — Lineales y Curvas):** Crear `LineEntity.js`, `PolylineEntity.js`, `SplineEntity.js` y `BezierEntity.js` encapsulando manipulación de vértices, cierre, suavizado y manijas Bézier.
 - [ ] [Área Núcleo] **Clases de entidades (Etapa 3 — Corte en motores y servicio):** Migrar `OsnapEngine`, `GeometryEngine` y `SelectionRenderEngine` para consumir los métodos de las clases de entidad y almacenar directamente instancias de clase en `CADService.entities`.
-- [ ] [Área Consola / UI] **Predictivo de comandos en consola:** Crear `ui/console/CommandAutocomplete.js` (≤ 200 líneas) leyendo dinámicamente `CAD_CATALOG` (`displayName` y `aliases`) únicamente cuando `ConsoleManager.state === 'IDLE'`, con navegación por `ArrowUp`/`ArrowDown`, autocompletado sin ejecutar con `Tab` o `ArrowRight` (al final del texto), ejecución con `Enter`, cierre aislado con `Escape` y soporte dual para consola fija y flotante.
+- [x] [Área Consola / UI] **Predictivo de comandos en consola:** Crear `ui/console/CommandAutocomplete.js` (≤ 200 líneas) leyendo dinámicamente `CAD_CATALOG` (`displayName` y `aliases`) únicamente cuando `ConsoleManager.state === 'IDLE'`, con navegación por `ArrowUp`/`ArrowDown`, autocompletado sin ejecutar con `Tab` o `ArrowRight` (al final del texto), ejecución con `Enter`, cierre aislado con `Escape` y soporte dual para consola fija y flotante.
 
 
   [x] bloqueo y visibilidad global por entidades selecciondas
@@ -85,3 +85,7 @@ resolver que hacer con la opacidad en capa
 cambiar la ventana de aviso al crear nuevo documento
 implementar clases para las entidades
 mejorar el nombre de las entidades agregando para separar el tag #
+seleccion de handles con selection box
+
+grilla zoom max y min y unidades de grilla
+unidades de medida mm, cm, m, etc.

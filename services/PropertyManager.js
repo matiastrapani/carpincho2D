@@ -24,8 +24,8 @@ export class PropertyManager {
     return () => this._listeners.delete(listener);
   }
 
-  _notify() {
-    this._listeners.forEach((listener) => listener());
+  _notify(event = {}) {
+    this._listeners.forEach((listener) => listener(event));
   }
 
   /**
@@ -196,17 +196,7 @@ export class PropertyManager {
       }
     });
 
-    this._requestRender();
-  }
-
-  _requestRender() {
-    if (this.utils?.selectionRenderEngine?.updateEntitiesStroke) {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-    }
-    const paperInstance = this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-    if (paperInstance?.view) {
-      paperInstance.view.update();
-    }
+    this._notify({ reason: 'previewEntitiesProperty', render: true });
   }
   
   resetDefaultSettings() {
@@ -222,6 +212,6 @@ export class PropertyManager {
     if (this.utils?.activePath) {
       this.applyDefaultSettings(this.utils.activePath);
     }
-    this._requestRender();
+    this._notify({ reason: 'syncActivePath', render: true });
   }
 }

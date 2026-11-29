@@ -58,6 +58,7 @@ canvas.tool-pan { cursor: grab; }
 canvas.tool-pan:active { cursor: grabbing; }
 canvas.tool-draw { cursor: crosshair; }
 canvas.tool-select { cursor: default; }
+canvas.tool-pick { cursor: cell; }
 canvas.tool-trim { cursor: cell; }
 
 /* ==========================================================================

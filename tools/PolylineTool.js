@@ -3,16 +3,12 @@
  */
 
 import { BaseTool } from './BaseTool.js';
-import { CommandInputParser } from '../services/input/CommandInputParser.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 
 export class PolylineTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.polyline;
-    this.commandName = 'POLILÍNEA';
-    this.commandAliases = meta?.aliases || ['POLILINEA', 'PL'];
-    this.promptText = `${meta?.prompts?.start || 'Punto de inicio'}:`;
+    this.initFromCatalog('polyline', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
     this.redoVertices = [];
@@ -29,12 +25,7 @@ export class PolylineTool extends BaseTool {
     const segCount = this.utils.activePath?.segments?.length || 0;
     if (segCount === 0) return [];
 
-    const optsMeta = CAD_CATALOG.tools.polyline?.options || {
-      undo: { key: 'D', label: 'Deshacer' },
-      close: { key: 'C', label: 'Cerrar' },
-      finish: { key: 'T', label: 'Terminar' }
-    };
-
+    const optsMeta = CAD_CATALOG.tools.polyline.options;
     const options = [{ ...optsMeta.undo, active: false }];
     if (segCount >= 3) {
       options.push({ ...optsMeta.close, active: false });
@@ -46,10 +37,7 @@ export class PolylineTool extends BaseTool {
   }
 
   _announceStep() {
-    const prompts = CAD_CATALOG.tools.polyline?.prompts || {
-      start: 'Punto de inicio',
-      next: 'Especifique el siguiente punto'
-    };
+    const prompts = CAD_CATALOG.tools.polyline.prompts;
     const segCount = this.utils.activePath?.segments?.length || 0;
     if (segCount === 0) {
       this.setStep(prompts.start);
@@ -109,7 +97,7 @@ export class PolylineTool extends BaseTool {
   _addVertex(pt, { logInput = false } = {}) {
     const cm = this.utils.consoleManager;
     const path = this.utils.activePath;
-    const logs = CAD_CATALOG.tools.polyline?.logs;
+    const logs = CAD_CATALOG.tools.polyline.logs;
 
     if (!path) {
       if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
@@ -132,7 +120,7 @@ export class PolylineTool extends BaseTool {
 
     const lastPt = path.lastSegment?.point;
     if (lastPt && lastPt.getDistance(pt) < 0.001) {
-      this.logTagged(logs?.samePoint || 'El punto coincide con el vértice anterior.');
+      this.logTagged(logs.samePoint);
       return;
     }
 
@@ -151,7 +139,7 @@ export class PolylineTool extends BaseTool {
       return false;
     }
 
-    const logs = CAD_CATALOG.tools.polyline?.logs;
+    const logs = CAD_CATALOG.tools.polyline.logs;
 
     if (path.segments.length === 1) {
       const removedPt = path.firstSegment.point.clone();
@@ -160,11 +148,7 @@ export class PolylineTool extends BaseTool {
       this.utils.activePath = null;
       this.clearPreviews();
       this.utils.hud.clear();
-      this.logTagged(
-        logs?.undoStart
-          ? logs.undoStart({ coords: this.formatCoords(removedPt) })
-          : `Deshacer: Punto inicial ${this.formatCoords(removedPt)}`
-      );
+      this.logTagged(logs.undoStart({ coords: this.formatCoords(removedPt) }));
       this._announceStep();
       this.paper.view.update();
       this.refreshUndoRedoUI();
@@ -177,11 +161,7 @@ export class PolylineTool extends BaseTool {
 
     const currentPt = path.lastSegment.point;
     this.utils.selectionRenderEngine.updateEntitiesStroke();
-    this.logTagged(
-      logs?.undoVertex
-        ? logs.undoVertex({ coords: this.formatCoords(currentPt) })
-        : `Deshacer: Último vértice. Punto actual: ${this.formatCoords(currentPt)}`
-    );
+    this.logTagged(logs.undoVertex({ coords: this.formatCoords(currentPt) }));
     this._announceStep();
     this._refreshPreviewFromMouse();
     this.refreshUndoRedoUI();
@@ -194,17 +174,13 @@ export class PolylineTool extends BaseTool {
       return true;
     }
 
-    const logs = CAD_CATALOG.tools.polyline?.logs;
+    const logs = CAD_CATALOG.tools.polyline.logs;
     const restoredPt = this.redoVertices.pop();
     const path = this.utils.activePath;
 
     if (!path || !path.segments || path.segments.length === 0) {
       this._beginActivePath(restoredPt, null);
-      this.logTagged(
-        logs?.redoStart
-          ? logs.redoStart({ coords: this.formatCoords(restoredPt) })
-          : `Rehacer: Punto inicial ${this.formatCoords(restoredPt)}`
-      );
+      this.logTagged(logs.redoStart({ coords: this.formatCoords(restoredPt) }));
       this._announceStep();
       this._refreshPreviewFromMouse();
       this.refreshUndoRedoUI();
@@ -213,11 +189,7 @@ export class PolylineTool extends BaseTool {
 
     path.add(restoredPt);
     this.utils.selectionRenderEngine.updateEntitiesStroke();
-    this.logTagged(
-      logs?.redoVertex
-        ? logs.redoVertex({ coords: this.formatCoords(restoredPt) })
-        : `Rehacer: Último vértice. Punto actual: ${this.formatCoords(restoredPt)}`
-    );
+    this.logTagged(logs.redoVertex({ coords: this.formatCoords(restoredPt) }));
     this._announceStep();
     this._refreshPreviewFromMouse();
     this.refreshUndoRedoUI();
@@ -275,23 +247,20 @@ export class PolylineTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
-    const logs = CAD_CATALOG.tools.polyline?.logs;
+    const optsMeta = CAD_CATALOG.tools.polyline.options;
+    const logs = CAD_CATALOG.tools.polyline.logs;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       referencePoint: this.utils.activePath?.lastSegment?.point || null,
       direction: () => this._getCursorDirection(),
-      logs: {
-        needStart: logs?.needStart || 'Marque primero el punto de inicio o ingrese coordenadas X,Y.',
-        invalidDistance: logs?.invalidDistance || 'La distancia debe ser mayor a cero.',
-        needDirection: logs?.needDirection || 'Mueva el cursor sobre el lienzo para indicar la dirección.'
-      }
+      logs
     });
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'D') this.onUndo();
-      else if (parsed.key === 'C') this._finishActivePath({ closed: true });
-      else if (parsed.key === 'T') this._finishActivePath();
+      if (this._isOption(parsed, optsMeta.undo)) this.onUndo();
+      else if (this._isOption(parsed, optsMeta.close)) this._finishActivePath({ closed: true });
+      else if (this._isOption(parsed, optsMeta.finish)) this._finishActivePath();
       return true;
     }
 
@@ -313,7 +282,7 @@ export class PolylineTool extends BaseTool {
   _finishActivePath({ closed = false } = {}) {
     this.clearPreviews();
     this.redoVertices = [];
-    const logs = CAD_CATALOG.tools.polyline?.logs;
+    const logs = CAD_CATALOG.tools.polyline.logs;
     const path = this.utils.activePath;
     this.utils.activePath = null;
 
@@ -323,11 +292,7 @@ export class PolylineTool extends BaseTool {
       const name = path.name || 'Polilínea';
       const vertexCount = path.segments.length;
       const totalLength = path.length.toFixed(2);
-      this.logTagged(
-        logs?.created
-          ? logs.created({ name, vertexCount, totalLength, closed })
-          : `${name} creada${closed ? ' (cerrada)' : ''}: Vértices = ${vertexCount}, Longitud = ${totalLength}`
-      );
+      this.logTagged(logs.created({ name, vertexCount, totalLength, closed }));
       this.utils.hud.clear();
       this.paper.view.update();
       this.completeTool();
@@ -335,7 +300,6 @@ export class PolylineTool extends BaseTool {
     }
 
     if (path) path.remove();
-    this.logTagged(logs?.discarded || 'Trazado de polilínea descartado.');
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();

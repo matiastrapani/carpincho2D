@@ -11,6 +11,11 @@ export class UpdateEntityPropertyCommand {
     this.utils = cadUtils || cadService?.utils || null;
   }
 
+  getDescription() {
+    const count = Array.isArray(this.entities) ? this.entities.length : 1;
+    return { tag: 'PROPIEDADES', label: `${count} ${count === 1 ? 'entidad actualizada' : 'entidades actualizadas'}` };
+  }
+
   execute() {
     this._applyState(this.newState);
   }
@@ -77,6 +82,10 @@ export class UpdateDefaultSettingsCommand {
     this.utils = cadUtils || cadService?.utils || null;
   }
 
+  getDescription() {
+    return { tag: 'PROPIEDADES', label: 'Valores por defecto actualizados' };
+  }
+
   execute() {
     this._applyState(this.newState);
   }
@@ -127,6 +136,20 @@ export class EntityVisibilityLockCommand {
 
       return { entity, prevHidden, prevLocked, nextHidden, nextLocked };
     });
+  }
+  
+  getDescription() {
+    const count = this.entries?.length || 0;
+    const target = count === 1
+      ? (this.entries[0]?.entity?.name || '1 entidad')
+      : `${count} entidades`;
+    const actionMap = {
+      hide: { tag: 'OCULTAR', label: `${target} oculta${count === 1 ? '' : 's'}` },
+      unhideAll: { tag: 'MOSTRAR', label: `${target} visible${count === 1 ? '' : 's'}` },
+      lock: { tag: 'BLOQUEAR', label: `${target} bloqueada${count === 1 ? '' : 's'}` },
+      unlockAll: { tag: 'DESBLOQUEAR', label: `${target} desbloqueada${count === 1 ? '' : 's'}` }
+    };
+    return actionMap[this.action] || { tag: 'ESTADO', label: target };
   }
 
   execute() {

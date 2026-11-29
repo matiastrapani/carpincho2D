@@ -1,12 +1,12 @@
 /* ==========================================================================
-   CONSOLA UNIFICADA (Fija y Flotante)
+   1. CONSOLA UNIFICADA (Fija y Flotante)
    ========================================================================== */
 .cad-console-log {
   --console-font-size: 11px;
   --console-line-height: 1.35;
   --console-item-gap: 12px;          /* Separación entre comandos independientes */
   --console-inner-gap: 3px;          /* Separación entre líneas dentro de un comando */
-  --console-group-indent: 10px;      /* Sangría izquierda del bloque de comando */
+  --console-group-indent: 5px;       /* Sangría izquierda del bloque de comando */
   --console-group-extra-bottom: 0px; /* Aire extra tras un bloque multilínea con | */
   --console-input-gap: 1px;          /* Distancia entre el último renglón y el input */
 
@@ -18,7 +18,7 @@
   overflow-x: hidden;
   padding: 6px 2px var(--console-input-gap) 8px;
   gap: var(--console-item-gap);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
   font-size: var(--console-font-size);
   line-height: var(--console-line-height);
   color: #d4d4d8;
@@ -46,7 +46,7 @@
 }
 
 .cad-console-entry--user {
-  color: #e4e4e7;
+  color: var(--cad-text-bright);
   font-weight: 500;
 }
 
@@ -81,15 +81,62 @@
 }
 
 /* ==========================================================================
-   PREDICTIVO DE COMANDOS (CommandAutocomplete)
+   2. INPUTS, RESIZER Y SCROLLBARS DE CONSOLA
+   ========================================================================== */
+#cmdInput,
+#cmdInputFloating,
+#fixedConsoleSlot input[type="text"],
+.command-input {
+  background-color: var(--cad-bg-input) !important;
+  color: #f4f4f5 !important;
+  border: none !important;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+#cmdInput:focus,
+#cmdInputFloating:focus,
+#fixedConsoleSlot input[type="text"]:focus,
+.command-input:focus {
+  background-color: var(--cad-bg-input) !important;
+  color: #ffffff !important;
+}
+
+#fixedConsoleLogArea {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+#fixedConsoleResizer:hover #fixedConsoleResizerVisual,
+#fixedConsoleResizer.is-dragging #fixedConsoleResizerVisual {
+  background-color: var(--cad-resizerAccent) !important;
+  height: 3px !important;
+}
+
+#cmdConsoleLog::-webkit-scrollbar,
+#fixedConsoleLogArea::-webkit-scrollbar {
+  width: 5px;
+}
+
+#cmdConsoleLog::-webkit-scrollbar-thumb,
+#fixedConsoleLogArea::-webkit-scrollbar-thumb {
+  background: var(--cad-bg-hover);
+  border-radius: 3px;
+}
+
+#cmdConsoleLog::-webkit-scrollbar-thumb:hover,
+#fixedConsoleLogArea::-webkit-scrollbar-thumb:hover {
+  background: var(--cad-resizerAccent);
+}
+
+/* ==========================================================================
+   3. PREDICTIVO DE COMANDOS (CommandAutocomplete)
    ========================================================================== */
 .cad-console-autocomplete {
   position: fixed;
   z-index: 160;
   max-height: 224px;
   overflow-y: auto;
-  background-color: #1e1e24;
-  border: 1px solid #32323c;
+  background-color: var(--cad-bg-panel);
+  border: 1px solid var(--cad-bg-active-chip);
   border-radius: 6px;
   padding: 4px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
@@ -142,7 +189,7 @@
 
 .cad-console-autocomplete__badge {
   font-size: 10px;
-  color: #71717a;
+  color: var(--cad-text-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }

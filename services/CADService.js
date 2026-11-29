@@ -144,105 +144,10 @@ export class CADService {
   }
 
   _describeCommand(command) {
-    if (typeof command.getDescription === 'function') {
+    if (typeof command?.getDescription === 'function') {
       const desc = command.getDescription();
       return typeof desc === 'string' ? { label: desc, raw: true } : desc;
     }
-
-    const typeName = command.constructor?.name || '';
-    const entity = command.lineEntity || command.pointEntity || command.entity;
-
-    if (typeName === 'AddLineCommand' || typeName === 'AddPointCommand' || typeName === 'AddEntityCommand') {
-      return { label: entity?.name || 'Entidad', skipExecuteLog: true };
-    }
-
-    if (typeName === 'TrimCommand') {
-      const target = command.originalPath?.name || 'Entidad';
-      return { tag: 'RECORTAR', label: `Recorte ${target}` };
-    }
-
-    if (typeName === 'BatchTrimCommand') {
-      const names = (command.commands || []).map((c) => c.originalPath?.name).filter(Boolean);
-      const target = names.length === 1 ? names[0] : `${names.length} entidades`;
-      return { tag: 'RECORTAR', label: `Recorte ${target}` };
-    }
-
-    if (typeName === 'ExtendCommand') {
-      const target = command.path?.name || 'Entidad';
-      return { tag: 'EXTENDER', label: `Extender ${target}`, skipExecuteLog: true };
-    }
-
-    if (typeName === 'MoveCommand') {
-      const data = command.moveData || {};
-      const items = Array.isArray(data)
-        ? data
-        : (data.entities || (data.entity ? [data.entity] : []));
-      const names = items.map((it) => it?.entity?.name || it?.name).filter(Boolean);
-      const segCount = data.segments?.length || 0;
-      const handleCount = data.handles?.length || 0;
-      let target;
-      if (names.length === 1) {
-        target = names[0];
-      } else if (names.length > 1) {
-        target = `${names.length} entidades`;
-      } else if (segCount > 0) {
-        target = segCount === 1 ? '1 nodo' : `${segCount} nodos`;
-      } else if (handleCount > 0) {
-        target = handleCount === 1 ? '1 tirador' : `${handleCount} tiradores`;
-      } else {
-        target = '1 entidad';
-      }
-      return {
-        tag: 'MOVER',
-        label: target,
-        historyLabel: `Desplazamiento ${target}`,
-        skipExecuteLog: Boolean(data.skipExecuteLog)
-      };
-    }
-
-    if (typeName === 'DeleteCommand') {
-      return { tag: 'ELIMINAR', label: 'Elementos eliminados' };
-    }
-
-    if (typeName === 'DivideCommand') {
-      const pts = command.pointsCreated?.length || 0;
-      return { tag: 'DIVIDIR', label: `${pts} puntos creados` };
-    }
-
-    if (typeName === 'TransformEntityCommand') {
-      const target = command.entity?.name || 'Entidad';
-      return { tag: 'TRANSFORMAR', label: target };
-    }
-
-    if (typeName === 'UpdateEntityPropertyCommand') {
-      const count = Array.isArray(command.entities) ? command.entities.length : 1;
-      return { tag: 'PROPIEDADES', label: `${count} ${count === 1 ? 'entidad actualizada' : 'entidades actualizadas'}` };
-    }
-
-    if (typeName === 'UpdateDefaultSettingsCommand') {
-      return { tag: 'PROPIEDADES', label: 'Valores por defecto actualizados' };
-    }
-
-    if (typeName === 'EntityVisibilityLockCommand') {
-      const count = command.entries?.length || 0;
-      const target = count === 1
-        ? (command.entries[0]?.entity?.name || '1 entidad')
-        : `${count} entidades`;
-      const actionMap = {
-        hide: { tag: 'OCULTAR', label: `${target} oculta${count === 1 ? '' : 's'}` },
-        unhideAll: { tag: 'MOSTRAR', label: `${target} visible${count === 1 ? '' : 's'}` },
-        lock: { tag: 'BLOQUEAR', label: `${target} bloqueada${count === 1 ? '' : 's'}` },
-        unlockAll: { tag: 'DESBLOQUEAR', label: `${target} desbloqueada${count === 1 ? '' : 's'}` }
-      };
-      return actionMap[command.action] || { tag: 'ESTADO', label: target };
-    }
-
-    if (typeName === 'ImportSVGCommand') {
-      const count = (command.entities || command.importedEntities)?.length || 0;
-      const label = count === 1 ? 'SVG (1 trazado)' : `SVG (${count} trazados)`;
-      return { tag: 'IMPORTAR', label, skipExecuteLog: true };
-    }
-
     return null;
   }
 
@@ -592,15 +497,46 @@ export class CADService {
     }
 
     if (isPoint) {
-      const pointsLayer = (this.utils && this.utils.pointsLayer)
-        ? this.utils.pointsLayer
-        : (p.project && p.project.layers ? p.project.layers['pointsLayer'] : null);
+      const pointsLayer = this.utils?.pointsLayer || p.project?.layers['pointsLayer'];
       if (pointsLayer && entity.parent !== pointsLayer) {
         pointsLayer.addChild(entity);
       }
     }
 
-    this.entities.push(entity);
+    if (!this.entities.includes(entity)) {
+      this.entities.push(entity);
+    }
+    return true;
+  }
+
+  removeEntity(entity) {
+    if (!entity) return false;
+    this.selectionManager.purgeEntitiesSelection([entity]);
+    entity.remove();
+    const idx = this.entities.indexOf(entity);
+    if (idx !== -1) {
+      this.entities.splice(idx, 1);
+    }
+    return true;
+  }
+
+  restoreEntity(entity, layerId = null) {
+    if (!entity) return false;
+    if (layerId && this.layerManager) {
+      this.layerManager.assignEntityToLayer(entity, layerId);
+    } else if (entity.data?.isPointEntity) {
+      const pointsLayer = this.utils?.pointsLayer || this._getPaper().project?.layers['pointsLayer'];
+      if (pointsLayer && entity.parent !== pointsLayer) {
+        pointsLayer.addChild(entity);
+      }
+    } else if (!entity.parent) {
+      const targetLayer = this.utils?.drawLayer || this._getPaper().project?.activeLayer;
+      targetLayer?.addChild(entity);
+    }
+
+    if (!this.entities.includes(entity)) {
+      this.entities.push(entity);
+    }
     return true;
   }
 }

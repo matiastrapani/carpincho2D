@@ -153,7 +153,7 @@ export class MixedDragSnapshot {
     });
   }
 
-  commitMoveCommand({ skipTargetLog = false } = {}) {
+  commitMoveCommand({ skipTargetLog = false, dragMeta = null } = {}) {
     let hasMoved = false;
     let appliedDelta = null;
 
@@ -239,6 +239,7 @@ export class MixedDragSnapshot {
           entities: entitiesData,
           segments: segmentsData,
           handles: handlesData,
+          dragMeta,
           skipExecuteLog: Boolean(skipTargetLog)
         })
       );

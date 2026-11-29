@@ -4,16 +4,12 @@
 
 import { BaseTool } from './BaseTool.js';
 import { AddLineCommand } from '../services/commands/cadCommands.js';
-import { CommandInputParser } from '../services/input/CommandInputParser.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 
 export class LineTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.line;
-    this.commandName = 'LÍNEA';
-    this.commandAliases = meta?.aliases || ['LINEA', 'L'];
-    this.promptText = `${meta?.prompts?.start || 'Especifique punto de inicio'}:`;
+    this.initFromCatalog('line', { defaultPromptKey: 'start' });
     this.startPoint = null;
     this.previewLine = null;
     this.sessionVertices = [];
@@ -246,7 +242,6 @@ export class LineTool extends BaseTool {
     if (this.startPoint) {
       this.service.suppressOsnapUntilLeave?.(this.startPoint);
     }
-    this.logTagged(CAD_CATALOG.tools.line.logs.finished);
     this.completeTool();
   }
 
@@ -257,6 +252,7 @@ export class LineTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
+    const optsMeta = CAD_CATALOG.tools.line.options;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       referencePoint: this.startPoint,
@@ -266,8 +262,8 @@ export class LineTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'D') this.onUndo();
-      else if (parsed.key === 'T') this._finishTool();
+      if (this._isOption(parsed, optsMeta.undo)) this.onUndo();
+      else if (this._isOption(parsed, optsMeta.finish)) this._finishTool();
       return true;
     }
 

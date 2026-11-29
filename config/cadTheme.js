@@ -78,7 +78,7 @@ export const CAD_THEME = {
   hud: {
     snapStrokeColor: '#88ff00', //'#34d399'
     snapFillColor: '#88ff0088', //'#34d39933'
-    snapBgColor: '#10141d88',
+    snapBgColor: `${CANVAS_BG}88`,
     snapStrokeWidthPx: 1.7,
     snapOutlineWidthPx: 0.8,
     snapMarkerSizePx: 12.0,
@@ -132,7 +132,7 @@ export const CAD_THEME = {
     textBright: '#ffffff',
     accent: '#008800',
     resizerAccent: '#44AA00',
-    consoleSessionBorder: '#44AA00'
+    consoleSessionBorder: '#a1a1aa'
   },
 };
 

@@ -24,8 +24,8 @@ export class FloatingConsoleUI {
       <!-- Contenedor del Modal Flotante -->
       <div id="cmdConsoleModal" class="hidden fixed inset-0 z-[100] pointer-events-none">
         <div id="cmdConsoleWindow" 
-             class="cad-panel w-[580px] h-[380px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
-             style="background-color: #1e1e24 !important; box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 1.0) !important;">
+             class="cad-panel w-[920px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
+             style="background-color: #1e1e24 !important; box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 0.70) !important;">
           
           <!-- Tiradores de Redimensionamiento Perimetral (8 Direcciones) -->
           <div class="resize-handle handle-n absolute -top-1 left-3 right-3 h-2 cursor-n-resize z-20"></div>
@@ -86,6 +86,13 @@ export class FloatingConsoleUI {
       this.input?.focus({ preventScroll: true });
     });
 
+    this._onBringToFrontPointerDown = (e) => {
+      if (e.target.closest('#cmdConsoleWindow')) {
+        this.bringToFront();
+      }
+    };
+    document.addEventListener('pointerdown', this._onBringToFrontPointerDown, true);
+
     window.addEventListener('resize', this._onWindowResize);
     document.addEventListener('click', this._onDocumentClick);
   }
@@ -124,24 +131,43 @@ export class FloatingConsoleUI {
 
     const viewportW = document.documentElement.clientWidth;
     const viewportH = document.documentElement.clientHeight;
+    const canvasEl = document.getElementById('cadCanvas');
+    const canvasRect = canvasEl ? canvasEl.getBoundingClientRect() : null;
 
-    let width = this.window.offsetWidth || 580;
-    let height = this.window.offsetHeight || 380;
+    const areaLeft = canvasRect && canvasRect.width > 0 ? canvasRect.left : 0;
+    const areaTop = canvasRect && canvasRect.height > 0 ? canvasRect.top : 0;
+    const areaW = canvasRect && canvasRect.width > 0 ? canvasRect.width : viewportW;
+    const areaH = canvasRect && canvasRect.height > 0 ? canvasRect.height : viewportH;
 
-    if (width > viewportW) {
-      width = Math.max(340, viewportW - 20);
+    const margin = 16; // Margen mínimo respecto a los bordes del canvas
+    const minW = 340;
+    const minH = 220;
+
+    let width = this.window.offsetWidth || 720;
+    let height = this.window.offsetHeight || 480;
+
+    const maxAllowedW = Math.max(minW, areaW - margin * 2);
+    const maxAllowedH = Math.max(minH, areaH - margin * 2);
+
+    if (width > maxAllowedW) {
+      width = maxAllowedW;
       this.window.style.width = `${width}px`;
     }
-    if (height > viewportH) {
-      height = Math.max(200, viewportH - 20);
+    if (height > maxAllowedH) {
+      height = maxAllowedH;
       this.window.style.height = `${height}px`;
     }
 
-    const left = Math.max(0, (viewportW - width) / 2);
-    const top = Math.max(0, (viewportH - height) / 2);
+    const centeredLeft = areaLeft + (areaW - width) / 2;
+    const centeredTop = areaTop + (areaH - height) / 2;
 
-    this.window.style.left = `${left}px`;
-    this.window.style.top = `${top}px`;
+    const minLeft = Math.max(0, areaLeft + margin);
+    const maxLeft = Math.max(minLeft, Math.min(viewportW - width, areaLeft + areaW - width - margin));
+    const minTop = Math.max(0, areaTop + margin);
+    const maxTop = Math.max(minTop, Math.min(viewportH - height, areaTop + areaH - height - margin));
+
+    this.window.style.left = `${Math.max(minLeft, Math.min(centeredLeft, maxLeft))}px`;
+    this.window.style.top = `${Math.max(minTop, Math.min(centeredTop, maxTop))}px`;
   }
 
   initDraggable() {
@@ -292,10 +318,27 @@ export class FloatingConsoleUI {
     this.isOpen ? this.hide() : this.show();
   }
 
+  bringToFront() {
+    const modal = this.modal || document.getElementById('cmdConsoleModal');
+    const win = this.window || document.getElementById('cmdConsoleWindow');
+
+    if (modal) modal.style.zIndex = '150';
+    if (win) win.style.zIndex = '150';
+
+    const toolbar = document.getElementById('verticalToolbar');
+    if (toolbar && toolbar.classList.contains('toolbar-floating')) {
+      toolbar.style.zIndex = '100';
+      toolbar.querySelectorAll('.flyout-menu').forEach((m) => {
+        m.style.zIndex = '110';
+      });
+    }
+  }
+
   show() {
     if (!this.modal || !this.window) return;
     this.modal.classList.remove('hidden');
     this.isOpen = true;
+    this.bringToFront();
     this.centerInViewport();
     this.scrollToBottom();
     setTimeout(() => this.input?.focus(), 50);
@@ -323,6 +366,7 @@ export class FloatingConsoleUI {
     this.unbindInputSync();
     window.removeEventListener('resize', this._onWindowResize);
     document.removeEventListener('click', this._onDocumentClick);
+    document.removeEventListener('pointerdown', this._onBringToFrontPointerDown, true);
     this.modal?.remove();
   }
 

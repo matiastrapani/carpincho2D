@@ -95,39 +95,28 @@ export class DeleteLayerCommand {
     return `[CAPA] "${name}" eliminada`;
   }
 
+  _refreshView() {
+    this.manager.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    const paperInst = this.manager.utils?.paper;
+    paperInst?.view?.update();
+  }
+
   execute() {
     this.affectedEntities = [];
 
     if (this.cadService && Array.isArray(this.cadService.entities)) {
-      for (let i = this.cadService.entities.length - 1; i >= 0; i--) {
-        const ent = this.cadService.entities[i];
-        if (ent.data && String(ent.data.layerId) === this.layerId) {
-          this.affectedEntities.push(ent);
+      const matching = this.cadService.entities.filter(
+        (ent) => ent.data && String(ent.data.layerId) === this.layerId
+      );
 
-          if (this.targetLayerId) {
-            this.manager.assignEntityToLayer(ent, this.targetLayerId);
-          } else {
-            if (this.cadService.selectionManager?.exitEditMode && this.cadService.editingEntities?.includes(ent)) {
-              this.cadService.selectionManager.exitEditMode(ent);
-            }
-            if (Array.isArray(this.cadService.selectedSegments) && typeof this.cadService.deselectSegment === 'function') {
-              [...this.cadService.selectedSegments]
-                .filter((seg) => seg?.path === ent)
-                .forEach((seg) => this.cadService.deselectSegment(seg));
-            }
-            if (Array.isArray(this.cadService.selectedHandles) && typeof this.cadService.deselectHandle === 'function') {
-              [...this.cadService.selectedHandles]
-                .filter((h) => h?.segment?.path === ent)
-                .forEach((h) => this.cadService.deselectHandle(h));
-            }
-            if (typeof this.cadService.deselectEntity === 'function') {
-              this.cadService.deselectEntity(ent);
-            }
-            ent.remove();
-            this.cadService.entities.splice(i, 1);
-          }
+      matching.forEach((ent) => {
+        this.affectedEntities.push(ent);
+        if (this.targetLayerId) {
+          this.manager.assignEntityToLayer(ent, this.targetLayerId);
+        } else {
+          this.cadService.removeEntity(ent);
         }
-      }
+      });
     }
 
     if (String(this.manager.activeLayerId) === this.layerId) {
@@ -139,13 +128,7 @@ export class DeleteLayerCommand {
 
     this.manager.deleteLayer(this.layerId);
     this.manager.syncZOrder();
-
-    if (this.manager.utils?.selectionRenderEngine?.updateEntitiesStroke) {
-      this.manager.utils.selectionRenderEngine.updateEntitiesStroke();
-    }
-    if (paper?.view) {
-      paper.view.update();
-    }
+    this._refreshView();
   }
 
   undo() {
@@ -155,12 +138,10 @@ export class DeleteLayerCommand {
     this.manager.ensureLayerGroups();
 
     this.affectedEntities.forEach((ent) => {
-      if (!this.targetLayerId && this.cadService && !this.cadService.entities.includes(ent)) {
-        this.cadService.entities.push(ent);
-      }
-      this.manager.assignEntityToLayer(ent, this.layerId);
-      if (!ent.parent && paper?.project?.activeLayer) {
-        paper.project.activeLayer.addChild(ent);
+      if (this.targetLayerId) {
+        this.manager.assignEntityToLayer(ent, this.layerId);
+      } else if (this.cadService) {
+        this.cadService.restoreEntity(ent, this.layerId);
       }
     });
 
@@ -170,13 +151,7 @@ export class DeleteLayerCommand {
 
     this.manager.syncZOrder();
     this.manager._notify();
-
-    if (this.manager.utils?.selectionRenderEngine?.updateEntitiesStroke) {
-      this.manager.utils.selectionRenderEngine.updateEntitiesStroke();
-    }
-    if (paper?.view) {
-      paper.view.update();
-    }
+    this._refreshView();
   }
 }
 
@@ -278,7 +253,7 @@ export class ReorderLayersCommand {
   }
 
   getDescription() {
-    return `[CAPA] renombrada: "${this.oldName}" -> "${this.newName}"`;
+    return `[CAPA] Orden de capas actualizado`;
   }
 
   execute() {

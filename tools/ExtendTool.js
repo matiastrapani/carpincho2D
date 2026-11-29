@@ -6,6 +6,7 @@
 
 import { BaseTool } from './BaseTool.js';
 import { ExtendCommand } from '../services/commands/cadCommands.js';
+import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import {
   extrapolateCubicBezier,
@@ -16,21 +17,46 @@ import {
 export class ExtendTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools?.extend;
-    this.commandName = 'EXTENDER';
-    this.commandAliases = meta?.aliases || ['EXTEND', 'EXT', 'ALARGAR'];
-    this.promptText = `${meta?.prompts?.pick || 'Seleccione el extremo a extender'}:`;
+    this.initFromCatalog('extend', { defaultPromptKey: 'pick' });
     this.extendData = null;
     this.lastCursorPoint = null;
     this.lastExtendDistance = null;
+    this.extensionCount = 0;
+    this.redoCount = 0;
     this.mode = 'smooth';
-    this.cursorMode = 'extend';
+    this.cursorMode = 'pick';
+
+    this.selectionHandler = new CommandSelectionHandler(cadService, cadUtils, {
+      commandLabel: CAD_CATALOG.tools.extend.displayName,
+      entitiesOnly: true,
+      entityFilter: (ent) => this._isEntityEditable(ent)
+    });
+  }
+
+  getCursorMode() {
+    return this.extendData ? 'draw' : 'pick';
   }
 
   onActivate() {
+    this.selectionHandler.reset();
     this.extendData = null;
     this.lastCursorPoint = null;
+    this.extensionCount = 0;
+    this.redoCount = 0;
+    this.refreshCursorMode();
     this._announceStep();
+  }
+
+  _finishTool() {
+    if (this.extensionCount > 0) {
+      this.completeTool();
+      return;
+    }
+    if (this.utils.consoleManager) {
+      this.utils.consoleManager.handleCancel();
+      return;
+    }
+    this.exitToSelect();
   }
 
   _formatDefaultDistance() {
@@ -39,9 +65,17 @@ export class ExtendTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    const optsMeta = CAD_CATALOG.tools.extend.options;
-    const modeOpt = this.mode === 'smooth' ? optsMeta.modeSmooth : optsMeta.modeLine;
-    return [{ ...modeOpt, active: true }];
+    const { modeSmooth, modeLine, undo, redo } = CAD_CATALOG.tools.extend.options;
+    const modeOpt = this.mode === 'smooth' ? modeSmooth : modeLine;
+    const options = [{ ...modeOpt, active: true }];
+
+    if (this.extensionCount > 0) {
+      options.push({ ...undo, active: false });
+    }
+    if (!this.extendData && this.redoCount > 0) {
+      options.push({ ...redo, active: false });
+    }
+    return options;
   }
 
   _announceStep() {
@@ -82,6 +116,20 @@ export class ExtendTool extends BaseTool {
     return !(layer && (layer.locked || layer.visible === false));
   }
 
+  _activatePickedEntity(entity, pickPoint) {
+    if (!entity || !pickPoint) return false;
+    const extendInfo = computeExtendInfo(this.paper, entity, pickPoint);
+    if (!extendInfo) return false;
+
+    this.extendData = extendInfo;
+    this.service.selectEntity(entity, false);
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.refreshCursorMode();
+    this._announceStep();
+    this.paper.view.update();
+    return true;
+  }
+
   onMouseDown(event) {
     if (event?.event && event.event.button !== 0) return;
 
@@ -95,24 +143,12 @@ export class ExtendTool extends BaseTool {
       return;
     }
 
-    const p = this.paper;
-    const hitEntity = p.project.hitTest(event.point, {
-      stroke: true,
-      fill: true,
-      tolerance: 12 / (p.view.zoom || 1),
-      match: (res) => this._isEntityEditable(res.item)
-    });
-
-    if (hitEntity?.item) {
-      const extendInfo = computeExtendInfo(p, hitEntity.item, event.point);
-      if (extendInfo) {
-        this.extendData = extendInfo;
-        this.service.selectEntity(hitEntity.item, false);
-        this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-        this._announceStep();
-        p.view.update();
+    const clickPt = event.point.clone();
+    this.selectionHandler.pickSingleEntity(event, {
+      onPicked: (chosenEntity) => {
+        this._activatePickedEntity(chosenEntity, clickPt);
       }
-    }
+    });
   }
 
   _getActiveDirection() {
@@ -194,8 +230,11 @@ export class ExtendTool extends BaseTool {
     this.utils.lastMousePoint = event.point.clone();
 
     if (!this.extendData) {
+      if (this.selectionHandler.isMenuOpen()) return;
       this.utils.hud.clear();
       this.utils.hud.updateHUD(event.point);
+      const zoom = this.paper?.view?.zoom || 1;
+      this.selectionHandler.selectionMenuHandler.handleHover(event.point, zoom);
       return;
     }
 
@@ -217,7 +256,7 @@ export class ExtendTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
-    const logs = CAD_CATALOG.tools?.extend?.logs;
+    const { options, logs } = CAD_CATALOG.tools.extend;
     const anchorPt = this.extendData
       ? (this.extendData.isStart ? this.extendData.startPt : this.extendData.endPt)
       : null;
@@ -237,13 +276,19 @@ export class ExtendTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'M') this.toggleMode();
+      if (this._isOption(parsed, options.modeSmooth) || this._isOption(parsed, options.modeLine)) {
+        this.toggleMode();
+      } else if (this._isOption(parsed, options.undo)) {
+        this.onUndo();
+      } else if (this._isOption(parsed, options.redo)) {
+        this.onRedo();
+      }
       return true;
     }
 
     if (parsed.type === 'POINT') {
       if (!this.extendData) {
-        this.logTagged(logs?.needTarget || 'Seleccione primero el extremo de una entidad abierta.');
+        this.logTagged(logs.needTarget);
         return true;
       }
       this._previewExtendTo(parsed.point);
@@ -253,11 +298,11 @@ export class ExtendTool extends BaseTool {
 
     if (parsed.type === 'NUMBER') {
       if (!this.extendData) {
-        this.logTagged(logs?.needTarget || 'Seleccione primero el extremo de una entidad abierta.');
+        this.logTagged(logs.needTarget);
         return true;
       }
       if (Number.isNaN(parsed.value) || parsed.value <= 0.001) {
-        this.logTagged(logs?.invalidDistance || 'La distancia de extensión debe ser mayor a cero.');
+        this.logTagged(logs.invalidDistance);
         return true;
       }
       this.lastExtendDistance = parsed.value;
@@ -272,62 +317,54 @@ export class ExtendTool extends BaseTool {
   onConfirmDefault() {
     if (this.extendData) {
       this._applyDefaultOrConfirm();
+      return;
     }
-  }
-
-  onUndo() {
-    if (this.extendData) {
-      this.cancel();
-      return true;
-    }
-    if (!this.service.undo()) return false;
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.paper.view.update();
-    this.refreshUndoRedoUI();
-    this._announceStep();
-    return true;
+    this._finishTool();
   }
 
   onKeyDown(event) {
-    const key = (event.key || '').toLowerCase();
-
-    if (key === 'm') {
-      this.toggleMode();
+    const key = event.key || event.code;
+    if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
+      this.selectionHandler.closeMenu();
       return true;
     }
-    if (key === 'enter' && this.extendData) {
+    if (key === 'Enter' || key === 'NumpadEnter') {
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      this._applyDefaultOrConfirm();
-      return true;
-    }
-    if (key === 'escape') {
       if (this.extendData) {
-        this.cancel();
+        this._applyDefaultOrConfirm();
       } else {
-        this.exitToSelect();
+        this._finishTool();
       }
       return true;
     }
-    return false;
+    if (key === 'Escape') {
+      if (this.extendData) {
+        this.cancel();
+        this.logTagged(CAD_CATALOG.tools.extend.logs.cancelled);
+        this._announceStep();
+      } else {
+        this._finishTool();
+      }
+      return true;
+    }
+    return super.onKeyDown(event);
   }
 
   onContextMenu(event) {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
+    if (this.selectionHandler.isMenuOpen()) {
+      this.selectionHandler.closeMenu();
+      return true;
+    }
+
     if (this.extendData) {
       this._applyDefaultOrConfirm();
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
-      return true;
-    }
-
-    this.cancel();
-    this.exitToSelect();
+    this._finishTool();
     return true;
   }
 
@@ -388,6 +425,7 @@ export class ExtendTool extends BaseTool {
 
     if (anchorBefore.getDistance(anchorAfter) <= 1e-6) {
       this.cancel();
+      this._announceStep();
       return;
     }
 
@@ -399,6 +437,8 @@ export class ExtendTool extends BaseTool {
 
     const extendCmd = new ExtendCommand(this.service, path, initialControls.segmentsBackup, finalSegments);
     this.service.executeCommand(extendCmd);
+    this.extensionCount += 1;
+    this.redoCount = 0;
 
     this.extendData = null;
     this.lastCursorPoint = null;
@@ -408,15 +448,54 @@ export class ExtendTool extends BaseTool {
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
     this.paper.view.update();
     this.refreshUndoRedoUI();
+    this.refreshCursorMode();
 
-    this.logTagged(
-      CAD_CATALOG.tools?.extend?.logs?.created?.({ name: path.name || 'Entidad' }) ||
-      `Extensión aplicada en ${path.name || 'entidad'}.`
-    );
+    this.logTagged(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Entidad' }));
     this._announceStep();
   }
 
+  onUndo() {
+    const { logs } = CAD_CATALOG.tools.extend;
+    if (this.extendData) {
+      this.cancel();
+      this.logTagged(logs.cancelled);
+      this._announceStep();
+      return true;
+    }
+    if (this.extensionCount <= 0) return false;
+    if (!this.service.undo({ silentLog: true })) return false;
+
+    this.extensionCount = Math.max(0, this.extensionCount - 1);
+    this.redoCount += 1;
+    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(logs.undone);
+    this.refreshUndoRedoUI();
+    this._announceStep();
+    return true;
+  }
+
+  onRedo() {
+    if (this.extendData || this.redoCount <= 0) {
+      this.logTagged(CAD_CATALOG.commands.redo.logs.empty);
+      return true;
+    }
+    if (!this.service.redo({ silentLog: true })) return false;
+
+    this.redoCount = Math.max(0, this.redoCount - 1);
+    this.extensionCount += 1;
+    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(CAD_CATALOG.tools.extend.logs.redone);
+    this.refreshUndoRedoUI();
+    this._announceStep();
+    return true;
+  }
+
   cancel() {
+    this.selectionHandler.reset();
     if (!this.extendData) return;
     const { path, initialControls } = this.extendData;
 
@@ -428,12 +507,11 @@ export class ExtendTool extends BaseTool {
     this.utils.selectionRenderEngine?.renderBezierHandles?.();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
     this.paper.view.update();
-
-    this.logTagged(CAD_CATALOG.tools?.extend?.logs?.cancelled || 'Extensión cancelada.');
-    this._announceStep();
+    this.refreshCursorMode();
   }
 
   cleanup() {
+    this.selectionHandler.cleanup();
     this.cancel();
     super.cleanup();
   }

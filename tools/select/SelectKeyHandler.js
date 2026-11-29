@@ -60,7 +60,7 @@ export class SelectKeyHandler {
 
       if (this.service.editingEntities?.length > 0) {
         this.service.selectionManager.exitEditMode();
-        this.utils.setPrompt('Herramienta Selección: selecciona objetos o haz doble clic en un trazo para editar sus nodos.');
+        this.utils.setPrompt('Comando:');
         return true;
       }
     }
@@ -108,8 +108,13 @@ export class SelectKeyHandler {
     this.cancelActiveDrag();
     this.tool.cleanBox();
     this.utils.hud.clear();
-    this.service.deselectAllEditingEntities();
-    const paperInst = this.utils.paper || (typeof paper !== 'undefined' ? paper : null);
+    if (this.service.editingEntities?.length > 0) {
+      this.service.selectionManager.exitEditMode();
+    } else {
+      this.service.deselectAllEditingEntities();
+    }
+    this.utils.setPrompt('Comando:');
+    const paperInst = this.utils.paper || this.service?.utils?.paper || null;
     if (paperInst?.view) paperInst.view.update();
   }
 }

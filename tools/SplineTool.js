@@ -8,10 +8,7 @@ import { CAD_CATALOG } from '../config/cadCatalog.js';
 export class SplineTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.spline;
-    this.commandName = 'SPLINE';
-    this.commandAliases = meta.aliases;
-    this.promptText = `${meta.prompts.start}:`;
+    this.initFromCatalog('spline', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
     this.redoVertices = [];
@@ -253,7 +250,6 @@ export class SplineTool extends BaseTool {
 
     this.utils.activePath = null;
     if (path) path.remove();
-    this.logTagged(logs.discarded);
     this.utils.hud.clear();
     this.paper.view.update();
     this.exitToSelect();
@@ -270,18 +266,19 @@ export class SplineTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
+    const { options, logs } = CAD_CATALOG.tools.spline;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       referencePoint: this.utils.activePath?.lastSegment?.point || null,
       direction: () => this._getCursorDirection(),
-      logs: CAD_CATALOG.tools.spline.logs
+      logs
     });
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'D') this.onUndo();
-      else if (parsed.key === 'C') this._finishActivePath({ closed: true });
-      else if (parsed.key === 'T') this._finishActivePath();
+      if (this._isOption(parsed, options.undo)) this.onUndo();
+      else if (this._isOption(parsed, options.close)) this._finishActivePath({ closed: true });
+      else if (this._isOption(parsed, options.finish)) this._finishActivePath();
       return true;
     }
 
@@ -317,7 +314,7 @@ export class SplineTool extends BaseTool {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
-    if (this.utils.activePath) {
+    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return true;
     }

@@ -136,9 +136,9 @@ export class EditModeMenuResolver {
 
     let label = `Nodo ${segNumber}`;
     if (data.type === 'handleIn') {
-      label = `Manija entrada (Nodo ${segNumber})`;
+      label = `Tirador entrada (Nodo ${segNumber})`;
     } else if (data.type === 'handleOut') {
-      label = `Manija salida (Nodo ${segNumber})`;
+      label = `Tirador salida (Nodo ${segNumber})`;
     } else if (data.type === 'arm') {
       const armDir = data.handleType === 'handleIn' ? 'entrada' : 'salida';
       label = `Brazo ${armDir} (Nodo ${segNumber})`;

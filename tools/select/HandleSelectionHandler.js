@@ -16,6 +16,7 @@ export class HandleSelectionHandler {
     this.utils?.hud?.clearDragRubberBand?.();
     this.session?.reset();
     this.activeHandleData = null;
+    this.dragTargetMeta = null;
     this.handleDragStartPt = null;
     this.grabOffset = null;
   }
@@ -107,6 +108,14 @@ export class HandleSelectionHandler {
         this.handleDragStartPt = seg.point.clone();
         this.grabOffset = this.handleDragStartPt.subtract(point);
         this.activeHandleData = { segment: seg, type: 'anchor' };
+        this.dragTargetMeta = rawType === 'arm'
+          ? {
+              kind: 'arm',
+              handleType: handleData.handleType,
+              segmentIndex: seg.index,
+              path: seg.path
+            }
+          : null;
       } else {
         const handlePos = (rawType === 'handleIn')
           ? seg.point.add(seg.handleIn)
@@ -114,6 +123,7 @@ export class HandleSelectionHandler {
         this.handleDragStartPt = handlePos.clone();
         this.grabOffset = handlePos.subtract(point);
         this.activeHandleData = { segment: seg, type: rawType };
+        this.dragTargetMeta = null;
       }
 
       this.session.begin(point, nativeEvent);
@@ -166,7 +176,7 @@ export class HandleSelectionHandler {
       return;
     }
 
-    this.session.commitMoveCommand();
+    this.session.commitMoveCommand({ dragMeta: this.dragTargetMeta });
     this.reset();
   }
 

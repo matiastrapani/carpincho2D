@@ -2,6 +2,7 @@
  * services/SelectionManager.js - Gestor del estado de selección de entidades, nodos y tiradores
  */
 import { DeleteCommand } from './commands/cadCommands.js';
+import { CAD_CATALOG } from '../config/cadCatalog.js';
 
 export class SelectionManager {
   constructor(cadService, cadUtils = null) {
@@ -42,7 +43,7 @@ export class SelectionManager {
   }
 
   _getPaper() {
-    return this._getUtils()?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this._getUtils()?.paper || this.service?.utils?.paper || null;
   }
 
   _isLayerEditable(entity) {
@@ -414,15 +415,19 @@ export class SelectionManager {
 
     if (editable.length === 0) return [];
 
+    const wasEditing = this.editingEntities.length > 0;
+
     if (!append) {
       this.editingEntities = [];
       this.deselectAllSegments();
       this.deselectAllHandles();
     }
 
+    const newlyAdded = [];
     editable.forEach((ent) => {
       if (!this.editingEntities.includes(ent)) {
         this.editingEntities.push(ent);
+        newlyAdded.push(ent);
       }
     });
 
@@ -431,11 +436,31 @@ export class SelectionManager {
     this._refreshRender({ updateView: true });
     this._notify();
 
+    const cm = this._getUtils()?.consoleManager;
+    if (cm && newlyAdded.length > 0) {
+      const formatEntityLabel = (ent) => {
+        const name = ent.name || 'Entidad';
+        if (Array.isArray(ent.segments) && !ent.data?.controller) {
+          return `${name} (${ent.segments.length} nodos)`;
+        }
+        return name;
+      };
+
+      const summary = newlyAdded.map(formatEntityLabel).join(', ');
+      const msg = CAD_CATALOG.system.editModeStarted({
+        summary,
+        append: Boolean(append && wasEditing)
+      });
+      cm.logSystem(msg, { grouped: false });
+    }
+
     return editable;
   }
 
   exitEditMode() {
     if (this.editingEntities.length === 0) return false;
+
+    const exitedNames = this.editingEntities.map((ent) => ent.name || 'Entidad');
 
     this.editingEntities = [];
     this.deselectAllSegments();
@@ -449,6 +474,11 @@ export class SelectionManager {
 
     this._refreshRender({ updateView: true });
     this._notify();
+
+    const suffix = exitedNames.length === 1
+      ? ` (${exitedNames[0]})`
+      : ` (${exitedNames.length} entidades)`;
+    utils?.consoleManager?.logSystem(CAD_CATALOG.system.editModeEnded({ suffix }), { grouped: false });
 
     return true;
   }

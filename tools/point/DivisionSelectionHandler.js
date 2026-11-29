@@ -171,12 +171,18 @@ export class DivisionSelectionHandler {
 
   handleCommandInput(input, setStepFn, exitToSelectFn) {
     const p = this._getPaper();
+    const opts = CAD_CATALOG.tools.divide?.options;
     const parsed = CommandInputParser.parse(input, {
       options: this.getStepOptions(),
       paper: p
     });
 
-    if (parsed.type === 'OPTION' && parsed.key === 'M') {
+    const isModeOption = parsed.type === 'OPTION' && (
+      parsed.key === opts?.modeDistance?.key ||
+      parsed.key === opts?.modeCount?.key
+    );
+
+    if (isModeOption) {
       this.toggleDivisionMode(setStepFn);
       return true;
     }

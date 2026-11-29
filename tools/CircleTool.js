@@ -8,16 +8,13 @@ import { CAD_CATALOG } from '../config/cadCatalog.js';
 export class CircleTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.circle;
-    this.commandName = 'CÍRCULO';
-    this.commandAliases = meta?.aliases || ['CIRCULO', 'C'];
-    this.promptText = `${meta?.prompts?.center || 'Especifique el centro del círculo'}:`;
+    this.initFromCatalog('circle', { defaultPromptKey: 'center' });
     this.centerPoint = null;
     this.lastRadius = null;
     this.previewCircle = null;
     this.previewRadiusLine = null;
     this._unitCircleSegments = null;
-    this.hasCreatedInSession = false; // <-- agregar
+    this.hasCreatedInSession = false;
     this.setToolOption('isDiameterMode', false);
   }
 
@@ -227,7 +224,7 @@ export class CircleTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
-    const logs = CAD_CATALOG.tools.circle.logs;
+    const { options, logs } = CAD_CATALOG.tools.circle;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       referencePoint: this.centerPoint,
@@ -237,11 +234,11 @@ export class CircleTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'D') {
+      if (this._isOption(parsed, options.diameter)) {
         this.isDiameterMode = true;
         this._announceStep();
         this._refreshPreviewFromMouse();
-      } else if (parsed.key === 'R') {
+      } else if (this._isOption(parsed, options.radius)) {
         this.isDiameterMode = false;
         this._announceStep();
         this._refreshPreviewFromMouse();

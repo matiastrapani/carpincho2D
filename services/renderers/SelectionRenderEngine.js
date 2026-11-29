@@ -10,7 +10,11 @@ export class SelectionRenderEngine {
   constructor(cadService, cadUtils = null, paperInst = null) {
     this._cadService = cadService;
     this._cadUtils = cadUtils;
-    this._paper = paperInst || cadUtils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    this._paper = paperInst || cadUtils?.paper || cadService?.utils?.paper || null;
+    if (!this._paper) {
+      throw new Error('SelectionRenderEngine requiere una instancia válida de Paper.js.');
+    }
+
     this.controlHandlesGroup = null;
     this.bezierHandlesRenderer = new BezierHandlesRenderer();
     this.parametricGripRenderer = new ParametricGripRenderer();
@@ -27,7 +31,7 @@ export class SelectionRenderEngine {
   }
 
   _getPaper() {
-    return this._paper || this.utils?.paper || null;
+    return this._paper;
   }
 
   updatePointEntitiesScale() {
@@ -35,7 +39,7 @@ export class SelectionRenderEngine {
   }
 
   _getSelectionStyleConfig(entity) {
-    if (typeof CAD_THEME === 'undefined' || !CAD_THEME?.selection) return {};
+    if (!CAD_THEME?.selection) return {};
     return entity?.data?.isCircleEntity
       ? (CAD_THEME.selection.circle || {})
       : (CAD_THEME.selection.line || {});
@@ -66,7 +70,7 @@ export class SelectionRenderEngine {
 
   updateEntitiesStroke() {
     const paperInst = this._getPaper();
-    if (!paperInst || !paperInst.view) return;
+    if (!paperInst?.view) return;
 
     const cadUtils = this.utils;
     if (cadUtils?.canvasViewportManager) {
@@ -79,9 +83,7 @@ export class SelectionRenderEngine {
     const activePath = cadUtils?.activePath;
 
     const entitiesToUpdate = [...(this.service?.entities || [])];
-    if (activePath) {
-      entitiesToUpdate.push(activePath);
-    }
+    if (activePath) entitiesToUpdate.push(activePath);
 
     const editingSet = new Set(this.service?.editingEntities || []);
     const selectedSet = new Set(this.service?.selectedEntities || []);
@@ -92,8 +94,8 @@ export class SelectionRenderEngine {
       if (!ent) return;
       if (!ent.data) ent.data = {};
 
-      const layerId = ent.data?.layerId || '0';
-      const layer = layerManager?.layers?.get(String(layerId));
+      const layerId = String(ent.data.layerId || '0');
+      const layer = layerManager?.layers?.get(layerId);
       const isVisible = layerManager
         ? layerManager.isEntityVisible(ent)
         : ((layer ? layer.visible !== false : true) && !ent.data.isHidden);
@@ -105,7 +107,7 @@ export class SelectionRenderEngine {
       ent.visible = isVisible;
       if (!isVisible) return;
 
-      const layerOpacity = (layer && layer.opacity !== undefined) ? layer.opacity : 1.0;
+      const layerOpacity = layer?.opacity !== undefined ? layer.opacity : 1.0;
       const resolvedOpacity = ent.data.opacityByLayer !== false
         ? layerOpacity
         : (ent.data.origOpacity !== undefined ? ent.data.origOpacity : (ent.opacity ?? 1.0));
@@ -140,10 +142,10 @@ export class SelectionRenderEngine {
 
       // RASTERS / IMÁGENES
       if (ent instanceof paperInst.Raster) {
-        const isByLayer = ent.data?.opacityByLayer !== false;
-        const rasterOpacity = (isByLayer && layer && layer.opacity !== undefined)
+        const isByLayer = ent.data.opacityByLayer !== false;
+        const rasterOpacity = (isByLayer && layer?.opacity !== undefined)
           ? layer.opacity
-          : (ent.data?.baseOpacity ?? ent.data?.origOpacity ?? ent.opacity ?? 1.0);
+          : (ent.data.baseOpacity ?? ent.data.origOpacity ?? ent.opacity ?? 1.0);
 
         ent.data.baseOpacity = rasterOpacity;
         ent.opacity = isLocked ? Math.min(rasterOpacity, lockedRasterOpacity) : rasterOpacity;
@@ -162,7 +164,6 @@ export class SelectionRenderEngine {
         }
 
         const styleConfig = this._getSelectionStyleConfig(ent);
-
         const effectiveColor = isLocked
           ? lockedColor
           : (propertyManager
@@ -187,15 +188,14 @@ export class SelectionRenderEngine {
           }
         }
 
-        const highlightMult = this._getSelectionMultiplier(ent);
-        const mult = (isSelected || isHovered) ? highlightMult : 1;
+        const mult = (isSelected || isHovered) ? this._getSelectionMultiplier(ent) : 1;
         ent.strokeWidth = this._getResolvedStrokeWidth(ent, mult, zoom);
       }
     });
 
     this.updatePointEntitiesScale();
 
-    const currentHoveredParametric = (this.service?.hoveredEntity?.data?.controller)
+    const currentHoveredParametric = this.service?.hoveredEntity?.data?.controller
       ? this.service.hoveredEntity
       : null;
     if (this._lastHoveredParametric !== currentHoveredParametric) {
@@ -224,12 +224,9 @@ export class SelectionRenderEngine {
 
     const layerManager = service.layerManager || cadUtils.layerManager;
     const propertyManager = cadUtils.propertyManager;
-    const hoveredCurve = cadUtils.hoveredCurve;
-    const hoveredHandle = cadUtils.hoveredHandle;
-    const hoveredParametricGrip = cadUtils.hoveredParametricGrip;
-    const activeParametricGrip = cadUtils.activeParametricGrip;
+    const { hoveredCurve, hoveredHandle, hoveredParametricGrip, activeParametricGrip } = cadUtils;
 
-    if (service.editingEntities && service.editingEntities.length > 0) {
+    if (service.editingEntities?.length > 0) {
       service.editingEntities = service.editingEntities.filter(
         (ent) => ent && ent.parent && service.entities?.includes(ent)
       );
@@ -258,6 +255,7 @@ export class SelectionRenderEngine {
     };
 
     this.bezierHandlesRenderer.renderEditingEntities(activeEntities, this.controlHandlesGroup, {
+      paper: paperInst,
       service,
       zoom,
       cfg,
@@ -271,7 +269,7 @@ export class SelectionRenderEngine {
       selectableEntities,
       activeEntities,
       this.controlHandlesGroup,
-      { zoom, ...styleHelpers }
+      { paper: paperInst, zoom, ...styleHelpers }
     );
 
     const renderedParametric = new Set();
@@ -312,9 +310,9 @@ export class SelectionRenderEngine {
     });
 
     const hoveredEntity = service.hoveredEntity;
-    this._lastHoveredParametric = (hoveredEntity?.data?.controller) ? hoveredEntity : null;
+    this._lastHoveredParametric = hoveredEntity?.data?.controller ? hoveredEntity : null;
 
-    if (hoveredEntity && hoveredEntity.visible && hoveredEntity.data?.controller && !renderedParametric.has(hoveredEntity)) {
+    if (hoveredEntity?.visible && hoveredEntity.data?.controller && !renderedParametric.has(hoveredEntity)) {
       const unlockedHovered = this._filterUnlockedEntities([hoveredEntity], layerManager);
       if (unlockedHovered.length > 0) {
         this.parametricGripRenderer.render(hoveredEntity, this.controlHandlesGroup, {

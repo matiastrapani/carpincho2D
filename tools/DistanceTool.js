@@ -81,8 +81,9 @@ export class DistanceTool extends BaseTool {
     return null;
   }
 
-  _formatExact(value) {
-    return String(Object.is(value, -0) ? 0 : value);
+  _formatHighPrecision(value) {
+    const clean = Math.abs(value) < 1e-10 ? 0 : value;
+    return String(Number(clean.toFixed(8)));
   }
 
   _advanceToPoint(targetPt, { logInput = false } = {}) {
@@ -97,7 +98,7 @@ export class DistanceTool extends BaseTool {
       return;
     }
 
-    if (this.startPoint.getDistance(targetPt) === 0) {
+    if (this.startPoint.getDistance(targetPt) < 1e-9) {
       this.logTagged(logs.samePoint);
       return;
     }
@@ -107,14 +108,14 @@ export class DistanceTool extends BaseTool {
     const { distance, dx, dy, angleDeg } = this._computeMetrics(this.startPoint, targetPt);
 
     this.logTaggedResult(logs.measured({
-      distance: this._formatExact(distance),
-      dx: this._formatExact(dx),
-      dy: this._formatExact(dy),
-      angle: this._formatExact(angleDeg)
+      distance: this._formatHighPrecision(distance),
+      dx: this._formatHighPrecision(dx),
+      dy: this._formatHighPrecision(dy),
+      angle: this._formatHighPrecision(angleDeg)
     }));
 
     this.resetMeasurement(false);
-    this.completeTool();
+    this.exitToSelect();
   }
 
   onMouseDown(event) {

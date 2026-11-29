@@ -6,6 +6,7 @@ import { CAD_THEME } from '../../config/cadTheme.js';
 export class BezierHandlesRenderer {
   renderEditingEntities(activeEntities, controlHandlesGroup, context) {
     const {
+      paper: paperInst,
       service,
       zoom,
       cfg,
@@ -16,6 +17,8 @@ export class BezierHandlesRenderer {
       getResolvedStrokeWidth
     } = context;
 
+    if (!paperInst) return;
+
     const selectedEntitiesSet = new Set(service.selectedEntities || []);
     const selectedSegmentsSet = new Set(service.selectedSegments || []);
 
@@ -23,11 +26,11 @@ export class BezierHandlesRenderer {
     activeEntities.forEach((entity) => {
       if (!entity.visible) return;
 
-      if (entity instanceof paper.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
+      if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);
         const styleConfig = entity.data?.isCircleEntity
-          ? (typeof CAD_THEME !== 'undefined' && CAD_THEME?.selection?.circle ? CAD_THEME.selection.circle : {})
-          : (typeof CAD_THEME !== 'undefined' && CAD_THEME?.selection?.line ? CAD_THEME.selection.line : {});
+          ? (CAD_THEME?.selection?.circle || {})
+          : (CAD_THEME?.selection?.line || {});
 
         const effectiveColor = propertyManager
           ? propertyManager.getResolvedColor(entity)
@@ -56,7 +59,7 @@ export class BezierHandlesRenderer {
     activeEntities.forEach((entity) => {
       if (!entity.visible) return;
 
-      if (entity instanceof paper.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
+      if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);
         const highlightMult = getSelectionMultiplier(entity);
         const highlightWidth = getResolvedStrokeWidth(entity, highlightMult, zoom);
@@ -71,12 +74,14 @@ export class BezierHandlesRenderer {
 
         if (entity.curves && !isEntitySelected) {
           this._renderSelectedChains(entity, controlHandlesGroup, {
+            paperInst,
             selectedSegmentsSet,
             cfg,
             highlightWidth
           });
 
           this._renderHoveredCurve(entity, controlHandlesGroup, {
+            paperInst,
             selectedSegmentsSet,
             hoveredCurve,
             resolvedBaseColor,
@@ -86,6 +91,7 @@ export class BezierHandlesRenderer {
 
         entity.segments.forEach((segment) => {
           this._renderSegmentControls(segment, controlHandlesGroup, {
+            paperInst,
             service,
             selectedSegmentsSet,
             zoom,
@@ -99,7 +105,7 @@ export class BezierHandlesRenderer {
     });
   }
 
-  _renderSelectedChains(entity, controlHandlesGroup, { selectedSegmentsSet, cfg, highlightWidth }) {
+  _renderSelectedChains(entity, controlHandlesGroup, { paperInst, selectedSegmentsSet, cfg, highlightWidth }) {
     const selectedChains = [];
     let currentChain = [];
 
@@ -147,8 +153,8 @@ export class BezierHandlesRenderer {
         segmentsToRender = chainSegments.slice(0, chainSegments.length - 1);
       }
 
-      const highlightedPath = new paper.Path({
-        segments: segmentsToRender.map((s) => new paper.Segment(s.point, s.handleIn, s.handleOut)),
+      const highlightedPath = new paperInst.Path({
+        segments: segmentsToRender.map((s) => new paperInst.Segment(s.point, s.handleIn, s.handleOut)),
         strokeColor,
         strokeWidth: highlightWidth,
         strokeJoin: entity.strokeJoin || 'miter',
@@ -163,7 +169,7 @@ export class BezierHandlesRenderer {
     });
   }
 
-  _renderHoveredCurve(entity, controlHandlesGroup, { selectedSegmentsSet, hoveredCurve, resolvedBaseColor, highlightWidth }) {
+  _renderHoveredCurve(entity, controlHandlesGroup, { paperInst, selectedSegmentsSet, hoveredCurve, resolvedBaseColor, highlightWidth }) {
     if (!hoveredCurve || hoveredCurve.path !== entity) return;
 
     const c = hoveredCurve;
@@ -173,10 +179,10 @@ export class BezierHandlesRenderer {
 
     if (isHoveredSelected) return;
 
-    const hoveredCurvePath = new paper.Path({
+    const hoveredCurvePath = new paperInst.Path({
       segments: [
-        new paper.Segment(c.segment1.point, c.segment1.handleIn, c.segment1.handleOut),
-        new paper.Segment(c.segment2.point, c.segment2.handleIn, c.segment2.handleOut)
+        new paperInst.Segment(c.segment1.point, c.segment1.handleIn, c.segment1.handleOut),
+        new paperInst.Segment(c.segment2.point, c.segment2.handleIn, c.segment2.handleOut)
       ],
       strokeColor: resolvedBaseColor,
       strokeWidth: highlightWidth,
@@ -190,7 +196,7 @@ export class BezierHandlesRenderer {
     controlHandlesGroup.addChild(hoveredCurvePath);
   }
 
-  _renderSegmentControls(segment, controlHandlesGroup, { service, selectedSegmentsSet, zoom, cfg, hoveredHandle, isEntitySelected, handleBaseColor }) {
+  _renderSegmentControls(segment, controlHandlesGroup, { paperInst, service, selectedSegmentsSet, zoom, cfg, hoveredHandle, isEntitySelected, handleBaseColor }) {
     const isSegSelected = !isEntitySelected && selectedSegmentsSet.has(segment);
 
     ['handleIn', 'handleOut'].forEach((handleType) => {
@@ -229,7 +235,7 @@ export class BezierHandlesRenderer {
           armWidth = cfg.bezierArmStrokeWidthHoverPx ?? 1.0;
         }
 
-        const arm = new paper.Path.Line({
+        const arm = new paperInst.Path.Line({
           from: segment.point,
           to: handlePt,
           strokeColor: armColor,
@@ -252,7 +258,7 @@ export class BezierHandlesRenderer {
           ? (cfg.bezierHandleSizePx + 1.0)
           : (isHandleHovered ? cfg.bezierHandleSizePx + 0.5 : cfg.bezierHandleSizePx);
 
-        const handleSquare = new paper.Path.Rectangle({
+        const handleSquare = new paperInst.Path.Rectangle({
           point: [handlePt.x - sizePx / (2 * zoom), handlePt.y - sizePx / (2 * zoom)],
           size: [sizePx / zoom, sizePx / zoom],
           fillColor: cfg.bezierHandleFill || '#10141D',
@@ -279,7 +285,7 @@ export class BezierHandlesRenderer {
       ? (cfg.anchorStrokeWidthSelectedPx || 1.5)
       : (isAnchorHovered ? (cfg.anchorStrokeWidthHoverPx || 1.8) : (cfg.anchorStrokeWidthNormalPx || 1.0));
 
-    const anchorSquare = new paper.Path.Rectangle({
+    const anchorSquare = new paperInst.Path.Rectangle({
       point: [segment.point.x - (baseSide / zoom) / 2, segment.point.y - (baseSide / zoom) / 2],
       size: [baseSide / zoom, baseSide / zoom],
       fillColor: isSegSelected ? (cfg.anchorFillSelected || '#10141D') : (cfg.anchorFillNormal || '#10141D'),
@@ -292,14 +298,13 @@ export class BezierHandlesRenderer {
 
   renderSelectionOverlays(selectableEntities, activeEntities, controlHandlesGroup, context) {
     const {
-      paper: paperArg,
+      paper: paperInst,
       zoom,
       getSelectionStyleConfig,
       getSelectionMultiplier,
       getResolvedStrokeWidth
     } = context;
 
-    const paperInst = paperArg || (typeof paper !== 'undefined' ? paper : null);
     if (!paperInst) return;
 
     const activeEntitiesSet = new Set(activeEntities || []);

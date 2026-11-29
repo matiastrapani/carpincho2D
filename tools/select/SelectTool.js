@@ -15,6 +15,8 @@ import { SelectKeyHandler } from './SelectKeyHandler.js';
 export class SelectTool extends BaseTool {
   constructor(cadService, cadUtils) {
     super(cadService, cadUtils);
+    this.initFromCatalog('select');
+    this.promptText = 'Comando:';
 
     this.boxSelectHandler = new BoxSelectHandler(cadService, cadUtils);
     this.handleModule = new HandleSelectionHandler(cadService, cadUtils);
@@ -237,6 +239,8 @@ export class SelectTool extends BaseTool {
     if (this.activeModule) {
       this.activeModule.onMouseUp(event);
       this.activeModule = null;
+      this.utils.clearPivotMarker();
+      this.utils.hud.clear();
       if (pendingMenu) {
         this._scheduleDelayedMenu(pendingMenu.menuData, pendingMenu.onSelect);
       }
@@ -279,10 +283,6 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    if (typeof document !== 'undefined' && document.body) {
-      document.body.style.cursor = 'default';
-    }
-
     const zoom = (this.utils.paper || paper)?.view?.zoom || 1;
     if (this.segmentEditHandler.handleHover(event.point, zoom)) {
       return;
@@ -294,6 +294,7 @@ export class SelectTool extends BaseTool {
   cleanBox() {
     this.selectionMenuHandler.close();
     this.boxSelectHandler.clean();
+    this.utils.clearPivotMarker();
     this.utils.hud.clearDragRubberBand();
     this.handleModule.reset();
     this.parametricHandler.reset();

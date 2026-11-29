@@ -8,6 +8,11 @@ export class DivideCommand {
     this.pointsCreated = pointsCreated;
   }
 
+  getDescription() {
+    const pts = this.pointsCreated?.length || 0;
+    return { tag: 'DIVIDIR', label: `${pts} puntos creados` };
+  }
+
   _getRuntime() {
     const utils = this.cadService?.utils || null;
     const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
@@ -83,6 +88,11 @@ export class TrimCommand {
     this.targetLayer = (originalPath && originalPath.layer)
       ? originalPath.layer
       : (utils?.drawLayer || paperInst?.project?.activeLayer);
+  }
+
+  getDescription() {
+    const target = this.originalPath?.name || 'Entidad';
+    return { tag: 'RECORTAR', label: `Recorte ${target}` };
   }
 
   _getRuntime() {
@@ -184,6 +194,11 @@ export class ExtendCommand {
     this.finalSegments = finalSegments;
   }
 
+  getDescription() {
+    const target = this.path?.name || 'Entidad';
+    return { tag: 'EXTENDER', label: `Extender ${target}`, skipExecuteLog: true };
+  }
+
   execute() {
     this.applySegments(this.finalSegments);
   }
@@ -226,6 +241,12 @@ export class ExtendCommand {
 export class BatchTrimCommand {
   constructor(commands = []) {
     this.commands = commands;
+  }
+
+  getDescription() {
+    const names = (this.commands || []).map((c) => c.originalPath?.name).filter(Boolean);
+    const target = names.length === 1 ? names[0] : `${names.length} entidades`;
+    return { tag: 'RECORTAR', label: `Recorte ${target}` };
   }
 
   execute() {

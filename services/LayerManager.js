@@ -16,6 +16,10 @@ export class LayerManager {
     this.initDefaultLayers();
   }
 
+  _getPaper() {
+    return this.utils?.paper || this.service?.utils?.paper || null;
+  }
+
   subscribe(listener) {
     if (typeof listener === 'function') {
       this._listeners.add(listener);
@@ -23,8 +27,8 @@ export class LayerManager {
     return () => this._listeners.delete(listener);
   }
 
-  _notify() {
-    this._listeners.forEach((listener) => listener());
+  _notify(event = {}) {
+    this._listeners.forEach((listener) => listener(event));
   }
 
   initDefaultLayers() {
@@ -63,9 +67,10 @@ export class LayerManager {
     }
 
     let paperLayer = null;
-    if (typeof paper !== 'undefined' && this.utils?.drawLayer) {
+    const paperInst = this._getPaper();
+    if (paperInst && this.utils?.drawLayer) {
       this.utils.drawLayer.activate();
-      paperLayer = new paper.Group();
+      paperLayer = new paperInst.Group();
       paperLayer.name = `layer_group_${layerId}`;
       paperLayer.visible = visible !== false;
     }
@@ -97,25 +102,19 @@ export class LayerManager {
       layer.opacity = opacity;
     }
 
-    if (this.utils?.selectionRenderEngine?.updateEntitiesStroke) {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-    }
-    if (paper?.view) {
-      paper.view.update();
-    }
-
-    this._notify();
+    this._notify({ reason: 'previewLayerVisuals', layerId: String(layerId) });
     return true;
   }
 
   syncZOrder() {
     if (!this.layers) return;
 
+    const paperInst = this._getPaper();
     const layerList = Array.from(this.layers.values());
     const layerOrderMap = new Map();
     layerList.forEach((layer, idx) => layerOrderMap.set(String(layer.id), idx));
 
-    const pointsLayer = this.utils?.pointsLayer || (typeof paper !== 'undefined' ? paper.project?.layers?.['pointsLayer'] : null);
+    const pointsLayer = this.utils?.pointsLayer || paperInst?.project?.layers?.['pointsLayer'] || null;
 
     if (Array.isArray(this.service?.entities)) {
       this.service.entities.forEach((ent) => {
@@ -146,9 +145,7 @@ export class LayerManager {
       }
     }
 
-    if (typeof paper !== 'undefined' && paper.view) {
-      paper.view.update();
-    }
+    this._notify({ reason: 'syncZOrder', skipStrokeUpdate: true });
   }
 
   deleteLayer(id) {
@@ -204,11 +201,7 @@ export class LayerManager {
       }
     }
 
-    if (paper?.view) {
-      paper.view.update();
-    }
-
-    this._notify();
+    this._notify({ reason: 'setActiveLayer', layerId: key, updateHandles: true });
     return true;
   }
 
@@ -237,13 +230,12 @@ export class LayerManager {
       this.service.selectionManager.purgeLayerSelection(layerId);
     }
 
-    if (this.utils) {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-      this.utils.selectionRenderEngine.renderBezierHandles();
-      if (paper?.view) paper.view.update();
-    }
-
-    this._notify();
+    this._notify({
+      reason: 'updateLayerProperty',
+      layerId,
+      property,
+      updateHandles: property === 'visible' || property === 'locked'
+    });
     return true;
   }
 
@@ -291,7 +283,7 @@ export class LayerManager {
     }
 
     if (entity.data.isPointEntity) {
-      const pointsLayer = this.utils?.pointsLayer || (typeof paper !== 'undefined' ? paper.project?.layers?.['pointsLayer'] : null);
+      const pointsLayer = this.utils?.pointsLayer || this._getPaper()?.project?.layers?.['pointsLayer'] || null;
       if (pointsLayer && entity.parent !== pointsLayer) {
         pointsLayer.addChild(entity);
       }
@@ -303,8 +295,9 @@ export class LayerManager {
   }
 
   ensureLayerGroups() {
-    if (typeof paper === 'undefined') return;
-    const drawLayer = this.utils?.drawLayer || paper.project?.layers?.['drawLayer'];
+    const paperInst = this._getPaper();
+    if (!paperInst) return;
+    const drawLayer = this.utils?.drawLayer || paperInst.project?.layers?.['drawLayer'];
     if (!drawLayer) return;
 
     this.layers.forEach((layer) => {
@@ -315,7 +308,7 @@ export class LayerManager {
       );
 
       if (!hasValidGroup) {
-        const paperLayer = new paper.Group();
+        const paperLayer = new paperInst.Group();
         paperLayer.name = `layer_group_${layer.id}`;
         paperLayer.visible = layer.visible !== false;
         drawLayer.addChild(paperLayer);

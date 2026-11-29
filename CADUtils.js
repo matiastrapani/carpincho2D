@@ -27,17 +27,17 @@ import { CanvasViewportManager } from './services/CanvasViewportManager.js';
 import { SelectionRenderEngine } from './services/renderers/SelectionRenderEngine.js';
 import { InputDispatcher } from './services/input/InputDispatcher.js';
 import { CADIOService } from './services/io/IOService.js';
-import { getToolCatalogEntry, normalizeCommandKey } from './config/cadCatalog.js';
-
-
+import { getToolCatalogEntry } from './config/cadCatalog.js';
 import { CAD_THEME } from './config/cadTheme.js';
 
-
 export class CADUtils {
-  constructor(canvasId, service) {
+  constructor(canvasId, service, paperInstance = null) {
     // 1. Referencias al DOM, Paper.js y Servicio Core
     this.canvasElement = document.getElementById(canvasId);
-    this.paper = typeof paper !== 'undefined' ? paper : null;
+    this.paper = paperInstance || (typeof paper !== 'undefined' ? paper : null);
+    if (!this.paper) {
+      throw new Error('CADUtils requiere una instancia válida de Paper.js.');
+    }
     this.service = service;
     this.service.utils = this;
 
@@ -49,6 +49,7 @@ export class CADUtils {
     this.service.propertyManager = this.propertyManager;
 
     this.selectionRenderEngine = new SelectionRenderEngine(this.service, this, this.paper);
+    this._bindManagerRenderSubscribers();
     this.inputDispatcher = new InputDispatcher(this.service);
     this.ioService = new CADIOService(this.service, this);
 
@@ -89,6 +90,31 @@ export class CADUtils {
     this._registerTools();
   }
 
+  _bindManagerRenderSubscribers() {
+    const syncViewportRender = ({ skipStrokeUpdate = false, updateHandles = false } = {}) => {
+      if (!skipStrokeUpdate) {
+        this.selectionRenderEngine?.updateEntitiesStroke?.();
+      }
+      if (updateHandles) {
+        this.selectionRenderEngine?.renderBezierHandles?.();
+      }
+      this.paper?.view?.update?.();
+    };
+
+    this.layerManager.subscribe((event = {}) => {
+      syncViewportRender({
+        skipStrokeUpdate: Boolean(event.skipStrokeUpdate),
+        updateHandles: Boolean(event.updateHandles)
+      });
+    });
+
+    this.propertyManager.subscribe((event = {}) => {
+      if (event.render) {
+        syncViewportRender();
+      }
+    });
+  }
+
   // Getters/Setters de retrocompatibilidad para el Viewport
   get isGridVisible() { return this.viewportManager.isGridVisible; }
   set isGridVisible(val) { this.viewportManager.isGridVisible = val; }
@@ -109,11 +135,11 @@ export class CADUtils {
     }
   }
 
-  get drawLayer() { return this.viewportManager?.drawLayer || paper.project?.layers['drawLayer']; }
-  get nodesLayer() { return this.viewportManager?.nodesLayer || paper.project?.layers['nodesLayer']; }
-  get pointsLayer() { return this.viewportManager?.pointsLayer || paper.project?.layers['pointsLayer']; }
-  get hudLayer() { return this.viewportManager?.hudLayer || paper.project?.layers['hudLayer']; }
-  
+  get drawLayer() { return this.viewportManager?.drawLayer || this.paper.project?.layers['drawLayer']; }
+  get nodesLayer() { return this.viewportManager?.nodesLayer || this.paper.project?.layers['nodesLayer']; }
+  get pointsLayer() { return this.viewportManager?.pointsLayer || this.paper.project?.layers['pointsLayer']; }
+  get hudLayer() { return this.viewportManager?.hudLayer || this.paper.project?.layers['hudLayer']; }
+
   /**
    * Registro centralizado de herramientas clasificadas por categoría
    */
@@ -202,6 +228,22 @@ export class CADUtils {
     return this.inputDispatcher.handleGlobalKeyup(e);
   }
 
+  syncToolCursor(toolNameOverride = null) {
+    const toolName = toolNameOverride || this.currentToolMode;
+    const targetTool = this.toolManager?.tools?.[toolName] || null;
+    const isPanMode = toolName === 'pan';
+
+    if (document.body?.style?.cursor) {
+      document.body.style.cursor = '';
+    }
+
+    const canvas = this.canvasElement || document.getElementById('cadCanvas');
+    if (canvas) {
+      const cursorMode = isPanMode ? 'pan' : (targetTool?.getCursorMode?.(toolName) || 'draw');
+      canvas.className = `tool-${cursorMode}`;
+    }
+  }
+
   // Selección de herramienta con registro automático en consola
   setTool(toolName, options = {}) {
     const previousTool = this.currentToolMode;
@@ -268,11 +310,7 @@ export class CADUtils {
       document.getElementById(uiMeta.buttonId)?.classList.add('active');
     }
 
-    const canvas = this.canvasElement || document.getElementById('cadCanvas');
-    if (canvas) {
-      const cursorMode = isPanMode ? 'pan' : (targetTool?.getCursorMode?.(toolName) || 'draw');
-      canvas.className = `tool-${cursorMode}`;
-    }
+    this.syncToolCursor(toolName);
 
     if (clearsHud && this.hud) {
       this.hud.clear();
@@ -360,18 +398,17 @@ export class CADUtils {
       activeTool.onMouseMove(mockEvent);
     }
 
-    if (window.paper?.view) {
-      paper.view.update();
+    if (this.paper?.view) {
+      this.paper.view.update();
     }
   }
 
   closeAllMenus() {
-    // Ajusta las clases CSS al nombre exacto que use tu barra de herramientas HTML
     document.querySelectorAll('.dropdown-menu, .toolbar-dropdown, .submenu, .menu-open').forEach(el => {
       el.classList.remove('show', 'open', 'active');
     });
   }
-  
+
   clearCanvas() {
     this.service.clearCanvas(() => this.selectionRenderEngine.renderBezierHandles());
     if (this.activePath) { this.activePath.remove(); this.activePath = null; }
@@ -398,9 +435,9 @@ export class CADUtils {
     const dy = Math.abs(toPt.y - fromPt.y);
 
     if (dx > dy) {
-      return new paper.Point(toPt.x, fromPt.y);
+      return new this.paper.Point(toPt.x, fromPt.y);
     } else {
-      return new paper.Point(fromPt.x, toPt.y);
+      return new this.paper.Point(fromPt.x, toPt.y);
     }
   }
 
@@ -435,8 +472,8 @@ export class CADUtils {
       if (osnap.type === 'grid' && effectiveOrtho && hasOrigin) {
         const isHorizontal = Math.abs(rawPoint.x - fromPoint.x) > Math.abs(rawPoint.y - fromPoint.y);
         const orthoGridPt = isHorizontal
-          ? new paper.Point(osnap.point.x, fromPoint.y)
-          : new paper.Point(fromPoint.x, osnap.point.y);
+          ? new this.paper.Point(osnap.point.x, fromPoint.y)
+          : new this.paper.Point(fromPoint.x, osnap.point.y);
         this.hud.renderSnapMarker(orthoGridPt, osnap.type);
       } else {
         this.hud.renderSnapMarker(osnap.point, osnap.type);
@@ -455,8 +492,8 @@ export class CADUtils {
       const isHorizontal = Math.abs(rawPoint.x - fromPoint.x) > Math.abs(rawPoint.y - fromPoint.y);
       if (osnap && osnap.type === 'grid') {
         return isHorizontal
-          ? new paper.Point(osnap.point.x, fromPoint.y)
-          : new paper.Point(fromPoint.x, osnap.point.y);
+          ? new this.paper.Point(osnap.point.x, fromPoint.y)
+          : new this.paper.Point(fromPoint.x, osnap.point.y);
       }
       return this.applyOrthoConstraint(fromPoint, rawPoint, isShift);
     }
@@ -470,23 +507,34 @@ export class CADUtils {
   }
 
   renderPivotMarker(point) {
+    this.clearPivotMarker();
     if (!point) return;
 
-    const zoom = paper.view.zoom;
+    const zoom = this.paper.view.zoom;
     const cfg = CAD_THEME.handles;
     const side = (cfg.anchorSizeSelectedPx || 8.5) / zoom;
 
-    const marker = new paper.Path.Rectangle({
+    this.pivotMarkerItem = new this.paper.Path.Rectangle({
       point: [point.x - side / 2, point.y - side / 2],
       size: [side, side],
       fillColor: cfg.anchorFillSelected || '#10141D',
       strokeColor: cfg.anchorStrokeSelected || '#ffff00',
-      strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 2.0) / zoom
+      strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 2.0) / zoom,
+      insert: false,
+      guide: true,
+      data: { isAuxiliary: true }
     });
 
-    const targetGroup = this.hudGroup || this.controlHandlesGroup;
+    const targetGroup = this.hudLayer || this.controlHandlesGroup;
     if (targetGroup) {
-      targetGroup.addChild(marker);
+      targetGroup.addChild(this.pivotMarkerItem);
+    }
+  }
+
+  clearPivotMarker() {
+    if (this.pivotMarkerItem) {
+      this.pivotMarkerItem.remove();
+      this.pivotMarkerItem = null;
     }
   }
 

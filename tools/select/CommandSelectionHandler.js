@@ -18,6 +18,9 @@ export class CommandSelectionHandler {
     this.commandLabel = options.commandLabel || 'Comando';
     this.setPromptFn = typeof options.setPrompt === 'function' ? options.setPrompt : null;
     this.onRefreshFn = typeof options.onRefresh === 'function' ? options.onRefresh : null;
+    this.onSelectionChangedFn = typeof options.onSelectionChanged === 'function' ? options.onSelectionChanged : null;
+    this.entitiesOnly = Boolean(options.entitiesOnly);
+    this.entityFilterFn = typeof options.entityFilter === 'function' ? options.entityFilter : null;
 
     this.boxSelectHandler = new BoxSelectHandler(cadService, cadUtils);
     this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadUtils);
@@ -37,6 +40,10 @@ export class CommandSelectionHandler {
     }
   }
 
+  _notifySelectionChanged() {
+    this.onSelectionChangedFn?.(this.service.selectedEntities || []);
+  }
+
   _isLayerEditable(entity) {
     if (!entity || !entity.parent) return false;
     const layerId = String(entity.data?.layerId || '0');
@@ -44,8 +51,17 @@ export class CommandSelectionHandler {
     return !layer || (!layer.locked && layer.visible !== false);
   }
 
+  _isEntityAllowed(entity) {
+    if (!this._isLayerEditable(entity)) return false;
+    return this.entityFilterFn ? Boolean(this.entityFilterFn(entity)) : true;
+  }
+
   hasValidSelection() {
-    const hasEntities = (this.service.selectedEntities || []).some((ent) => this._isLayerEditable(ent));
+    const hasEntities = (this.service.selectedEntities || []).some((ent) => this._isEntityAllowed(ent));
+    if (this.entitiesOnly) {
+      return hasEntities;
+    }
+
     const hasSegments = (this.service.selectedSegments || []).some((seg) => this._isLayerEditable(seg?.path));
     const hasHandles = (this.service.selectedHandles || []).some((h) => this._isLayerEditable(h?.segment?.path));
     return hasEntities || hasSegments || hasHandles;
@@ -64,12 +80,14 @@ export class CommandSelectionHandler {
       this.onRefreshFn();
     }
 
-    const isEditMode = (this.service.editingEntities || []).length > 0;
-    const entitiesCount = (this.service.selectedEntities || []).length;
-    const segmentsCount = (this.service.selectedSegments || []).length;
-    const handlesCount = (this.service.selectedHandles || []).filter(
-      (h) => !this.service.selectedSegments?.includes(h.segment)
-    ).length;
+    const isEditMode = !this.entitiesOnly && (this.service.editingEntities || []).length > 0;
+    const entitiesCount = (this.service.selectedEntities || []).filter((ent) => this._isEntityAllowed(ent)).length;
+    const segmentsCount = this.entitiesOnly ? 0 : (this.service.selectedSegments || []).length;
+    const handlesCount = this.entitiesOnly
+      ? 0
+      : (this.service.selectedHandles || []).filter(
+          (h) => !this.service.selectedSegments?.includes(h.segment)
+        ).length;
     const total = entitiesCount + segmentsCount + handlesCount;
 
     if (total > 0) {
@@ -87,7 +105,39 @@ export class CommandSelectionHandler {
     }
   }
 
+  /**
+   * Selección de 1 entidad única con soporte nativo de menú de superposición (SelectionMenuHandler).
+   * Devuelve true si resolvió un clic sobre entidad (directo o abriendo menú).
+   */
+  pickSingleEntity(event, { filter = null, onPicked = null } = {}) {
+    if (!event?.point) return false;
+    this.selectionMenuHandler.close();
+
+    const zoom = this._getPaper()?.view?.zoom || 1;
+    const rawHits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom);
+    const validHits = rawHits.filter((h) => {
+      if (!this._isEntityAllowed(h?.entity)) return false;
+      return typeof filter === 'function' ? Boolean(filter(h.entity)) : true;
+    });
+
+    if (validHits.length === 0) return false;
+
+    if (validHits.length > 1) {
+      this.selectionMenuHandler.open(event.event, validHits, (chosenHit) => {
+        if (chosenHit?.entity) {
+          onPicked?.(chosenHit.entity);
+        }
+      });
+      return true;
+    }
+
+    onPicked?.(validHits[0].entity);
+    return true;
+  }
+
   _selectEditModeEdge(point, targetItem, hitResult, isShift) {
+    if (this.entitiesOnly) return false;
+
     const paperInst = this._getPaper();
     const isAlreadyInEditMode = this.service.editingEntities.includes(targetItem);
     const isEntityFullySelected = this.service.selectedEntities.includes(targetItem);
@@ -130,16 +180,19 @@ export class CommandSelectionHandler {
   }
 
   _toggleOrSelectEntity(target, isShift) {
-    if (!target) return;
+    if (!this._isEntityAllowed(target)) return;
 
     if (isShift) {
       if (this.service.selectedEntities.includes(target)) {
         this.service.deselectEntity(target);
+      } else {
+        this.service.selectEntity(target, true);
       }
     } else if (!this.service.selectedEntities.includes(target)) {
       this.service.selectEntity(target, true);
     }
 
+    this._notifySelectionChanged();
     this.refreshSelectionVisuals();
   }
 
@@ -154,7 +207,7 @@ export class CommandSelectionHandler {
     if (this.selectionMenuHandler.isOpen() || this.selectionMenuHandler.wasDismissedRecently) {
       this.selectionMenuHandler.close();
       this.selectionMenuHandler.wasDismissedRecently = false;
-      if (this.segmentEditHandler.tryDoubleClickSelected(isShift, now)) {
+      if (!this.entitiesOnly && this.segmentEditHandler.tryDoubleClickSelected(isShift, now)) {
         this.refreshSelectionVisuals();
       }
       return;
@@ -164,31 +217,36 @@ export class CommandSelectionHandler {
       this.utils.clearHoverHighlight();
     }
 
-    const hitHandle = this.handleModule.hitTest(event.point);
-    if (hitHandle) {
-      const segPath = hitHandle.item?.data?.segment?.path || hitHandle.segment?.path;
-      if (!(segPath && this.service.selectedEntities.includes(segPath))) {
-        this.handleModule.onMouseDown(event, hitHandle);
-        this.handleModule.reset();
-        this.refreshSelectionVisuals();
-        return;
+    if (!this.entitiesOnly) {
+      const hitHandle = this.handleModule.hitTest(event.point);
+      if (hitHandle) {
+        const segPath = hitHandle.item?.data?.segment?.path || hitHandle.segment?.path;
+        if (!(segPath && this.service.selectedEntities.includes(segPath))) {
+          this.handleModule.onMouseDown(event, hitHandle);
+          this.handleModule.reset();
+          this.refreshSelectionVisuals();
+          return;
+        }
       }
     }
 
     const zoom = this._getPaper()?.view?.zoom || 1;
-    const hits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom);
+    const rawHits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom);
+    const hits = rawHits.filter((h) => this._isEntityAllowed(h?.entity));
 
     if (hits.length > 0) {
       const targetItem = hits[0].entity;
 
-      if (this.segmentEditHandler.tryEnterEditModeOnDoubleClick(targetItem, isShift, now)) {
+      if (!this.entitiesOnly && this.segmentEditHandler.tryEnterEditModeOnDoubleClick(targetItem, isShift, now)) {
         this.refreshSelectionVisuals();
         return;
       }
 
-      const editingHit = hits.find((h) => this.service.editingEntities.includes(h.entity));
-      if (editingHit && this._selectEditModeEdge(event.point, editingHit.entity, editingHit.hitResult, isShift)) {
-        return;
+      if (!this.entitiesOnly) {
+        const editingHit = hits.find((h) => this.service.editingEntities.includes(h.entity));
+        if (editingHit && this._selectEditModeEdge(event.point, editingHit.entity, editingHit.hitResult, isShift)) {
+          return;
+        }
       }
 
       if (hits.length > 1) {
@@ -212,10 +270,14 @@ export class CommandSelectionHandler {
     }
 
     const zoom = this._getPaper()?.view?.zoom || 1;
-    if (this.segmentEditHandler.handleHover(event.point, zoom)) {
+    if (!this.entitiesOnly && this.segmentEditHandler.handleHover(event.point, zoom)) {
       return;
     }
+
     this.selectionMenuHandler.handleHover(event.point, zoom);
+    if (this.service.hoveredEntity && !this._isEntityAllowed(this.service.hoveredEntity)) {
+      this.utils.clearHoverHighlight();
+    }
   }
 
   onMouseDrag(event) {
@@ -235,12 +297,19 @@ export class CommandSelectionHandler {
       const isShift = Boolean(event.event?.shiftKey);
       const zoom = this._getPaper()?.view?.zoom || 1;
       const isEmptyClick = startPt.getDistance(event.point) < 3 / zoom;
-      const isEditMode = (this.service.editingEntities || []).length > 0;
+      const isEditMode = !this.entitiesOnly && (this.service.editingEntities || []).length > 0;
 
       this.boxSelectHandler.finishBox(event.point, isShift, { additive: !isEditMode });
+
+      if (this.entityFilterFn) {
+        const invalid = (this.service.selectedEntities || []).filter((ent) => !this._isEntityAllowed(ent));
+        invalid.forEach((ent) => this.service.deselectEntity(ent));
+      }
+
       if (isEmptyClick && !isShift && isEditMode) {
         this.service.deselectAllHandles();
       }
+      this._notifySelectionChanged();
       this.refreshSelectionVisuals();
     }
   }
@@ -248,7 +317,7 @@ export class CommandSelectionHandler {
   onKeyDown(event, { onConfirm } = {}) {
     const key = event.key || event.code;
 
-    if ((event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'a' || event.code === 'KeyA')) {
+    if (!this.entitiesOnly && (event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'a' || event.code === 'KeyA')) {
       if (this.segmentEditHandler.selectAllSegments(event)) {
         this.refreshSelectionVisuals();
         return true;
@@ -274,14 +343,17 @@ export class CommandSelectionHandler {
 
       if (this.hasValidSelection()) {
         this.service.deselectAllEntities();
-        this.service.deselectAllSegments();
-        this.service.deselectAllHandles();
+        if (!this.entitiesOnly) {
+          this.service.deselectAllSegments();
+          this.service.deselectAllHandles();
+        }
         this.boxSelectHandler.clean();
+        this._notifySelectionChanged();
         this.refreshSelectionVisuals();
         return true;
       }
 
-      if (this.service.editingEntities?.length > 0) {
+      if (!this.entitiesOnly && this.service.editingEntities?.length > 0) {
         this.service.selectionManager.exitEditMode();
         this.refreshSelectionVisuals();
         return true;

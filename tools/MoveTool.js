@@ -14,10 +14,7 @@ export class MoveTool extends BaseTool {
       throw new Error('MoveTool requiere instancias válidas de cadService y cadUtils.');
     }
 
-    const meta = CAD_CATALOG.tools.move;
-    this.commandName = 'MOVER';
-    this.commandAliases = meta.aliases;
-    this.promptText = `${meta.prompts.select}:`;
+    this.initFromCatalog('move', { defaultPromptKey: 'select' });
 
     this.preservesSelection = 'all';
     this.preservesEditMode = true;
@@ -26,7 +23,7 @@ export class MoveTool extends BaseTool {
 
     this.session = new MixedDragSession(cadService, cadUtils);
     this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
-      commandLabel: 'Mover',
+      commandLabel: CAD_CATALOG.tools.move.displayName,
       setPrompt: (text) => this._setStepFromSelectionPrompt(text),
       onRefresh: () => this._refreshView()
     });
@@ -36,7 +33,7 @@ export class MoveTool extends BaseTool {
   }
 
   getCursorMode() {
-    return this.phase === 'SELECT_OBJECTS' ? 'select' : 'draw';
+    return this.phase === 'SELECT_OBJECTS' ? 'pick' : 'draw';
   }
 
   _setStepFromSelectionPrompt(rawText) {
@@ -50,7 +47,7 @@ export class MoveTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    const cancelOpt = CAD_CATALOG.tools.move?.options?.cancel || { key: 'C', label: 'Cancelar' };
+    const cancelOpt = CAD_CATALOG.tools.move.options.cancel;
     return [{ ...cancelOpt, active: false }];
   }
 
@@ -66,13 +63,6 @@ export class MoveTool extends BaseTool {
       return;
     }
     this.setStep(prompts.destPoint, { options });
-  }
-
-  _setCanvasCursorMode(mode) {
-    const canvas = this.utils?.canvasElement || document.getElementById('cadCanvas');
-    if (canvas) {
-      canvas.className = `tool-${mode}`;
-    }
   }
 
   _refreshView() {
@@ -95,7 +85,7 @@ export class MoveTool extends BaseTool {
       this._enterBasePointPhase();
     } else {
       this.phase = 'SELECT_OBJECTS';
-      this._setCanvasCursorMode('select');
+      this.refreshCursorMode();
       this.selectionPhase.refreshSelectionVisuals();
     }
   }
@@ -127,15 +117,24 @@ export class MoveTool extends BaseTool {
     this.selectionPhase.reset();
     this.phase = 'PICK_BASE_POINT';
     this.basePoint = null;
-    this._setCanvasCursorMode('draw');
+    this.refreshCursorMode();
     this._refreshView();
 
-    const cm = this.utils?.consoleManager;
-    if (cm && !cm.hasActiveCommandGroup?.()) {
-      cm.beginCommandGroup();
+    const summary = this._getSelectionSummary();
+    const emitInsideGroup = () => {
+      const cm = this.utils?.consoleManager;
+      if (cm && !cm.hasActiveCommandGroup?.()) {
+        cm.beginCommandGroup();
+      }
+      this.logTagged(summary);
+      this._announceStep();
+    };
+
+    if (this.utils?.isChangingTool) {
+      queueMicrotask(emitInsideGroup);
+    } else {
+      emitInsideGroup();
     }
-    this.logTagged(this._getSelectionSummary());
-    this._announceStep();
   }
 
   _beginMoveFromBasePoint(pt, pointerEvent = null) {
@@ -247,7 +246,7 @@ export class MoveTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
-    const { logs } = CAD_CATALOG.tools.move;
+    const { options, logs } = CAD_CATALOG.tools.move;
     const isDestPhase = this.phase === 'PICK_DEST_POINT' && Boolean(this.basePoint);
     const needStartMsg = this.phase === 'SELECT_OBJECTS' ? logs.needSelection : logs.needBasePoint;
 
@@ -264,7 +263,7 @@ export class MoveTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (parsed.key === 'C') {
+      if (this._isOption(parsed, options.cancel)) {
         if (this.utils.consoleManager) {
           this.utils.consoleManager.handleCancel();
         } else {
@@ -392,6 +391,9 @@ export class MoveTool extends BaseTool {
   }
 
   _clearVisualGuides() {
+    if (typeof this.utils.clearPivotMarker === 'function') {
+      this.utils.clearPivotMarker();
+    }
     if (typeof this.utils.hud?.clearDragRubberBand === 'function') {
       this.utils.hud.clearDragRubberBand();
     }
