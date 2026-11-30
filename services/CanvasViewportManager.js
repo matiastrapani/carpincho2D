@@ -726,10 +726,6 @@ export class CanvasViewportManager {
     }
   }
 
-  _handleCmdInputKeydown(e) {
-    if (e.key === 'Enter') this.utils.executeCommandLine();
-  }
-
   cleanup() {
     if (this.zoomAnimationRequestId) {
       cancelAnimationFrame(this.zoomAnimationRequestId);

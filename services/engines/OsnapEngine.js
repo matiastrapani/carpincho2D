@@ -13,6 +13,7 @@ import {
 import {
   collectPathGeometryCandidates, collectIntersectionCandidates, collectEditingHandleCandidates
 } from './OsnapPathSolvers.js';
+import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 
 export class OsnapEngine {
   constructor(cadService) {
@@ -22,12 +23,21 @@ export class OsnapEngine {
     this.service = cadService;
   }
 
+  _getPaper() {
+    const p = this.service.paper || this.service.utils?.paper || globalThis.paper || null;
+    if (!p) {
+      throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
+    }
+    return p;
+  }
+
   calculateOsnap(mousePoint, activePath = null, ignoreContext = null) {
     if (this.service.isSnapSuspendedByAlt === true) {
       return { point: mousePoint, type: null, entity: null };
     }
 
-    const zoom = paper.view.zoom;
+    const p = this._getPaper();
+    const zoom = p.view.zoom;
     const snapRadius = 14 / zoom;
     const EPSILON = 0.01;
     const candidatePoints = [];
@@ -37,7 +47,7 @@ export class OsnapEngine {
     const isMasterEnabled = this.service.isSnapMasterEnabled || ignoreContext?.forceMasterEnabled === true;
 
     if (isMasterEnabled) {
-      const draggedPath = ignoreContext?.path || (ignoreContext instanceof paper.Path ? ignoreContext : null);
+      const draggedPath = ignoreContext?.path || (ignoreContext instanceof p.Path ? ignoreContext : null);
       const draggedSegment = ignoreContext?.segment || null;
       const ignoreEntities = ignoreContext?.ignoreEntities || [];
       const ignoreSegments = ignoreContext?.ignoreSegments || [];
@@ -47,11 +57,11 @@ export class OsnapEngine {
       const isSelfPoint = (pt) => Boolean(pt && selectedPointsCoords.some((s) => s.getDistance(pt) < EPSILON));
       const isDynamicCurve = this._createDynamicCurveFilter(draggedPath, draggedSegment, ignoreSegments, ignoreHandles);
       const { circleTargets, snapTargets, pointTargets, rasterTargets } =
-        this._collectTargetGroups(mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities);
+        this._collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities);
 
       const rasterContourMap = new Map();
       rasterTargets.forEach((raster) => {
-        const contour = buildRasterContourPath(raster);
+        const contour = buildRasterContourPath(p, raster);
         if (contour) rasterContourMap.set(raster, contour);
       });
 
@@ -65,6 +75,7 @@ export class OsnapEngine {
 
         candidatePoints.push(
           ...collectPrimitiveOsnapCandidates({
+            paperInst: p,
             snapFilters,
             circleTargets,
             rasterTargets,
@@ -76,6 +87,7 @@ export class OsnapEngine {
             isSelfPoint
           }),
           ...collectPathGeometryCandidates({
+            paperInst: p,
             snapFilters,
             snapTargets,
             activePath,
@@ -88,6 +100,7 @@ export class OsnapEngine {
             snapRadius
           }),
           ...collectEditingHandleCandidates({
+            paperInst: p,
             snapFilters,
             editingEntities: this.service.editingEntities || [],
             layerManager: this.service.utils?.layerManager || null,
@@ -101,6 +114,7 @@ export class OsnapEngine {
             snapRadius
           }),
           ...collectIntersectionCandidates({
+            paperInst: p,
             snapFilters,
             snapTargets: intersectionPathTargets,
             circleTargets,
@@ -113,13 +127,14 @@ export class OsnapEngine {
             epsilon: EPSILON
           }),
           ...collectExtendedOsnapCandidates({
+            paperInst: p,
             snapFilters,
             circleTargets,
             snapTargets,
             rasterTargets,
             mousePoint,
             snapRadius,
-            fromPoint: resolveFromPoint(activePath, ignoreContext),
+            fromPoint: resolveFromPoint(p, activePath, ignoreContext),
             draggedPath,
             isSelfPoint,
             isDynamicCurve,
@@ -145,8 +160,9 @@ export class OsnapEngine {
             });
           }
 
-          if (snapFilters.quadrant && selfEndpointEntity instanceof paper.Path) {
+          if (snapFilters.quadrant && selfEndpointEntity instanceof p.Path) {
             const quadCandidates = getCurveQuadrantCandidates(
+              p,
               selfEndpointEntity,
               mousePoint,
               snapRadius,
@@ -175,18 +191,18 @@ export class OsnapEngine {
     }
 
     if (!restrictToEntities) {
-      const gridSnap = this._resolveGridOsnap(mousePoint, zoom, snapRadius);
+      const gridSnap = this._resolveGridOsnap(p, mousePoint, zoom, snapRadius);
       if (gridSnap) return { ...gridSnap, entity: null };
     }
 
     return { point: mousePoint, type: null, entity: null };
   }
 
-  _resolveGridOsnap(mousePoint, zoom, snapRadius) {
+  _resolveGridOsnap(p, mousePoint, zoom, snapRadius) {
     if (this.service.snapFilters.grid !== true) return null;
 
     const subStep = zoom > 3 ? 4 : (zoom < 0.3 ? 100 : 20);
-    const gridPoint = new paper.Point(
+    const gridPoint = new p.Point(
       Math.round(mousePoint.x / subStep) * subStep,
       Math.round(mousePoint.y / subStep) * subStep
     );
@@ -198,7 +214,7 @@ export class OsnapEngine {
   }
 
   getRasterContourPath(raster) {
-    return buildRasterContourPath(raster);
+    return buildRasterContourPath(this._getPaper(), raster);
   }
 
   _createDynamicCurveFilter(draggedPath, draggedSegment, ignoreSegments, ignoreHandles) {
@@ -220,18 +236,18 @@ export class OsnapEngine {
     };
   }
 
-  _collectTargetGroups(mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities = null) {
+  _collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities = null) {
     const gridGroup = this.service.utils?.gridGroup || null;
     const layerManager = this.service.utils?.layerManager || null;
 
     const isValidSnapEntity = (ent) => {
       if (!ent || ent.visible === false || ent.clipMask || ent.data?.isClipMask) return false;
       if (ent.data?.isGrid || ent.data?.isAuxiliary || ent.data?.isHandle) return false;
-      if (ent.layer && ent.layer.name === 'hudLayer') return false;
+      if (ent.layer && ent.layer.name === CANVAS_LAYERS.HUD) return false;
       if (gridGroup && (ent === gridGroup || ent.isDescendant(gridGroup))) return false;
       if (layerManager && !layerManager.isEntityVisible(ent)) return false;
 
-      const isRaster = ent instanceof paper.Raster || ent.className === 'Raster' || ent.data?.isImageEntity;
+      const isRaster = ent instanceof p.Raster || ent.className === 'Raster' || ent.data?.isImageEntity;
       if (!isRaster) {
         const hasStroke = ent.strokeColor && ent.strokeColor.alpha > 0;
         const hasFill = ent.fillColor && ent.fillColor.alpha > 0;
@@ -240,9 +256,9 @@ export class OsnapEngine {
       return true;
     };
 
-    const snapBox = new paper.Rectangle(
-      mousePoint.subtract(new paper.Point(snapRadius, snapRadius)),
-      new paper.Size(snapRadius * 2, snapRadius * 2)
+    const snapBox = new p.Rectangle(
+      mousePoint.subtract(new p.Point(snapRadius, snapRadius)),
+      new p.Size(snapRadius * 2, snapRadius * 2)
     );
 
     const canEvaluate = (ent) => {
@@ -264,14 +280,14 @@ export class OsnapEngine {
         circleTargets.push(ent);
       } else if (ent.data?.isPointEntity) {
         pointTargets.push(ent);
-      } else if (ent instanceof paper.Raster || ent.className === 'Raster' || ent.data?.isImageEntity) {
+      } else if (ent instanceof p.Raster || ent.className === 'Raster' || ent.data?.isImageEntity) {
         rasterTargets.push(ent);
-      } else if (ent instanceof paper.Path) {
+      } else if (ent instanceof p.Path) {
         snapTargets.push(ent);
       }
     }
 
-    if (!restrictToEntities && activePath instanceof paper.Path && activePath.segments?.length > 0 && !activePath.data?.isCircleEntity) {
+    if (!restrictToEntities && activePath instanceof p.Path && activePath.segments?.length > 0 && !activePath.data?.isCircleEntity) {
       if (!activePath.clipMask && !snapTargets.includes(activePath)) {
         snapTargets.push(activePath);
       }

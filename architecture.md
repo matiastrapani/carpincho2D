@@ -1,6 +1,7 @@
 # ARCHITECTURE.md — Reglas Inviolables del Proyecto CAD
 
-## Guías Especializadas (Consultar según la tarea)
+## Guías Especializadas y Contratos (Consultar según la tarea)
+- **`project_areas.yaml`**: Mapa oficial de pertenencia de archivos por área. Todo archivo nuevo o reubicado debe registrarse en su única área correspondiente.
 - **`TOOLS_GUIDELINES.md`**: Leer antes de crear o modificar herramientas interactivas, reglas de capas en Paper.js, previsualizaciones geométricas en `hudLayer` o cálculos/renderizado de OSNAP.
 - **`CONSOLE_GUIDE.md`**: Leer antes de modificar `ConsoleManager`, `InputDispatcher`, `CommandInputParser`, `config/cadCatalog.js` o los pasos, opciones y logs de cualquier herramienta.
 - **`UI_GUIDELINES.md`**: Leer antes de crear o modificar paneles HTML, hojas CSS, tooltips, popovers con vista previa, overlays DOM del HUD o controles de edición continua.
@@ -14,6 +15,7 @@
 
 ## 2. Reglas de Capas y Selección
 - **Separación Capa Lógica vs. Capa Visual:** La pertenencia lógica de cualquier entidad (visibilidad, bloqueo, color `BYLAYER` y exportación) se rige exclusivamente por `entity.data.layerId` en `LayerManager`. Las entidades punto (`data.isPointEntity`) residen visualmente en `pointsLayer` (por encima de `nodesLayer`) sin importar su capa lógica; ningún comando debe moverlas dentro de `layer.paperGroup`.
+- **Inmutabilidad de `activeLayer` y Constantes:** Usar siempre `CANVAS_LAYERS` y `DEFAULT_LAYER_ID` (`config/cadConstants.js`) en lugar de strings mágicos (`'drawLayer'`, `'hudLayer'`, `'0'`). Prohibido mutar `paper.project.activeLayer` durante el renderizado de grillas, previews o marcadores: instanciar con `{ insert: false }` e insertar vía `targetLayer.addChild(...)` o `insertChild(...)`.
 - Ninguna entidad perteneciente a una capa **bloqueada** (`locked: true`) u **oculta** (`visible: false`) puede ser seleccionada, editada ni incluida en selección por recuadro.
 - Si una capa se oculta o bloquea, los paneles deben filtrar automáticamente esas entidades sin borrarlas del lienzo.
 
@@ -28,16 +30,16 @@
 - La UI **solo dispara intenciones** (`cadService.executeCommand(...)` o llamadas a servicios centrales). La modificación real ocurre exclusivamente dentro de los Comandos o Servicios *(excepción: previsualización temporal durante un arrastre activo)*.
 - Las etiquetas dinámicas de cotas/ángulos sobre el lienzo se renderizan como overlays DOM (`HUDManager` / `.hud-feedback-label`) y nunca como `paper.PointText`.
 
-## 5. Higiene de Código, Memoria y Tamaño
+5. Higiene de Código, Memoria y Tamaño
 - **Cero Listeners Huérfanos:** Todo `addEventListener` global (`window`, `document`) o en elementos persistentes debe guardar su referencia (`bound`) y removerse explícitamente en `cleanup()` / `destroy()`.
 - **Sin Encubrimiento de Errores:** Prohibido abusar del encadenamiento opcional (`?.`) para ocultar dependencias rotas. Si un servicio obligatorio falta, debe fallar de forma visible o validarse al inicio.
-- **Límite de Tamaño (Anti-Archivos Dios):** Ningún archivo JS o CSS nuevo debe superar las **300–350 líneas**. Los orquestadores existentes que ya alcanzan ese umbral (`CADUtils.js`, `ConsoleManager.js`, `InputDispatcher.js`) tienen prohibido recibir lógica nueva directa: toda extensión debe delegarse a submódulos o handlers con responsabilidad única.
+- **Límite de Tamaño y Grafo Acíclico (Anti-Archivos Dios):** Ningún archivo JS o CSS nuevo debe superar las **300–350 líneas**, ni introducir dependencias circulares entre módulos ES. Los orquestadores existentes que ya alcanzan ese umbral (`CADUtils.js`, `ConsoleManager.js`, `InputDispatcher.js`) tienen prohibido recibir lógica nueva directa: toda extensión debe delegarse a submódulos o handlers con responsabilidad única.
 - **Aislamiento en Módulos Nuevos:** Prohibido invocar `paper` o `window.paper` ni usar `window.*` directamente en módulos nuevos o refactorizados; todas las dependencias entran por `constructor` o `this.utils.paper`.
 
 ## 6. Protocolo de Trabajo IA <-> Usuario
-1. **Plan antes de código:** Antes de escribir JS, explicar en español qué archivos y métodos se tocan (acotado al mínimo indispensable, idealmente 1–2 archivos por paso), por qué es la solución definitiva y qué puede verse afectado. Esperar aprobación explícita.
-2. **Solo Métodos Completos:** Nunca entregar archivos enteros ni fragmentos sueltos de 2 líneas. Entregar siempre **el método completo** desde su firma `nombreMetodo(...) {` hasta su llave de cierre `}`, indicando claramente a qué clase pertenece.
-3. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador, hacer `git commit` y abrir chat nuevo adjuntando este `ARCHITECTURE.md`.
+1. **Plan antes de código:** Antes de escribir JS, explicar en español qué archivos y métodos se tocan (acotado al mínimo indispensable, idealmente 1–2 archivos por paso), por qué es la solución definitiva y qué puede verse afectado. Esperar aprobación explícita. Indicar los archivos requeridos para el paso separados por comas.
+2. **Solo Métodos Completos (o Módulos Nuevos):** En archivos existentes, entregar únicamente los bloques de `import` modificados y **el método completo** desde su firma `nombreMetodo(...) {` hasta su llave de cierre `}`, indicando claramente a qué clase pertenece (nunca el archivo entero ni parches de 2 líneas). Solo cuando la tarea extraiga o cree un archivo nuevo (`< 350` líneas) se entrega el archivo completo.
+3. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador e indicar que probar para verificar los cambios, hacer `git commit` (actualizando `project_areas.yaml` si se crearon o movieron archivos) y abrir chat nuevo adjuntando este `ARCHITECTURE.md`. Hacer un balance de lo quedaría pendiente de lo que se hizo, o lo quedó resuelto como parche y se podría mejorar u optimizar.
 
 ## 7. Extensibilidad y Contratos Modulares
 - **Datos Planos e Invariantes:** Toda propiedad específica de una entidad (`radius`, `width`, `height`, `dashArray`, etc.) debe almacenarse como dato serializable en `entity.data`. La validación de rangos físicos y el recálculo de geometría/handles ocurren en el Servicio o Comando, nunca en la UI.

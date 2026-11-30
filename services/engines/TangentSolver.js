@@ -3,6 +3,7 @@
  * Despacho analítico exacto para primitivas circulares y numérico continuo para tramos curvos.
  */
 
+import { getCircleRadius } from './OsnapGeometryMath.js';
 const TWO_PI = Math.PI * 2;
 
 function shortestAngleDiff(a, b) {
@@ -68,7 +69,8 @@ export class TangentSolver {
       cadService?.paper ||
       cadService?.utils?.paper ||
       entity?.project?._scope ||
-      (typeof paper !== 'undefined' ? paper : null);
+      globalThis.paper ||
+      null;
     if (!scope) {
       throw new Error('TangentSolver: instancia de Paper.js no disponible.');
     }
@@ -93,7 +95,7 @@ export class TangentSolver {
 
       if (ent.data?.isCircleEntity) {
         const center = ent.position;
-        const radius = ent.data?.radius || (ent.bounds.width / 2);
+        const radius = getCircleRadius(ent);
         if (radius <= 0) continue;
 
         const vec = point.subtract(center);
@@ -173,7 +175,7 @@ export class TangentSolver {
   static _solveCircleAnalyticAll(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
     const circle = tracker.entity;
     const center = circle.position;
-    const radius = circle.data?.radius || (circle.bounds.width / 2);
+    const radius = getCircleRadius(circle);
 
     const dx = targetPoint.x - center.x;
     const dy = targetPoint.y - center.y;

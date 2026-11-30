@@ -8,25 +8,31 @@ export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
 
-export function resolveFromPoint(activePath, ignoreContext) {
+export function getCircleRadius(circle) {
+  return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
+}
+
+export function resolveFromPoint(paperInst, activePath, ignoreContext) {
+  const p = paperInst || globalThis.paper;
   if (ignoreContext?.disableFromPoint) {
     return null;
   }
-  if (ignoreContext?.fromPoint instanceof paper.Point) {
+  if (ignoreContext?.fromPoint instanceof p.Point) {
     return ignoreContext.fromPoint.clone();
   }
-  if (activePath instanceof paper.Path && activePath.segments?.length > 0) {
+  if (activePath instanceof p.Path && activePath.segments?.length > 0) {
     return activePath.lastSegment.point.clone();
   }
   return null;
 }
 
-export function getNearestCandidate(target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
+export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target) return null;
+  const p = paperInst || globalThis.paper;
 
   if (target.data?.isCircleEntity) {
     const center = target.position;
-    const radius = target.data?.radius || (target.bounds.width / 2);
+    const radius = getCircleRadius(target);
     const vec = mousePoint.subtract(center);
     if (vec.length <= GEOM_EPSILON || radius <= 0) return null;
 
@@ -45,7 +51,7 @@ export function getNearestCandidate(target, mousePoint, snapRadius, isSelfPoint,
     };
   }
 
-  if (target instanceof paper.Path && Array.isArray(target.curves) && typeof isDynamicCurve === 'function') {
+  if (target instanceof p.Path && Array.isArray(target.curves) && typeof isDynamicCurve === 'function') {
     let bestLoc = null;
     let minDist = snapRadius;
 
@@ -81,13 +87,14 @@ export function getNearestCandidate(target, mousePoint, snapRadius, isSelfPoint,
   };
 }
 
-export function getPerpendicularCandidates(target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
+export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target || !fromPoint) return [];
+  const p = paperInst || globalThis.paper;
   const results = [];
 
   if (target.data?.isCircleEntity) {
     const center = target.position;
-    const radius = target.data?.radius || (target.bounds.width / 2);
+    const radius = getCircleRadius(target);
     const vec = fromPoint.subtract(center);
 
     if (vec.length > GEOM_EPSILON) {
@@ -103,7 +110,7 @@ export function getPerpendicularCandidates(target, fromPoint, mousePoint, snapRa
     return results;
   }
 
-  if (!(target instanceof paper.Path) || !target.curves) return results;
+  if (!(target instanceof p.Path) || !target.curves) return results;
 
   target.curves.forEach((curve) => {
     if (!curve || curve.length <= GEOM_EPSILON || isDynamicCurve?.(curve)) return;
@@ -148,13 +155,14 @@ export function getPerpendicularCandidates(target, fromPoint, mousePoint, snapRa
   return results;
 }
 
-export function getTangentCandidates(target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
+export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target || !fromPoint) return [];
+  const p = paperInst || globalThis.paper;
   const results = [];
 
   if (target.data?.isCircleEntity) {
     const center = target.position;
-    const radius = target.data?.radius || (target.bounds.width / 2);
+    const radius = getCircleRadius(target);
     const vec = fromPoint.subtract(center);
     const distCenter = vec.length;
 
@@ -164,7 +172,7 @@ export function getTangentCandidates(target, fromPoint, mousePoint, snapRadius, 
     const baseAngle = vec.angleInRadians;
 
     [baseAngle + alpha, baseAngle - alpha].forEach((angle) => {
-      const tanPt = center.add(new paper.Point(
+      const tanPt = center.add(new p.Point(
         radius * Math.cos(angle),
         radius * Math.sin(angle)
       ));
@@ -179,7 +187,7 @@ export function getTangentCandidates(target, fromPoint, mousePoint, snapRadius, 
     return results;
   }
 
-  if (!(target instanceof paper.Path) || !target.curves) return results;
+  if (!(target instanceof p.Path) || !target.curves) return results;
 
   target.curves.forEach((curve) => {
     if (!curve || curve.isLinear() || curve.length <= GEOM_EPSILON || isDynamicCurve?.(curve)) return;
@@ -233,6 +241,7 @@ export function getTangentCandidates(target, fromPoint, mousePoint, snapRadius, 
 }
 
 export function collectExtendedOsnapCandidates({
+  paperInst,
   snapFilters,
   circleTargets,
   snapTargets,
@@ -247,6 +256,7 @@ export function collectExtendedOsnapCandidates({
   getRasterContourPath = null,
   osnapMode = null
 }) {
+  const p = paperInst || globalThis.paper;
   const isCircleRadiusMode = osnapMode === 'circleRadius';
   const usePerp = Boolean(!isCircleRadiusMode && snapFilters.perpendicular && fromPoint);
   const useTan = Boolean(snapFilters.tangent && fromPoint);
@@ -259,15 +269,15 @@ export function collectExtendedOsnapCandidates({
 
   const evaluateTarget = (target, curveFilter = null, ownerEntity = target) => {
     if (usePerp) {
-      getPerpendicularCandidates(target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter).forEach((c) => {
+      getPerpendicularCandidates(p, target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter).forEach((c) => {
         if (!isOriginPoint(c.point)) candidates.push({ ...c, entity: ownerEntity });
       });
     }
     if (useTan) {
       const tanCandidates = isCircleRadiusMode
-        ? getPerpendicularCandidates(target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter)
+        ? getPerpendicularCandidates(p, target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter)
             .map((c) => ({ ...c, type: 'tangent', entity: ownerEntity }))
-        : getTangentCandidates(target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter)
+        : getTangentCandidates(p, target, fromPoint, mousePoint, snapRadius, isSelfPoint, curveFilter)
             .map((c) => ({ ...c, entity: ownerEntity }));
 
       tanCandidates.forEach((c) => {
@@ -275,7 +285,7 @@ export function collectExtendedOsnapCandidates({
       });
     }
     if (useNear) {
-      const nearCand = getNearestCandidate(target, mousePoint, snapRadius, isSelfPoint, curveFilter);
+      const nearCand = getNearestCandidate(p, target, mousePoint, snapRadius, isSelfPoint, curveFilter);
       if (nearCand) candidates.push({ ...nearCand, entity: ownerEntity });
     }
   };
@@ -289,7 +299,7 @@ export function collectExtendedOsnapCandidates({
 
   rasterTargets.forEach((raster) => {
     const cachedContour = rasterContourMap?.get(raster) || null;
-    const contour = cachedContour || (typeof getRasterContourPath === 'function' ? getRasterContourPath(raster) : buildRasterContourPath(raster));
+    const contour = cachedContour || (typeof getRasterContourPath === 'function' ? getRasterContourPath(raster) : buildRasterContourPath(p, raster));
     if (!contour) return;
 
     evaluateTarget(contour, null, raster);
@@ -300,3 +310,4 @@ export function collectExtendedOsnapCandidates({
 
   return candidates;
 }
+

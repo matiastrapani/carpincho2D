@@ -5,6 +5,7 @@
 
 import { PropertyControls } from './PropertyControls.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class LayerRowBuilder {
   constructor({
@@ -87,7 +88,7 @@ export class LayerRowBuilder {
 
   buildRow(layer, activeId, canDelete) {
     const isActive = String(layer.id) === activeId;
-    const displayName = (layer.id === '0' && layer.name === '0') ? 'Capa 0' : layer.name;
+    const displayName = (layer.id === DEFAULT_LAYER_ID && layer.name === DEFAULT_LAYER_ID) ? 'Capa 0' : layer.name;
 
     const opacityVal = layer.opacity !== undefined ? Number(layer.opacity) : 1;
     const opacityPct = Math.round(opacityVal * 100);
@@ -153,7 +154,7 @@ export class LayerRowBuilder {
 
       <!-- 3. Nombre Editable -->
       <div class="min-w-0 flex items-center">
-        <input type="text" data-field="name" value="${displayName}" aria-label="Nombre de capa"
+        <input type="text" data-field="name" aria-label="Nombre de capa"
           class="layer-name-input bg-transparent hover:bg-[#27272a] focus:bg-[#27272a] text-[11px] font-medium outline-none border-0 ring-0 shadow-none ${nameTextColor} truncate w-full px-1 py-0.5 rounded transition-colors">
       </div>
 
@@ -203,6 +204,9 @@ export class LayerRowBuilder {
         }
       </div>
     `;
+
+    const nameInput = row.querySelector('[data-field="name"]');
+    if (nameInput) nameInput.value = displayName;
 
     this._attachOpacityScrub(row, layer);
     return row;

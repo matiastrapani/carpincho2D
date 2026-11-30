@@ -17,7 +17,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 
 
 
-# Backlog de Auditoría — Área 1: Capas
+# [OK] Backlog de Auditoría — Área 1: Capas
 **Archivos auditados:** `LayerManager.js`, `LayerCommands.js`, `LayerPanelUI.js`, `LayerColorHandler.js`, `LayerDeleteModal.js`, `LayerRowBuilder.js`, `LayerDragDropHandler.js`.
 
 ---
@@ -28,7 +28,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Clonar por valor cada objeto de capa al capturar `oldEntries` / `newEntries` (`[id, { ...layer, paperGroup: null }]`) y reconstruir las referencias visuales mediante `this.manager.ensureLayerGroups()` al restaurar.
 * **Criterio de aceptación:** Al eliminar o reordenar capas y ejecutar `Ctrl+Z` / `Ctrl+Y` múltiples veces, las capas restauradas conservan intactos su `name`, `color`, `opacity`, `strokeWidth`, `visible`, `locked` y su `paperGroup` válido en `drawLayer`.
 
-## [PENDIENTE] CAP-02: Eliminar parche legado `useColorByLayer` en `LayerManager`
+## [OK] CAP-02: Eliminar parche legado `useColorByLayer` en `LayerManager`
 * **Archivo y método afectados:** `services/LayerManager.js` -> `LayerManager.assignEntityToLayer(entity, layerId)`.
 * **Problema detectado:** Existe una comprobación redundante de compatibilidad antigua: `if (entity.data.useColorByLayer !== false && entity.data.colorByLayer !== false)`. El estándar oficial del proyecto es `entity.data.colorByLayer`.
 * **Solución requerida:** Eliminar la condición `entity.data.useColorByLayer !== false` y dejar únicamente `entity.data.colorByLayer !== false` (verificando previamente con búsqueda global que ningún módulo escriba `useColorByLayer`).
@@ -40,13 +40,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Incluir `opacity = 1` en los parámetros de `createLayer()` y asignarlo explícitamente en `layerData` (normalizado en rango `0..1`).
 * **Criterio de aceptación:** Toda instancia de capa en `LayerManager.layers` posee `typeof layer.opacity === 'number'` desde su creación.
 
-## [PENDIENTE] CAP-04: Extraer strings mágicos de capas (`'0'`, `'drawLayer'`, `'pointsLayer'`)
+## [OK] CAP-04: Extraer strings mágicos de capas (`'0'`, `'drawLayer'`, `'pointsLayer'`)
 * **Archivos y métodos afectados:** `services/LayerManager.js` (`constructor`, `initDefaultLayers`, `resetLayers`, `createLayer`, `syncZOrder`, `updateLayerProperty`, `getActiveLayer`, `isEntityVisible`, `isEntityInteractive`, `assignEntityToLayer`, `ensureLayerGroups`) y `ui/components/LayerRowBuilder.js` (`buildRow`).
 * **Problema detectado:** Los literales `'0'`, `'drawLayer'` y `'pointsLayer'` aparecen hardcodeados más de 15 veces en el módulo, violando `ARCHITECTURE.md §5`.
 * **Solución requerida:** Definir `DEFAULT_LAYER_ID = '0'` y `CANVAS_LAYERS = { DRAW: 'drawLayer', NODES: 'nodesLayer', POINTS: 'pointsLayer', HUD: 'hudLayer' }` en un módulo de constantes compartidas (`config/cadConstants.js` o `config/cadTheme.js`) y reemplazar los literales.
 * **Criterio de aceptación:** Cero strings mágicos de ID de capa base o nombres de capas de Paper.js dentro de `LayerManager.js` y `LayerRowBuilder.js`.
 
-## [PENDIENTE] CAP-05: Sanitizar el nombre de capa al renderizar `<input>` en `LayerRowBuilder`
+## [OK] CAP-05: Sanitizar el nombre de capa al renderizar `<input>` en `LayerRowBuilder`
 * **Archivo y método afectados:** `ui/components/LayerRowBuilder.js` -> `LayerRowBuilder.buildRow(layer, activeId, canDelete)`.
 * **Problema detectado:** `displayName` se interpola directamente dentro de un template string HTML (`value="${displayName}"`). Si un usuario nombra una capa con comillas dobles (ej. `Muro "A"`), se rompe el atributo `value` del `<input>` en el DOM.
 * **Solución requerida:** Asignar `row.querySelector('[data-field="name"]').value = displayName` vía propiedad DOM después de construir `row.innerHTML` (o escapar caracteres HTML `&`, `"`, `<`, `>`).
@@ -71,29 +71,37 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Pasar `'propBatchOpacityModeSelect'` y `'propBatchOpacityContainer'` en `openForBatch`, y renderizar siempre el `<span id="propBatchOpacityUnit">` (oculto con `hidden` cuando `!s.allSameOpacity` y visible en `onLiveChange` / `_syncCustomOpacityDOM`).
 * **Criterio de aceptación:** Al editar opacidad en lote desde estado mixto o desde el ColorPicker, el selector cambia a `Personalizado` y el símbolo `%` se muestra en blanco junto al valor.
 
-## [OK] PROP-03: Delegar filtro de interactividad y normalización de defaults en `PropertyPanelUI` y `PropertyManager`
-* **Archivos y métodos afectados:** `ui/PropertyPanelUI.js` (`selectedEntities`, `_bindSubscriptions`, `_ensureDefaultSettings`) y `services/PropertyManager.js` (`constructor`, `resetDefaultSettings`).
-* **Problema detectado:**
-  1. `PropertyPanelUI.selectedEntities` duplica la lógica de comprobación de visibilidad/bloqueo de capa en lugar de usar `layerManager.isEntityInteractive(ent)`.
-  2. `PropertyPanelUI._ensureDefaultSettings()` muta `propertyManager.defaultSettings` desde la capa de UI.
-  3. `_bindSubscriptions()` usa el fallback ambiguo `this.service?.selectionManager || this.utils?.selectionManager`.
-* **Solución requerida:** Delegar el filtrado de `selectedEntities` en `layerManager.isEntityInteractive(ent)` (además de `Boolean(ent?.parent)`), garantizar la integridad de `defaultSettings` dentro de `PropertyManager` eliminando `_ensureDefaultSettings()` de la UI, y usar `this.service.selectionManager` directamente.
-* **Criterio de aceptación:** `PropertyPanelUI` no muta `defaultSettings` ni reimplementa reglas de visibilidad de capas.
+## [PENDIENTE] PROP-03 (Reabierto): Completar limpieza en `PropertyPanelUI` y delegar interactividad en `LayerManager`
+* **Archivos y métodos afectados:** `ui/PropertyPanelUI.js` (`constructor`, `selectedEntities`, `_bindSubscriptions`, `_ensureDefaultSettings`), `ui/components/PropertyDefaultsView.js` (`constructor`, `render`) y `services/PropertyManager.js` (`constructor`).
+* **Problema detectado:** `PROP-03` quedó incompleto: `PropertyPanelUI.selectedEntities` sigue duplicando la lógica de visibilidad/bloqueo de capas (y omitiendo `ent.data?.isLocked`) en vez de usar `layerManager.isEntityInteractive(ent)`; conserva el wrapper muerto `_ensureDefaultSettings()` pasado por props a `PropertyDefaultsView`; y `_bindSubscriptions()` mantiene `this.service?.selectionManager || this.utils?.selectionManager`.
+* **Solución requerida:**
+  1. En `PropertyPanelUI.selectedEntities`, delegar en `layerManager ? layerManager.isEntityInteractive(ent) : ent.visible !== false` (junto con `Boolean(ent?.parent)`).
+  2. Llamar a `this.ensureDefaultSettings()` en el `constructor` de `PropertyManager` y eliminar `_ensureDefaultSettings` de `PropertyPanelUI` y `PropertyDefaultsView`.
+  3. Unificar el acceso a `this.service.selectionManager` en `_bindSubscriptions()`.
+* **Criterio de aceptación:** `PropertyPanelUI` no contiene lógica propia de visibilidad/bloqueo de capas ni callbacks de inicialización de `defaultSettings`.
 
-## [PENDIENTE] PROP-04: Extraer helpers compartidos de vistas de propiedades y reducir tamaño de `Single`/`Batch`/`Defaults`
-* **Archivos y métodos afectados:** `ui/components/PropertySingleView.js`, `ui/components/PropertyBatchView.js`, `ui/components/PropertyDefaultsView.js` (y nuevo helper `ui/components/PropertyViewHelpers.js`).
-* **Problema detectado:** Las tres vistas superan las 310 líneas (al límite de `ARCHITECTURE.md §5`) y duplican `_escapeHtml`, el wiring de scrub de opacidad y el wiring de select/scrub de grosor.
-* **Solución requerida:** Extraer `escapeHtml` y los builders compartidos de binding de opacidad/grosor a un módulo `PropertyViewHelpers.js` (< 150 líneas), dejando cada vista por debajo de ~220 líneas y lista para futuras secciones componibles (`UI_GUIDELINES.md §2`).
+## [PENDIENTE] PROP-04: Extraer helpers compartidos de vistas de propiedades y reorganizar subcarpetas UI
+* **Archivos y métodos afectados:** `ui/components/PropertySingleView.js`, `ui/components/PropertyBatchView.js`, `ui/components/PropertyDefaultsView.js` (y nuevo helper `ui/properties/PropertyViewHelpers.js`).
+* **Problema detectado:** Las tres vistas superan las 310 líneas (al límite de `ARCHITECTURE.md §5`) y duplican `_escapeHtml`, el wiring de scrub de opacidad/grosor y literales `'0'` en lugar de `DEFAULT_LAYER_ID`.
+* **Solución requerida:** Extraer `escapeHtml` y los builders compartidos de binding de opacidad/grosor a `PropertyViewHelpers.js` (< 150 líneas), reemplazar `'0'` por `DEFAULT_LAYER_ID` y agrupar las vistas en `ui/properties/` dejando cada vista bajo ~220 líneas.
 * **Criterio de aceptación:** Ningún archivo de vista de propiedades supera las 250 líneas y se elimina la duplicación de `_escapeHtml` y bindings de scrub.
 
-## [PENDIENTE] PROP-05: Limpiar dropdowns flotantes al cerrar/ocultar panel en `PropertyControls`
-* **Archivo y métodos afectados:** `ui/components/PropertyControls.js` (`convertSelectsToCustom`, `closeAllDropdowns`).
-* **Problema detectado:** Los `.cad-custom-dropdown` agregados a `document.body` solo se eliminan en `cleanup()` (destrucción total) o en el siguiente ciclo de `convertSelectsToCustom()`. Si el contenedor se vacía o el panel se colapsa, los nodos quedan en `document.body`.
-* **Solución requerida:** Asociar los dropdowns creados al contenedor o purgar los desconectados (`!d._triggerEl?.isConnected`) también dentro de `closeAllDropdowns()` y al vaciar `fieldsContainer` en `PropertyPanelUI.refresh()`.
-* **Criterio de aceptación:** Al cambiar de selección o colapsar el panel de propiedades, `document.querySelectorAll('.cad-custom-dropdown')` contiene únicamente los dropdowns activos visibles en el DOM actual.
+## [PENDIENTE] PROP-05: Purgar dropdowns flotantes desconectados en `PropertyControls.closeAllDropdowns()` y `PropertyPanelUI.refresh()`
+* **Archivo y métodos afectados:** `ui/components/PropertyControls.js` (`closeAllDropdowns`, `convertSelectsToCustom`) y `ui/PropertyPanelUI.js` (`refresh`).
+* **Problema detectado:** `closeAllDropdowns()` solo oculta (`.classList.add('hidden')`) los `.cad-custom-dropdown` en `document.body` sin remover los que quedaron huérfanos (`!d._triggerEl?.isConnected`) cuando `fieldsContainer.innerHTML = ''` vacía el panel.
+* **Solución requerida:** Extraer `PropertyControls.pruneOrphanDropdowns()` e invocarlo al inicio de `PropertyPanelUI.refresh()`, en `closeAllDropdowns()` y en `convertSelectsToCustom()`.
+* **Criterio de aceptación:** Al cambiar de selección o colapsar el panel de propiedades, `document.querySelectorAll('.cad-custom-dropdown')` contiene únicamente dropdowns cuyos disparadores siguen conectados al DOM.
+
+## [PENDIENTE] PROP-06: Sincronizar selector de modo y unidad `%` durante el scrub de opacidad en `PropertySingleView` y corregir fallback `CUSTOM` de grosor
+* **Archivos y métodos afectados:** `ui/components/PropertySingleView.js` (`render`, `_attachEvents`) y `ui/components/PropertyBatchView.js` (`_bindBatchWidthEvents`).
+* **Problema detectado:**
+  1. En `PropertySingleView`, arrastrar (scrub) la opacidad desde modo `Por Capa` deja `#propOpacityModeSelect` en `BYLAYER` y el `<span>%</span>` en gris (`text-zinc-500`), a diferencia de `PropertyDefaultsView` y `PropertyBatchView`.
+  2. En `PropertyBatchView._bindBatchWidthEvents`, seleccionar `Personalizado` cuando el input muestra `'-'` (`0`) evalúa `parseFloat('-') || 1.0`, saltando de `0` a `1.0` en lugar de conservar `0`.
+* **Solución requerida:** En `PropertySingleView`, actualizar `#propOpacityModeSelect` a `'CUSTOM'` y el color del `<span>%</span>` a `text-white` dentro de `onLiveChange`; en `PropertyBatchView`, usar `Number.isFinite(parsed) ? parsed : 0` al leer el input de grosor.
+* **Criterio de aceptación:** Arrastrar opacidad en entidad única sincroniza modo `Personalizado` y `%` blanco en tiempo real, y elegir `Personalizado` con grosor `'-'` conserva `0`.
 
 
-# [OK] Backlog de Auditoría — Área 3: Color Picker
+# Backlog de Auditoría — Área 3: Color Picker
 **Archivos auditados:** `ColorPickerPopover.js`, `ColorCanvasWidgets.js`, `ColorMath.js`, `ColorPickerHistory.js`, `ColorPickerTemplate.js`.
 
 ---
@@ -122,6 +130,17 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Hacer que `attachModalDrag()` retorne una función de limpieza que remueva los listeners de `headerEl` y registrar dicha función en `widgets._dragCancelers` (o un `cleanup()` dedicado llamado en `ColorPickerPopover.close()`).
 * **Criterio de aceptación:** Todos los listeners registrados por `ColorCanvasWidgets` se remueven explícitamente en `ColorPickerPopover.close()`.
 
+## [PENDIENTE] COL-05: Recalcular flags `colorChanged` / `opacityChanged` al navegar historial local (`Undo`/`Redo`)
+* **Archivo y métodos afectados:** `ui/components/ColorPickerPopover.js` (`_applyHistorySnapshot`, `_updateUI`).
+* **Problema detectado:** Al deshacer o rehacer pasos en el historial local (`Ctrl+Z` / `Ctrl+Y`), `_applyHistorySnapshot()` restaura `h`, `s`, `b` y `a` pero deja en `true` los flags `this.colorChanged` y `this.opacityChanged` acumulados previamente, provocando que `onChange` notifique cambios en propiedades que ya volvieron a su valor inicial.
+* **Solución requerida:** Recalcular `this.colorChanged = ColorMath.hsbToHex(this.h, this.s, this.b) !== this._initialState.hex` y `this.opacityChanged = Math.abs(this.a - this._initialState.a) > 0.001` dentro de `_applyHistorySnapshot()`, y centralizar la actualización de `#cpAlphaInput` dentro de `_updateUI()`.
+* **Criterio de aceptación:** Modificar opacidad, deshacer con `Ctrl+Z` y luego modificar solo color notifica `opacityChanged: false` en `onChange`.
+
+## [PENDIENTE] COL-06: Cerrar popover en fase de captura (`pointerdown`, `true`) ante clics exteriores con `stopPropagation`
+* **Archivo y métodos afectados:** `ui/components/ColorPickerPopover.js` (`_bindEvents`, `close`).
+* **Problema detectado:** `_outsideClickListener` se registra en fase de burbujeo tras `setTimeout(..., 0)`, por lo que controles que ejecutan `e.stopPropagation()` en `pointerdown` (como inputs scrub o el lienzo) evitan el cierre automático del popover al hacer clic fuera.
+* **Solución requerida:** Registrar `_outsideClickListener` en fase de captura (`document.addEventListener('pointerdown', this._outsideClickListener, true)`) usando `queueMicrotask` (guardando un token de cancelación por si `close()` ocurre antes) y removerlo con `, true` en `close()`.
+* **Criterio de aceptación:** Hacer clic fuera del Color Picker sobre cualquier control del panel o sobre el lienzo cierra y confirma el popover de inmediato.
 
 # Backlog de Auditoría — Área 4: Osnaps
 **Archivos auditados:** `OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js`, `TangentSolver.js`, `SnapMarkerRenderer.js`.
@@ -140,7 +159,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Resolver `this.paper = cadService.paper || cadService.utils?.paper` en el constructor de `OsnapEngine` (validando su existencia) y pasarlo a los solvers y a `SnapMarkerRenderer.render(group, point, type, zoom, paper)`.
 * **Criterio de aceptación:** Ningún archivo de `services/engines/Osnap*.js`, `TangentSolver.js` ni `SnapMarkerRenderer.js` referencia `paper` como variable global implícita.
 
-## [PENDIENTE] OSN-03: Extraer helper compartido `getCircleRadius()` y constante `CANVAS_LAYERS.HUD`
+## [OK] OSN-03: Extraer helper compartido `getCircleRadius()` y constante `CANVAS_LAYERS.HUD`
 * **Archivos y métodos afectados:** `services/engines/OsnapGeometryMath.js`, `OsnapPrimitiveSolvers.js`, `TangentSolver.js` y `OsnapEngine.js` (`_collectTargetGroups`).
 * **Problema detectado:**
   1. El fallback `circle.data?.radius || (circle.bounds.width / 2)` está duplicado en 6 lugares distintos.
@@ -162,13 +181,25 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Eliminar `openOutlineWidth` en `SnapMarkerRenderer.js` y extraer las funciones matemáticas puras (`shortestAngleDiff`, `getCurveOffsetAtTime`, `isTrulyCurved`, `_residual`, `_refineRoot`) a un helper `TangentMath.js` (< 120 líneas) para dejar `TangentSolver.js` alrededor de 260 líneas.
 * **Criterio de aceptación:** Sin variables sin usar en `SnapMarkerRenderer.js` y `TangentSolver.js` por debajo de 300 líneas.
 
+## [PENDIENTE] OSN-06: Romper dependencia circular entre `OsnapGeometryMath.js` y `OsnapPrimitiveSolvers.js`
+* **Archivos afectados:** `services/engines/OsnapGeometryMath.js` y `services/engines/OsnapPrimitiveSolvers.js`.
+* **Problema detectado:** `OsnapGeometryMath.js` importa `buildRasterContourPath` desde `OsnapPrimitiveSolvers.js` y este último importa `getCircleRadius` desde `OsnapGeometryMath.js`, creando un ciclo de dependencias entre módulos ES.
+* **Solución requerida:** Mover `getCircleRadius(circle)` hacia `OsnapPrimitiveSolvers.js` (donde reside el dominio de primitivas círculos/puntos/rasters) y re-exportarlo si es necesario, eliminando el import inverso.
+* **Criterio de aceptación:** Grafo de imports unidireccional (`OsnapEngine` -> `OsnapGeometryMath` / `OsnapPathSolvers` -> `OsnapPrimitiveSolvers` -> `OsnapCurveExtrema`) sin ciclos.
+
+## [PENDIENTE] OSN-07: Validar `this.paper` en `OsnapEngine.constructor` y eliminar fallbacks `|| globalThis.paper` en solvers
+* **Archivos afectados:** `services/engines/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js` y `TangentSolver.js`.
+* **Problema detectado:** `OsnapEngine` difiere la validación de `paper` hasta `calculateOsnap()`, y los solvers encubren parámetros `paperInst` nulos mediante `|| globalThis.paper` (`ARCHITECTURE.md §5`).
+* **Solución requerida:** Resolver y validar `this.paper = cadService.paper || cadService.utils?.paper` en el `constructor` de `OsnapEngine` (lanzando error explícito si falta) y exigir `paperInst` sin fallback a `globalThis.paper` en los solvers.
+* **Criterio de aceptación:** Ningún archivo de `services/engines/` referencia `globalThis.paper` y `OsnapEngine` falla temprano en `constructor` si no recibe `paper`.
+
 
 # Backlog de Auditoría — Área 5: Dibujo
-**Archivos auditados:** `BaseTool.js`, `LineTool.js`, `PolylineTool.js`, `CircleTool.js`, `BezierTool.js`, `SplineTool.js`, `TangentLineTool.js`, `TangentPreviewRenderer.js`, `ToolManager.js`, `EntityCommands.js`.
+**Archivos auditados:** `BaseTool.js`, `ToolManager.js`, `LineTool.js`, `PolylineTool.js`, `CircleTool.js`, `BezierTool.js`, `SplineTool.js`, `TangentLineTool.js`, `BezierHandleController.js`, `TangentPreviewRenderer.js`, `EntityCommands.js`.
 
 ---
 
-## [PENDIENTE] DIB-01: Evitar spread superficial de `cadService` en `TangentLineTool` y modularizar `TangentLineTool.js` (< 350 líneas)
+## [OK] DIB-01: Evitar spread superficial de `cadService` en `TangentLineTool` y modularizar `TangentLineTool.js` (< 350 líneas)
 * **Archivo y métodos afectados:** `tools/TangentLineTool.js` (`onMouseDown`, `_resolveTangentPair`, `_computeMetrics`) y `services/engines/TangentSolver.js`.
 * **Problema detectado:**
   1. `TangentLineTool.js` tiene 449 líneas, superando el límite de 350 líneas de `ARCHITECTURE.md §5`.
@@ -176,7 +207,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Permitir pasar `candidateEntities` opcional a `TangentSolver.pickCurvedTargetAt(cadService, point, tolerance, layerManager, candidateEntities)` sin clonar `this.service`, y extraer la resolución iterativa de pares tangentes a `TangentSolver.solveConvergentPair(...)`, dejando `TangentLineTool.js` bajo ~310 líneas.
 * **Criterio de aceptación:** `TangentLineTool.js` tiene menos de 350 líneas y nunca realiza spread `{ ...this.service }`.
 
-## [PENDIENTE] DIB-02: Extraer clase base intermedia `MultiVertexTool` para `PolylineTool`, `SplineTool` y `BezierTool`
+## [OK] DIB-02: Extraer clase base intermedia `MultiVertexTool` para `PolylineTool`, `SplineTool` y `BezierTool`
 * **Archivos afectados:** `tools/PolylineTool.js`, `tools/SplineTool.js`, `tools/BezierTool.js` (y nuevo `tools/MultiVertexTool.js`).
 * **Problema detectado:** `BezierTool.js` tiene 370 líneas (superando el límite de 350 líneas) y las tres herramientas de trazado multivértice duplican `redoVertices`, `_getCursorDirection()`, `onContextMenu()`, `clearPreviews()` y el ciclo `onUndo`/`onRedo` de vértices.
 * **Solución requerida:** Crear `MultiVertexTool extends BaseTool` con la gestión común de vértices, `redoVertices`, dirección de cursor y cancelación/finalización contextual, dejando `BezierTool.js` por debajo de ~260 líneas y reduciendo la duplicación en `PolylineTool` y `SplineTool`.
@@ -190,13 +221,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Mover `computeSegmentMetrics(fromPt, toPt)` a `BaseTool` (o helper geométrico), hacer que `AddLineCommand` y `AddPointCommand` extiendan `AddEntityCommand` (conservando sus nombres de clase por compatibilidad), limpiar `this.importedEntities` y añadir `layerManager?.syncZOrder()` en `ImportSVGCommand.undo()`.
 * **Criterio de aceptación:** Sin duplicación de cálculo de ángulo/longitud ni lógica repetida de inserción/undo en `EntityCommands.js`.
 
-## [PENDIENTE] DIB-04: Desacoplar manipulación directa del DOM en `ToolManager.js` y `BaseTool.js`
+## [OK] DIB-04: Desacoplar manipulación directa del DOM en `ToolManager.js` y `BaseTool.js`
 * **Archivos y métodos afectados:** `tools/ToolManager.js` (`updateToolButtonsUI`) y `tools/BaseTool.js` (`setPrompt`, `exitToSelect`, `get paper`).
 * **Problema detectado:** `ToolManager.updateToolButtonsUI()` consulta y muta clases CSS del DOM (`.toolbar-submenu`, `[data-tool]`) directamente desde la capa de herramientas (`ARCHITECTURE.md §4`), y `BaseTool` mantiene fallbacks de acceso directo al DOM (`getElementById`) y al global `paper`.
 * **Solución requerida:** Delegar la actualización de botones de herramientas mediante un callback/listener UI registrado en `cadUtils` (`this.utils.onToolChanged?.(name)`), delegar el foco del canvas/consola en `consoleManager`/`cadUtils`, y exigir `this.utils.paper` sin fallback global implícito.
 * **Criterio de aceptación:** `ToolManager.js` no contiene llamadas a `document.querySelectorAll` y `BaseTool.js` no depende del global `paper` ni manipula elementos DOM directamente.
 
-## [OK] DIB-05: Resetear `isAsymmetric` en `BezierHandleController.reset()` y evitar deriva en escala de nodos guía
+## [PENDIENTE] DIB-05: Resetear `isAsymmetric` en `BezierHandleController.reset()` y evitar deriva en escala de nodos guía
 * **Archivo y métodos afectados:** `tools/curve/BezierHandleController.js` (`reset`, `renderPreview`).
 * **Problema detectado:**
   1. `reset()` no restablece `this.isAsymmetric = false`, por lo que el modo asimétrico persiste entre sesiones distintas de `BezierTool` tras cancelar o reiniciar la herramienta.
@@ -204,9 +235,21 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Restablecer `this.isAsymmetric = false` dentro de `reset()` y escalar `circleOut`/`circleIn` de forma determinista respecto a su diámetro actual (`const curW = dot.bounds.width; if (curW > 0) dot.scale((r * 2) / curW)`).
 * **Criterio de aceptación:** Al reiniciar `BezierTool`, los tiradores arrancan siempre en modo simétrico y los marcadores circulares mantienen tamaño exacto a cualquier nivel de zoom.
 
+## [PENDIENTE] DIB-06: Extraer clase base `MultiPointPathTool` para unificar trazados multipunto (`PolylineTool`, `SplineTool`, `BezierTool`)
+* **Archivos y métodos afectados:** `tools/PolylineTool.js`, `tools/SplineTool.js`, `tools/BezierTool.js` (y nueva clase intermedia `tools/MultiPointPathTool.js`).
+* **Problema detectado:** `PolylineTool`, `SplineTool` y `BezierTool` duplican casi íntegramente `_getCursorDirection()`, `_finishActivePath()`, `onConfirmDefault()`, `onKeyDown('Enter')`, `onContextMenu()` y `cancel()`.
+* **Solución requerida:** Crear `MultiPointPathTool extends BaseTool` encapsulando la gestión común de `activePath` multipunto, cierre, finalización y manejo de `Enter`/clic derecho, dejando en cada subclase únicamente su geometría específica (vértices rectos, `catmull-rom` o tiradores Bézier).
+* **Criterio de aceptación:** Ninguna de las tres herramientas repite `_getCursorDirection` ni `_finishActivePath`, manteniendo idéntico comportamiento de consola, undo/redo y cierre.
 
-# Backlog de Auditoría — Área 6: Edición / Seleccion
-**Archivos auditados:** `SelectTool.js`, `BoxSelectHandler.js`, `SelectionDragHandler.js`, `SegmentEditHandler.js`, `HandleSelectionHandler.js`, `ParametricGripHandler.js`, `SelectionMenuHandler.js`, `EditModeMenuResolver.js`, `SelectKeyHandler.js`, `MixedDragSession.js`, `CommandSelectionHandler.js`, `SelectionManager.js`, `TransformCommands.js`, `SelectionRenderEngine.js`.
+## [PENDIENTE] DIB-07: Eliminar duplicación de `_computeMetrics` en `TangentLineTool` y reemplazar literales de capas/DOM en herramientas y `EntityCommands`
+* **Archivos afectados:** `tools/TangentLineTool.js`, `tools/BaseTool.js`, `services/commands/EntityCommands.js`.
+* **Problema detectado:** `TangentLineTool._computeMetrics()` duplica `BaseTool.computeSegmentMetrics()`; `BaseTool.getHudLayer()` y `TangentLineTool` usan strings `'hudLayer'`/`'drawLayer'` en vez de `CANVAS_LAYERS`; `BaseTool.exitToSelect()` consulta `document.getElementById('cmdInput')`/`'cadCanvas'` directamente; y `EntityCommands.js` usa `'0'` y `typeof paper !== 'undefined'`.
+* **Solución requerida:** Reemplazar `TangentLineTool._computeMetrics()` por `this.computeSegmentMetrics()`, usar `CANVAS_LAYERS` y `DEFAULT_LAYER_ID`, delegar el foco de canvas/consola en `this.utils.consoleManager` / `this.utils.focusCanvas?.()` desde `BaseTool.exitToSelect()`, y resolver `paper` desde `this.cadService.paper || this.cadService.utils?.paper` en `EntityCommands.js`.
+* **Criterio de aceptación:** Sin métodos de métricas duplicados ni strings mágicos de capas o IDs de DOM hardcoded en `BaseTool`, `TangentLineTool` y `EntityCommands`.
+
+
+# Backlog de Auditoría — Área 6: Selección
+**Archivos auditados:** `SelectionManager.js`, `TransformCommands.js`, `SelectTool.js`, `SelectKeyHandler.js`, `BoxSelectHandler.js`, `CommandSelectionHandler.js`, `SelectionMenuHandler.js`, `SelectionMenuPopover.js`.
 
 ---
 
@@ -224,23 +267,46 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Filtrar también `this.selectedHandles` por `h?.segment?.path !== entity` en `deselectEntity`/`deselectEntities`, y extraer un helper privado `_purgeByPredicate(keepEntityFn)` compartido por `purgeLayerSelection` y `purgeEntitiesSelection`.
 * **Criterio de aceptación:** Deseleccionar una entidad nunca deja tiradores residuales en `selectedHandles`, y `SelectionManager.js` reduce su tamaño bajo ~390 líneas sin duplicación.
 
-## [PENDIENTE] EDI-03: Eliminar boilerplate `_getPaper()` repetido y desacoplar cursor/inputs en `tools/select/*`
-* **Archivos afectados:** `tools/select/ParametricGripHandler.js`, `tools/select/SelectKeyHandler.js`, y los submódulos de `tools/select/*`.
+## [PENDIENTE] SEL-01: Eliminar boilerplate `_getPaper()` repetido y desacoplar inputs/constantes en `tools/select/*` (Selección)
+* **Archivos afectados:** `tools/select/SelectKeyHandler.js`, `tools/select/SelectTool.js`, `tools/select/BoxSelectHandler.js`, `tools/select/CommandSelectionHandler.js`, `tools/select/SelectionMenuHandler.js`.
 * **Problema detectado:**
-  1. `ParametricGripHandler.handleHover()` muta `document.body.style.cursor` directamente (`ARCHITECTURE.md §4`).
-  2. `SelectKeyHandler.onKeyDown()` consulta IDs específicos del DOM (`cmdInput`, `cmdInputFloating`).
-  3. Diez archivos de `tools/select/` duplican el mismo método `_getPaper()` con fallback al global `paper`.
-* **Solución requerida:** Delegar el cambio de cursor en `this.utils.setCursor?.(cursor)` (o `canvasViewportManager`), usar `this.utils.consoleManager?.isConsoleInputElement?.(event.target)` en `SelectKeyHandler`, y exigir `this.utils.paper` (o un helper único en `cadUtils`) eliminando el fallback global `typeof paper !== 'undefined'`.
-* **Criterio de aceptación:** Ningún archivo de `tools/select/` accede a `document.body.style.cursor`, IDs de DOM de consola ni al global `paper`.
+  1. `SelectKeyHandler.onKeyDown()` consulta IDs específicos del DOM (`cmdInput`, `cmdInputFloating`).
+  2. Los archivos de selección en `tools/select/` duplican el mismo acceso a `paper` con fallback al global `paper`.
+  3. `BoxSelectHandler`, `CommandSelectionHandler` y `SelectionMenuHandler` usan literales `'hudLayer'` y `'0'` en lugar de `CANVAS_LAYERS.HUD` y `DEFAULT_LAYER_ID`.
+* **Solución requerida:** Usar `this.utils.consoleManager?.isConsoleInputElement?.(event.target)` en `SelectKeyHandler`, resolver `this.utils.paper` sin fallback global implícito `typeof paper !== 'undefined'`, y reemplazar `'hudLayer'` / `'0'` por `CANVAS_LAYERS.HUD` / `DEFAULT_LAYER_ID`.
+* **Criterio de aceptación:** Ningún archivo de selección en `tools/select/` accede a IDs de DOM de consola, literales `'hudLayer'`/`'0'` ni al global `paper`.
 
-## [PENDIENTE] EDI-04: Unificar selección de tramos en modo edición (`CommandSelectionHandler` -> `SegmentEditHandler`)
+## [PENDIENTE] SEL-02: Unificar selección de tramos en modo edición (`CommandSelectionHandler` -> `SegmentEditHandler`)
 * **Archivos y métodos afectados:** `tools/select/CommandSelectionHandler.js` (`_selectEditModeEdge`) y `tools/select/SegmentEditHandler.js` (`selectEdgeAt`).
-* **Problema detectado:** `CommandSelectionHandler.js` alcanza las 382 líneas (superando el límite de 350 de `ARCHITECTURE.md §5`) y duplica la lógica de detección de tramos en modo edición en lugar de delegarla en `SegmentEditHandler`.
+* **Problema detectado:** `CommandSelectionHandler.js` alcanza las 382 líneas (superando el límite de 350 de `ARCHITECTURE.md §5`) y duplica la lógica de detección y selección de tramos en modo edición en lugar de delegarla en `SegmentEditHandler`.
 * **Solución requerida:** Extraer `_selectEditModeEdge` desde `CommandSelectionHandler` hacia `SegmentEditHandler.selectEdgeAt` y delegar la llamada, dejando `CommandSelectionHandler.js` por debajo de 350 líneas.
 * **Criterio de aceptación:** `CommandSelectionHandler.js` tiene < 350 líneas y toda la selección de aristas en modo edición pasa por `SegmentEditHandler.selectEdgeAt`.
 
+## [PENDIENTE] SEL-03: Acotar `BoxSelectHandler.js` (< 350 líneas) y sanitizar texto en `SelectionMenuPopover.js`
+* **Archivos y métodos afectados:** `tools/select/BoxSelectHandler.js` (`_curveIntersectsBox`, `_lineIntersectsBox`) y `tools/select/SelectionMenuPopover.js` (`open`).
+* **Problema detectado:**
+  1. `BoxSelectHandler.js` tiene 367 líneas, superando el límite de 350 líneas definido en `ARCHITECTURE.md §5`.
+  2. `SelectionMenuPopover.open()` interpola `item.name` e `item.sublabel` (nombres editables de entidad y capa) directamente en `row.innerHTML` sin escapar caracteres HTML.
+* **Solución requerida:** Extraer los predicados geométricos puros de intersección curva/segmento contra `Rectangle` (`_curveIntersectsBox`, `_lineIntersectsBox`) hacia un helper geométrico o `OsnapGeometryMath.js` para dejar `BoxSelectHandler.js` bajo ~290 líneas, y asignar `textContent` en los `<span>` de nombre/subetiqueta dentro de `SelectionMenuPopover.open()`.
+* **Criterio de aceptación:** `BoxSelectHandler.js` tiene < 350 líneas y `SelectionMenuPopover` renderiza nombres de capas/entidades con `<`, `>` o `&` sin romper el DOM.
 
-# Backlog de Auditoría — Área 7: Herramientas de Modificación
+
+# Backlog de Auditoría — Área 7: Subedición
+**Archivos auditados:** `SelectionDragHandler.js`, `MixedDragSession.js`, `MixedDragSnapshot.js`, `SegmentEditHandler.js`, `HandleSelectionHandler.js`, `ParametricGripHandler.js`, `EditModeMenuResolver.js`.
+
+---
+
+## [PENDIENTE] SUB-01: Eliminar boilerplate `_getPaper()` repetido y desacoplar cursor/constantes en `tools/select/*` (Subedición)
+* **Archivos afectados:** `tools/select/ParametricGripHandler.js`, `tools/select/EditModeMenuResolver.js`, `tools/select/HandleSelectionHandler.js`, `tools/select/MixedDragSession.js`, `tools/select/SegmentEditHandler.js`, `tools/select/SelectionDragHandler.js`.
+* **Problema detectado:**
+  1. `ParametricGripHandler.handleHover()` muta `document.body.style.cursor` directamente (`ARCHITECTURE.md §4`).
+  2. Los handlers de subedición en `tools/select/` duplican el mismo acceso a `paper` con fallback al global `paper`.
+  3. `EditModeMenuResolver` y `SegmentEditHandler` usan literales `'hudLayer'` y `'0'` en lugar de `CANVAS_LAYERS.HUD` y `DEFAULT_LAYER_ID`.
+* **Solución requerida:** Delegar el cursor en `this.utils.setCursor?.(cursor)` (restaurando al salir del hover de grip), resolver `this.utils.paper` sin fallback global implícito `typeof paper !== 'undefined'`, y reemplazar `'hudLayer'` / `'0'` por `CANVAS_LAYERS.HUD` / `DEFAULT_LAYER_ID`.
+* **Criterio de aceptación:** Ningún archivo de subedición en `tools/select/` accede a `document.body.style.cursor`, literales `'hudLayer'`/`'0'` ni al global `paper`.
+
+
+# Backlog de Auditoría — Área 8: Modificación
 **Archivos auditados:** `MoveTool.js`, `ExtendTool.js`, `TrimTool.js`, `PointTool.js`, `PointCoordsTool.js`, `DivisionSelectionHandler.js`, `EditCommands.js`, `ExtendMath.js`, `CircleIntersectionMath.js`.
 
 ---
@@ -253,32 +319,39 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Llamar a `layerManager?.syncZOrder()` en `TrimCommand.execute()` y `TrimCommand.undo()`, y extraer un helper puro `applyPathSegmentsSnapshot(paperInst, path, segmentsData)` reutilizable por `ExtendCommand` y `ExtendTool`.
 * **Criterio de aceptación:** Deshacer un recorte mantiene intacto el Z-order de todas las capas y no existe código duplicado de restauración de segmentos.
 
-## [PENDIENTE] MOD-02: Inyectar `paperInst` en `CircleIntersectionMath.js`
-* **Archivo y funciones afectadas:** `services/engines/CircleIntersectionMath.js` (`intersectCircleCircle`, `intersectCircleWithBezierCurve`, `intersectCircleWithPath`).
+## [OK] MOD-02: Inyectar `paperInst` en `CircleIntersectionMath.js`
+* **Archivo y funciones afectados:** `services/engines/CircleIntersectionMath.js` (`intersectCircleCircle`, `intersectCircleWithBezierCurve`, `intersectCircleWithPath`).
 * **Problema detectado:** `CircleIntersectionMath.js` utiliza el global `new paper.Point(...)` directamente en lugar de recibir la instancia `paperInst` inyectada (`ARCHITECTURE.md §5`).
 * **Solución requerida:** Añadir `paperInst` como primer parámetro (con fallback controlado `const p = paperInst || globalThis.paper`) en las funciones exportadas y actualizar sus llamadas en `GeometryEngine.js`.
 * **Criterio de aceptación:** `CircleIntersectionMath.js` funciona sin depender del global implícito `paper`.
 
-## [PENDIENTE] MOD-03: Modularizar `ExtendTool.js` (518 líneas) y `MoveTool.js` (458 líneas) bajo el límite de 350 líneas
-* **Archivos afectados:** `tools/ExtendTool.js`, `services/engines/ExtendMath.js` y `tools/MoveTool.js`.
-* **Problema detectado:** `ExtendTool.js` (518 líneas) y `MoveTool.js` (458 líneas) superan el límite de 350 líneas de `ARCHITECTURE.md §5`.
+## [PENDIENTE] MOD-03: Modularizar `ExtendTool.js` (643 líneas) y `MoveTool.js` (458 líneas) bajo el límite de 350 líneas
+* **Archivos afectados:** `tools/ExtendTool.js`, `services/engines/ExtendMath.js`, `tools/MoveTool.js` y `tools/BaseTool.js`.
+* **Problema detectado:** `ExtendTool.js` (643 líneas) y `MoveTool.js` (458 líneas) superan ampliamente el límite de 350 líneas de `ARCHITECTURE.md §5`.
 * **Solución requerida:**
-  1. Mover `applyBezierExtension()` y `applyPathSegmentsSnapshot()` desde `ExtendTool.js` hacia `services/engines/ExtendMath.js` (que actualmente tiene solo 179 líneas), dejando `ExtendTool.js` bajo ~340 líneas.
-  2. Compactar `MoveTool.js` delegando el manejo común de fase de selección y limpieza de guías a `BaseTool` / `CommandSelectionHandler`, dejándolo bajo ~350 líneas.
-* **Criterio de aceptación:** Ambos archivos quedan por debajo de 350 líneas con la matemática pura aislada en `ExtendMath.js`.
+  1. Mover `applyBezierExtension()` y la resolución de geometría/estilo de preview de extensión desde `ExtendTool.js` hacia `services/engines/ExtendMath.js` (actualmente 215 líneas), dejando `ExtendTool.js` bajo ~340 líneas.
+  2. Unificar `_clearVisualGuides()` y la resolución puntual de OSNAP en `BaseTool` / `MixedDragSession` para reducir `MoveTool.js` por debajo de 350 líneas.
+* **Criterio de aceptación:** Tanto `ExtendTool.js` como `MoveTool.js` quedan por debajo de 350 líneas sin alterar su comportamiento de consola ni undo/redo.
 
-## [PENDIENTE] MOD-04: Dividir responsabilidades en `DivisionSelectionHandler.js` (507 líneas) y `PointTool.js` (396 líneas)
-* **Archivos afectados:** `tools/point/DivisionSelectionHandler.js` y `tools/PointTool.js`.
+## [PENDIENTE] MOD-04: Dividir responsabilidades en `DivisionSelectionHandler.js` (507 líneas) y compactar `PointTool.js` (396 líneas)
+* **Archivos afectados:** `tools/point/DivisionSelectionHandler.js`, nuevo helper `tools/point/DivisionStartPointMarker.js` y `tools/PointTool.js`.
 * **Problema detectado:**
-  1. `DivisionSelectionHandler.js` (507 líneas) mezcla la máquina de estados del comando `DIVIDIR` (prompts, parsing de consola, ejecución de `DivideCommand`) con el renderizado de marcadores de punto de inicio en `hudLayer`.
-  2. `PointTool.js` (396 líneas) bifurca cada evento entre modo `point` y modo `divide`.
-* **Solución requerida:** Extraer el renderizado y snap de puntos de inicio a un helper `DivisionStartPointMarker.js` (en `tools/point/`), reduciendo `DivisionSelectionHandler.js` bajo ~330 líneas, y delegar en `PointTool` mediante estrategia o despachador limpio para mantenerlo bajo ~320 líneas.
+  1. `DivisionSelectionHandler.js` (507 líneas) mezcla la máquina de estados del comando `DIVIDIR` con el renderizado de marcadores de punto de inicio en `hudLayer` (usando además los literales `'hudLayer'` y `'0'`).
+  2. `PointTool.js` (396 líneas) triplica el mismo bloque de avance de pasos `divide` en `onConfirmDefault()`, `onContextMenu()` y `onKeyDown()`.
+* **Solución requerida:** Extraer el renderizado y snap de puntos de inicio a `tools/point/DivisionStartPointMarker.js` (usando `CANVAS_LAYERS.HUD` y `DEFAULT_LAYER_ID`), dejando `DivisionSelectionHandler.js` bajo ~330 líneas, y extraer un helper `_advanceDivideStep()` en `PointTool.js` para reducirlo bajo ~330 líneas.
 * **Criterio de aceptación:** Ningún archivo de `tools/point/` ni `PointTool.js` supera las 350 líneas.
 
+## [PENDIENTE] MOD-05: Acotar `TrimTool.js` (351 líneas) y eliminar fallbacks globales a `paper` en `EditCommands.js` y `CircleIntersectionMath.js`
+* **Archivos afectados:** `tools/TrimTool.js`, `services/commands/EditCommands.js` y `services/engines/CircleIntersectionMath.js`.
+* **Problema detectado:**
+  1. `TrimTool.js` tiene 351 líneas (> 350) e incluye un fallback encubierto a `this.service.geometryEngine?.performBoxTrim` en `onMouseUp()` (`ARCHITECTURE.md §5`).
+  2. `EditCommands.js` usa `typeof paper !== 'undefined'` y literales `'0'`, y `CircleIntersectionMath.js` conserva `|| globalThis.paper`.
+* **Solución requerida:** Invocar directamente `this.service.performBoxTrim(...)` y compactar `TrimTool.js` bajo ~330 líneas; resolver `paper` únicamente desde `this.cadService.utils?.paper` (exigiendo `paperInst` como parámetro en `applyPathSegmentsSnapshot` y `CircleIntersectionMath`) y reemplazar `'0'` por `DEFAULT_LAYER_ID`.
+* **Criterio de aceptación:** `TrimTool.js` tiene < 350 líneas sin acceso directo a `geometryEngine`, y ni `EditCommands.js` ni `CircleIntersectionMath.js` referencian el global `paper`.
 
 
-# Backlog de Auditoría — Área 8: Consola
-**Archivos auditados:** `ConsoleManager.js`, `FixedConsoleUI.js`, `FloatingConsoleUI.js`, `CommandAutocomplete.js`, `ConsoleLogRenderer.js` (más cierre de `TangentSolver.js`).
+# Backlog de Auditoría — Área 9: Consola
+**Archivos auditados:** `ConsoleManager.js`, `FixedConsoleUI.js`, `FloatingConsoleUI.js`, `CommandAutocomplete.js`, `ConsoleLogRenderer.js`, `console.css`.
 
 ---
 
@@ -305,9 +378,19 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   3. Compactar el template/estilos inline y helpers de posicionamiento de `CommandAutocomplete.js` bajo ~340 líneas.
 * **Criterio de aceptación:** Ningún archivo de `ui/console/` supera las 350 líneas.
 
+## [PENDIENTE] CON-04: Guardar y remover explícitamente todos los listeners en `FloatingConsoleUI` y eliminar fallback DOM en `ConsoleManager.handleCancel()`
+* **Archivos y métodos afectados:** `ui/console/FloatingConsoleUI.js` (`initEvents`, `initDraggable`, `initResizers`, `destroy`) y `ui/console/ConsoleManager.js` (`handleCancel`).
+* **Problema detectado:**
+  1. En `FloatingConsoleUI`, los listeners de `btnClose` (`click`), `inputWrapper` (`click`), `header` (`pointerdown`) y `.resize-handle` (`pointerdown`) se registran con funciones anónimas y no se remueven en `destroy()` (`ARCHITECTURE.md §5`).
+  2. `ConsoleManager.handleCancel()` consulta `document.getElementById('cadCanvas')` directamente como fallback en lugar de delegar en `this.utils`.
+* **Solución requerida:**
+  1. Almacenar las referencias `bound` de `btnClose` e `inputWrapper` (y delegar drag/resize en el ciclo `destroy()` del helper de ventana flotante) para remover todos los listeners en `FloatingConsoleUI.destroy()`.
+  2. Reemplazar `this.utils.canvasElement || document.getElementById('cadCanvas')` en `ConsoleManager.handleCancel()` por `this.utils.focusCanvas?.()` o `this.utils.canvasElement?.focus()`.
+* **Criterio de aceptación:** `FloatingConsoleUI.destroy()` remueve explícitamente todos sus listeners y `ConsoleManager.js` no contiene llamadas a `document.getElementById`.
 
-# Backlog de Auditoría — Área 9: Viewport
-**Archivos auditados:** `CanvasViewportManager.js`, `cadTheme.js`, `SnapMarkerRenderer.js`, `TangentPreviewRenderer.js`.
+
+# Backlog de Auditoría — Área 10: Viewport
+**Archivos auditados:** `CanvasViewportManager.js`, `cadTheme.js`.
 
 ---
 
@@ -330,10 +413,23 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Archivos afectados:** `ui/SnapMarkerRenderer.js` y `services/CanvasViewportManager.js`.
 * **Problema detectado:** Ambos archivos dependen de la variable global `paper` en lugar de usar la instancia inyectada (`group._project?._scope` o `this.utils?.paper`), incumpliendo `ARCHITECTURE.md §5`.
 * **Solución requerida:** Resolver `const p = group?._project?._scope || globalThis.paper` en `SnapMarkerRenderer.render()` y `this.paper` en `CanvasViewportManager`.
+* **Reorganización de carpetas (al ejecutar este ítem):** Trasladar `ui/SnapMarkerRenderer.js` y `ui/TangentPreviewRenderer.js` hacia `services/renderers/` actualizando sus `import`, dejando `ui/` exclusivo para componentes DOM/HTML.
 * **Criterio de aceptación:** Ningún método de renderizado de viewport o marcadores OSNAP depende del identificador global `paper`.
 
+## [PENDIENTE] VPT-04: Evitar mutación de `project.activeLayer` en `TangentPreviewRenderer` y eliminar fallbacks DOM directos en `CanvasViewportManager`
+* **Archivos y métodos afectados:** `services/renderers/TangentPreviewRenderer.js` (`syncTangentMarker`, `syncAlternatives`) y `services/CanvasViewportManager.js` (`initPaper`, `_clientToProject`, `handleCanvasResize`, `toggleGrid`, `cleanup`).
+* **Problema detectado:**
+  1. `TangentPreviewRenderer` llama a `hudLayer.activate()` y luego restaura `drawLayer.activate()`, mutando `project.activeLayer` durante el renderizado auxiliar en lugar de crear los grupos con `insert: false` e insertarlos directamente en `hudLayer` (`hudLayer.addChild(...)`).
+  2. `CanvasViewportManager` consulta múltiples veces `document.getElementById('cadCanvas')`, `document.getElementById('mainViewport')` y conserva un fallback `document.getElementById('btnGrid')` en `toggleGrid()` (`ARCHITECTURE.md §4` y `§5`).
+  3. En `CanvasViewportManager.js`, se repite 4 veces la misma secuencia de actualización de overlays post-zoom (`updatePointEntitiesScale`, `updateEntitiesStroke`, `renderBezierHandles`, `refreshSnapMarkerScale`) entre `handleCanvasResize`, `handleMagicMouseWheel` y `_syncOverlaysAfterViewportChange`.
+* **Solución requerida:**
+  1. En `TangentPreviewRenderer`, construir `tangentMarkerGroup` y `altPreviewGroup` con `{ insert: false }` e insertarlos con `hudLayer.addChild(...)` sin llamar a `activate()`.
+  2. Inyectar `canvasElement` / `viewportElement` desde `CADUtils` (eliminando los `document.getElementById` repetidos y el fallback `#btnGrid` en `toggleGrid()`).
+  3. Unificar la actualización de escala de puntos/trazos/handles/snaps en `_syncOverlaysAfterViewportChange()` y reutilizarlo en `handleMagicMouseWheel()` y `handleCanvasResize()`.
+* **Criterio de aceptación:** `TangentPreviewRenderer` nunca modifica `project.activeLayer`, y `CanvasViewportManager` no contiene llamadas a `document.getElementById` ni bloques duplicados de actualización de overlays.
 
-# Backlog de Auditoría — Área 10: Input y HUD
+
+# Backlog de Auditoría — Área 11: Input HUD
 **Archivos auditados:** `InputDispatcher.js`, `CommandInputParser.js`, `ShortcutResolver.js`, `HUDManager.js`, `TooltipManager.js`.
 
 ---
@@ -354,8 +450,19 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Añadir un getter privado `_getPaper()` en `HUDManager` (`return this.utils?.paper || globalThis.paper`) y utilizarlo consistentemente en todos sus métodos de proyección y dibujo.
 * **Criterio de aceptación:** Ningún método de `HUDManager.js` referencia directamente al identificador global `paper`.
 
+## [PENDIENTE] INP-03: Evitar mutación de `project.activeLayer` en `HUDManager.renderSnapMarker()` y reemplazar strings mágicos de capas
+* **Archivo y métodos afectados:** `ui/HUDManager.js` (`_handlePointerMove`, `_resolveFeedbackColors`, `renderSnapMarker`, `updateDragRubberBand`).
+* **Problema detectado:**
+  1. `renderSnapMarker()` invoca `hudLayer.activate()` y restaura `drawLayer.activate()`, mutando `project.activeLayer` durante el renderizado auxiliar en lugar de crear `snapMarkersGroup` con `{ insert: false }` e insertarlo en `hudLayer`.
+  2. `HUDManager` utiliza literales hardcodeados `'hudLayer'`, `'drawLayer'` y `'0'` en lugar de las constantes `CANVAS_LAYERS` y `DEFAULT_LAYER_ID`, y consulta `document.getElementById('cadCanvas')` directamente en `_handlePointerMove`.
+  3. En `updateDragRubberBand()`, usa `CAD_THEME.selection.line.strokeColor` en lugar del token semántico `CAD_THEME.rubberBand.strokeColor`.
+* **Solución requerida:**
+  1. Crear `snapMarkersGroup` con `{ insert: false }` en `renderSnapMarker()` e insertarlo en `hudLayer` sin llamar a `.activate()`.
+  2. Reemplazar los literales `'hudLayer'`, `'drawLayer'` y `'0'` por `CANVAS_LAYERS.HUD`, `CANVAS_LAYERS.DRAW` y `DEFAULT_LAYER_ID`, resolver el canvas desde `this.utils.canvasElement` y usar `CAD_THEME.rubberBand.strokeColor` en `updateDragRubberBand()`.
+* **Criterio de aceptación:** `HUDManager.js` no muta `project.activeLayer`, no contiene literales de capa ni llamadas directas a `document.getElementById('cadCanvas')`.
 
-# Backlog de Auditoría — Área 11: Shell UI
+
+# Backlog de Auditoría — Área 12: Shell UI
 **Archivos auditados:** `UIManager.js`, `ToolbarComponent.js`, `HeaderToolbarComponent.js`, `IconRenderer.js`, `icons.js`, `styles.css`, `ui-controls.css`, `index.html`.
 
 ---
@@ -385,9 +492,21 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Añadir el `</div>` faltante en `ToolbarComponent.js`, eliminar el bloque muerto de `icons.js` y sincronizar `--cad-resizerAccent: #44aa00` en `styles.css`.
 * **Criterio de aceptación:** HTML válido en `ToolbarComponent.render()`, sin variables sin usar en `icons.js` ni valores CSS desincronizados respecto a `cadTheme.js`.
 
+## [PENDIENTE] UI-04: Eliminar confirmación nativa `window.confirm`, inline `oncontextmenu` y `z-index` hardcoded en Shell UI
+* **Archivos y métodos afectados:** `ui/UIManager.js` (`bindHeaderControls`, `bringFloatingToolbarToFront`), `ui/components/HeaderToolbarComponent.js` (`render`), `css/ui-controls.css`.
+* **Problema detectado:**
+  1. `UIManager.bindHeaderControls()` invoca `window.confirm(...)` directamente al pulsar `#btnHeaderNew`, acoplando la lógica de confirmación a un diálogo bloqueante nativo en lugar de delegarlo a un modal/callback de UI o al flujo de consola.
+  2. `HeaderToolbarComponent.render()` mantiene `oncontextmenu="return false;"` inline en `#btnHeaderVisibility` y `#btnHeaderLock`, duplicando la prevención de menú contextual que `UIManager.bindHeaderControls()` ya ejecuta mediante `e.preventDefault()`.
+  3. `UIManager.bringFloatingToolbarToFront()` asigna valores mágicos a `style.zIndex` (`'130'`, `'140'`, `'100'`) en lugar de gestionar el apilamiento mediante clases o tokens CSS.
+* **Solución requerida:**
+  1. Reemplazar `window.confirm` por un helper de confirmación de UI no bloqueante (o hook configurable) manteniendo limpio `UIManager.js`.
+  2. Eliminar `oncontextmenu="return false;"` inline de `HeaderToolbarComponent.render()`.
+  3. Reemplazar las asignaciones inline de `style.zIndex` en `bringFloatingToolbarToFront()` por clases de apilamiento en `css/ui-controls.css`.
+* **Criterio de aceptación:** Cero llamadas a `window.confirm`, cero atributos `oncontextmenu` inline en `HeaderToolbarComponent.js` y cero `style.zIndex` hardcoded en `UIManager.js`.
 
-# [OK] Backlog de Auditoría — Área 12: I/O e Imágenes
-**Archivos auditados:** `IOService.js`, `ImageController.js`.
+
+# Backlog de Auditoría — Área 13: I/O Imágenes
+**Archivos auditados:** `IOService.js`, `SvgExportHelper.js`, `ImageController.js`.
 
 ---
 
@@ -401,7 +520,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   2. Definir si los grips de arista (`n`, `s`, `e`, `w`) deben exponerse en `getGrips()` o eliminar `_stretchFromEdge` para mantener coherencia API.
 * **Criterio de aceptación:** Llamar a `controller.setOpacity(0.5, false)` actualiza inmediatamente `raster.opacity` a `0.5` en el canvas y `getGrips()` coincide exactamente con los grips soportados por `onGripDrag()`.
 
-## [OK] IO-02: Evitar cierre forzado de paths SVG abiertos y unificar selección/nombrado en `IOService.js`
+## [PENDIENTE] IO-02: Evitar cierre forzado de paths SVG abiertos y unificar selección/nombrado en `IOService.js`
 * **Archivos afectados:** `services/io/IOService.js`.
 * **Problema detectado:**
   1. `importSVGToCanvas()` fuerza `ent.closed = true` en todo `paper.Path` con `fillColor`, deformando trazados abiertos con relleno.
@@ -412,9 +531,21 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   2. Reutilizar `utils.generateNextEntityName` y la API pública de selección (`cadService.selectEntities` o `selectEntity`), reduciendo `IOService.js` por debajo de 350 líneas.
 * **Criterio de aceptación:** Los SVGs con trazados abiertos con relleno mantienen su geometría original y `IOService.js` tiene < 350 líneas.
 
+## [PENDIENTE] IO-03: Cumplir reglas de capas (`pointsLayer`, capas ocultas) y encapsulación en `SvgExportHelper.js` e `IOService.js`
+* **Archivos y métodos afectados:** `services/io/SvgExportHelper.js` (`_exportSelectedEntities`, `_exportFullProject`, `saveSVGBlob`), `services/io/IOService.js` (`importImageToCanvas`, `importSVGToCanvas`).
+* **Problema detectado:**
+  1. `SvgExportHelper._exportSelectedEntities` y `_exportFullProject` usan literales `'hudLayer'` y `'nodesLayer'` en lugar de las constantes `CANVAS_LAYERS`, omiten desacoplar `pointsLayer` en `_exportFullProject` (lo que exporta también los marcadores de entidades punto al SVG), y en `_exportFullProject` restauran `detachedItems` en orden directo en lugar de inverso (`for (let i = detachedItems.length - 1; i >= 0; i--)`), pudiendo alterar el z-order de las capas.
+  2. `_exportFullProject` no excluye entidades pertenecientes a capas ocultas (`visible === false`), exportando geometría oculta al SVG.
+  3. `SvgExportHelper.saveSVGBlob()` utiliza `window.showSaveFilePicker` y `prompt(...)` nativos bloqueantes, y `IOService.importImageToCanvas()` / `importSVGToCanvas()` violan `ARCHITECTURE.md §2` al ejecutar `raster.sendToBack()` / `utils.gridGroup?.sendToBack()` y al asignar `ent.data.layerId` manualmente sin pasar por `layerManager.assignEntityToLayer(ent)` (lo que rompe estilos `BYLAYER` al importar un SVG).
+* **Solución requerida:**
+  1. Unificar la lógica común de limpieza y restauración de capas/grupos auxiliares en `SvgExportHelper` usando `CANVAS_LAYERS` (`HUD`, `NODES`, `POINTS`), restaurando en orden inverso y filtrando entidades en capas ocultas en exportación completa.
+  2. Registrar cada entidad importada en `IOService.importSVGToCanvas()` mediante `layerManager.assignEntityToLayer(ent)` (en lugar de setear `data.layerId` a mano) y eliminar manipulaciones manuales de z-order de grilla en `importImageToCanvas()`.
+  3. Reemplazar el `prompt()` bloqueante de fallback en `saveSVGBlob()` por descarga directa con `defaultFileName` o callback de UI desacoplado.
+* **Criterio de aceptación:** Exportar a SVG no incluye capas auxiliares ni entidades de capas ocultas, conserva el z-order exacto de capas al restaurar, los SVG importados aplican correctamente estilos `BYLAYER` y `SvgExportHelper` no usa `prompt()` bloqueante.
 
-# Backlog de Auditoría — Área 13: Núcleo
-**Archivos auditados:** `app.js`, `CADService.js`, `CommandHistory.js`, `StyleCommands.js`, `cadCommands.js`, `demoScene.js`, `CADUtils.js`, `cadCatalog.js`, `DistanceTool.js`.
+
+# Backlog de Auditoría — Área 14: Núcleo
+**Archivos auditados:** `app.js`, `CADService.js`, `EntityFactory.js`, `CommandHistory.js`, `StyleCommands.js`, `cadCommands.js`, `demoScene.js`.
 
 ---
 
@@ -432,13 +563,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   1. `CommandHistory.undo()` y `redo()` invocan directamente al global `paper.view.update()` en lugar de mantener el historial agnóstico de la vista.
   2. `cadCommands.js` re-exporta duplicadamente `StyleCommands.js` (`export *` + exportación nombrada idéntica).
 * **Solución requerida:** Mover `this._getPaper()?.view?.update()` al suscriptor `_handleHistoryTransaction` en `CADService.js` para transacciones `undo`/`redo`, dejar `CommandHistory.js` libre de dependencias de `paper` y eliminar la re-exportación duplicada en `cadCommands.js`.
+* **Normalización de nombre (al ejecutar este ítem):** Renombrar `services/commands/cadCommands.js` a `services/commands/index.js` para alinear el formato `camelCase`/`PascalCase` de la carpeta.
 * **Criterio de aceptación:** `CommandHistory.js` no contiene referencias a `paper` y `cadCommands.js` no tiene exports duplicados.
 
-## [PENDIENTE] CORE-03: Modularizar `CADService.js` (405 líneas) y `CADUtils.js` (457 líneas) bajo 350 líneas
-* **Archivos afectados:** `services/CADService.js`, `CADUtils.js`, y nuevo helper `services/EntityFactory.js`.
-* **Problema detectado:** Ambos archivos superan el límite de 350 líneas definido en `ARCHITECTURE.md §5`.
-* **Solución requerida:** Extraer las fábricas de primitivas (`createPointEntity`, `createLineEntity`, `createCircleEntity`, `createPathEntity`) de `CADService.js` a `services/EntityFactory.js` (manteniendo métodos delegados en `CADService` para retrocompatibilidad), y recortar la duplicación en `CADUtils.js`.
-* **Criterio de aceptación:** `CADService.js`, `CADUtils.js` y `EntityFactory.js` tienen cada uno menos de 350 líneas sin cambios en sus firmas públicas.
+## [PARCIAL] CORE-03: Modularizar `CADService.js` (391 líneas) y `CADUtils.js` (450 líneas) bajo 350 líneas
+- **Archivos afectados:** `services/CADService.js`, `CADUtils.js`, `services/EntityFactory.js`.
+- **Estado actual:** `services/EntityFactory.js` (143 líneas) ya fue extraído y `CADUtils.js` quedó sin referencias globales a `paper` ni literales de capas. Queda pendiente bajar ambos archivos de 350 líneas eliminando los métodos puente de retrocompatibilidad en `CADService.js` (bloqueado hasta migrar consumidores en `ROADMAP-03` / `ROADMAP-06`) y limpiando `CADUtils.js` (bloqueado por `CONF-01` y `ROADMAP-07`).
+- **Criterio de aceptación:** `CADService.js` y `CADUtils.js` tienen cada uno menos de 350 líneas una vez retirados los delegados de transición.
 
 ## [OK] CORE-04: Encapsular baja de entidades en `DeleteLayerCommand` y evitar mutar `activeLayer` al crear puntos
 * **Archivos y métodos afectados:** `services/commands/LayerCommands.js` (`DeleteLayerCommand.execute`, `DeleteLayerCommand.undo`) y `services/CADService.js` (`createPointEntity`).
@@ -448,9 +579,43 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Exponer métodos de baja/restauración de entidades en `CADService` para ser consumidos por `DeleteLayerCommand`, y en `createPointEntity()` insertar la entidad punto directamente en `pointsLayer` sin cambiar `activeLayer`.
 * **Criterio de aceptación:** `LayerCommands.js` no muta `cadService.entities` directamente y `createPointEntity()` deja intacto `paper.project.activeLayer`.
 
+## [OK] CORE-05: Eliminar referencias al global `paper` y strings mágicos de capas en `CADService.js`, `CADUtils.js`, `StyleCommands.js` y `demoScene.js`
+* **Archivos y métodos afectados:** `services/CADService.js` (`_getPaper`), `CADUtils.js` (`constructor`, `drawLayer`, `nodesLayer`, `pointsLayer`, `hudLayer`), `services/commands/StyleCommands.js` (`_applyState`, `_applySnapshots`), `services/demoScene.js` (`populateentities`).
+* **Problema detectado:**
+  1. `CADService._getPaper()`, `CADUtils` (constructor) y `StyleCommands.js` (`UpdateEntityPropertyCommand`, `UpdateDefaultSettingsCommand`, `EntityVisibilityLockCommand`) conservan el fallback encubierto `typeof paper !== 'undefined' ? paper : null`, violando `ARCHITECTURE.md §5` (*"Prohibido invocar `paper` o `window.paper`... sin encubrimiento de errores"*).
+  2. `CADUtils.js` (getters `drawLayer`, `nodesLayer`, `pointsLayer`, `hudLayer`), `StyleCommands.js` (`layerId || '0'`) y `demoScene.js` (`layers['pointsLayer']`, `layerId: '0'`) usan literales hardcodeados en lugar de `CANVAS_LAYERS` y `DEFAULT_LAYER_ID` de `config/cadConstants.js`.
+  3. `demoScene.js` duplica la asignación a capa (`cadService.registerEntity(entity, { layerId: '0' })`, `pointsLayer.addChild(entity)` y `layerManager.assignEntityToLayer(entity, '0')`), mientras `registerEntity` en `CADService.js` solo acepta un parámetro (`registerEntity(entity)`).
+* **Solución requerida:**
+  1. Exigir la instancia `paper` inyectada en `CADService`, `CADUtils` y `StyleCommands` sin fallback al global `paper`.
+  2. Reemplazar los literales de capas y capa por defecto por `CANVAS_LAYERS` y `DEFAULT_LAYER_ID` en `CADUtils.js`, `StyleCommands.js` y `demoScene.js`.
+  3. Limpiar en `demoScene.js` la firma obsoleta `registerEntity(entity, { layerId: '0' })` y delegar la asignación visual/lógica a `layerManager.assignEntityToLayer(entity, DEFAULT_LAYER_ID)` + `cadService.registerEntity(entity)`.
+* **Criterio de aceptación:** Cero referencias al global `paper` en los módulos del núcleo y cero literales `'drawLayer'`, `'nodesLayer'`, `'pointsLayer'`, `'hudLayer'` o `'0'` fuera de `config/cadConstants.js`.
 
-# Backlog de Auditoría — Área 14: Motores y Renderers
-**Archivos auditados:** `GeometryEngine.js`, `SelectionRenderEngine.js`, `BezierHandlesRenderer.js`, `ParametricGripRenderer.js`.
+## [PENDIENTE] CORE-06: Normalizar nombre de `populateentities` en `demoScene.js`
+* **Archivos y métodos afectados:** `services/demoScene.js` (`populateentities`), `app.js`.
+* **Problema detectado:**
+  1. En `services/demoScene.js` la función exportada se llama `populateentities` en minúsculas en lugar de `populateEntities` (`camelCase`).
+* **Solución requerida:**
+  1. Renombrar `populateentities` a `populateEntities` en `services/demoScene.js` y actualizar su importación/llamada en `app.js`.
+* **Criterio de aceptación:** `demoScene.js` exporta `populateEntities` en `camelCase`.
+
+
+# Backlog de Auditoría — Área 15: Contexto Config
+**Archivos auditados:** `CADUtils.js`, `cadConstants.js`, `cadCatalog.js`, `DistanceTool.js`.
+
+---
+
+## [PENDIENTE] CONF-01: Desacoplar manipulación directa del DOM en `CADUtils.js`
+* **Archivos y métodos afectados:** `CADUtils.js` (`setTool`, `toggleSnapMaster`, `toggleSnapFilter`, `toggleGrid`, `toggleOrtho`, `syncToolCursor`).
+* **Problema detectado:**
+  1. `CADUtils.js` manipula directamente clases y atributos de elementos DOM (`document.querySelectorAll('.cad-button')`, `#btnSnap`, `#btnGrid`, `#btnOrtho`, `#chip...`, `uiMeta.buttonId`, `uiMeta.iconId`) mezclando orquestación de lógica CAD con presentación de barra de herramientas (`ARCHITECTURE.md §4`).
+* **Solución requerida:**
+  1. Delegar la actualización visual de botones activos, iconos de flyout y chips OSNAP desde `CADUtils` hacia `this.uiManager` (exponiendo métodos `syncActiveToolUI(toolName)` y `syncOsnapUI(isMasterEnabled, snapFilters)` en `CADUIManager`).
+* **Criterio de aceptación:** `CADUtils.js` no consulta IDs o selectores de botones/chips del DOM.
+
+
+# Backlog de Auditoría — Área 16: Motores Renderers
+**Archivos auditados:** `GeometryEngine.js`, `TrimEngine.js`, `SelectionRenderEngine.js`, `BezierHandlesRenderer.js`, `ParametricGripRenderer.js`, `PointLayerRenderer.js`.
 
 ---
 
@@ -463,6 +628,16 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 - **Solución requerida:** Extraer la lógica de recorte (`performTrim`, `performBoxTrim` y sus helpers privados) hacia `services/engines/TrimEngine.js` (< 350 líneas), manteniendo delegados públicos en `GeometryEngine.js`, reutilizar el array de puntos muestreados en `_isSubIntervalSelectedByBox()` y resolver `paper`/`utils` desde `this.service`.
 - **Criterio de aceptación:** Tanto `GeometryEngine.js` como `TrimEngine.js` quedan por debajo de 350 líneas, sin referencias a `window.cadUtils` o `paper` global y sin bucles de muestreo duplicados.
 
+## [PENDIENTE] MOTO-02: Usar `CANVAS_LAYERS` en `DivisionSelectionHandler.js` y extraer el renderizado de marcadores de inicio 
+* **Archivos y métodos afectados:** `tools/point/DivisionSelectionHandler.js` (`_getHudLayer`, `isEntitySelectable`, `renderStartPointMarkers`, `clearStartPointMarkers`).
+* **Problema detectado:**
+  1. `DivisionSelectionHandler.js` alcanza las **507 líneas**, superando el límite de 300–350 líneas de `ARCHITECTURE.md §5` al mezclar máquina de estados de selección con renderizado Paper.js de marcadores en `hudLayer`.
+  2. `_getHudLayer()` e `isEntitySelectable()` usan literales `'hudLayer'` y `'0'` en lugar de `CANVAS_LAYERS.HUD` y `DEFAULT_LAYER_ID`.
+* **Solución requerida:**
+  1. Reemplazar `'hudLayer'` y `'0'` por `CANVAS_LAYERS.HUD` y `DEFAULT_LAYER_ID`.
+  2. Delegar el renderizado y limpieza de los marcadores de punto de inicio (`renderStartPointMarkers`, `clearStartPointMarkers`, `_resolveSelectedPointStyle`) al renderer o helper de HUD para bajar `DivisionSelectionHandler.js` por debajo de 350 líneas.
+* **Criterio de aceptación:** `DivisionSelectionHandler.js` tiene < 350 líneas y utiliza `CANVAS_LAYERS` y `DEFAULT_LAYER_ID` sin literales hardcodeados.
+
 ## [OK] REND-01: Corregir caché de viewport, purgar selección de entidades ocultas y limpiar fallback global en renderers
 - **Archivos afectados:** `services/renderers/SelectionRenderEngine.js` y `services/renderers/ParametricGripRenderer.js`.
 - **Problema detectado:**
@@ -472,7 +647,19 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 - **Solución requerida:** Corregir la referencia a `cadUtils?.viewportManager`, purgar de `selectionManager` las entidades que pasen a estado no visible o no interactivo, y exigir la instancia `paper` inyectada en `ParametricGripRenderer.js` (reduciendo `SelectionRenderEngine.js` bajo 300 líneas si se extrae el estilizado de trazos).
 - **Criterio de aceptación:** Ningún archivo de `services/renderers/` accede al global `paper`, ocultar/bloquear entidades purga su selección activa y `viewportManager.previousViewState` se invalida correctamente.
 
----
+## [OK] REND-02: Eliminar fallback global `paper`, literales de capas y mutación de `activeLayer` en `PointLayerRenderer.js` y `SelectionRenderEngine.js`
+* **Archivos y métodos afectados:** `services/renderers/PointLayerRenderer.js` (`constructor`, `_getPaper`, `ensurePointsLayer`), `services/renderers/SelectionRenderEngine.js` (`renderBezierHandles`).
+* **Problema detectado:**
+  1. `PointLayerRenderer._getPaper()` conserva el fallback encubierto `typeof paper !== 'undefined' ? paper : null` (violando `ARCHITECTURE.md §5`) en lugar de recibir `paperInst` validado desde `SelectionRenderEngine`.
+  2. `PointLayerRenderer.ensurePointsLayer()` y `SelectionRenderEngine.renderBezierHandles()` usan literales hardcodeados (`'pointsLayer'`, `'drawLayer'`, `'nodesLayer'`, `'hudLayer'`) en lugar de `CANVAS_LAYERS` de `config/cadConstants.js`, y `ensurePointsLayer()` muta temporalmente `paper.project.activeLayer` al crear `pointsLayer` en lugar de usar `new paperInst.Layer({ name: CANVAS_LAYERS.POINTS, insert: false })` + `project.addLayer(...)`.
+  3. `SelectionRenderEngine.updateEntitiesStroke()` usa `'0'` hardcodeado en lugar de `DEFAULT_LAYER_ID` y muta `service.editingEntities` / `service.selectedSegments` directamente en el fallback de `renderBezierHandles()` en lugar de delegar exclusivamente en `SelectionManager`.
+* **Solución requerida:**
+  1. Inyectar `paperInst` en `PointLayerRenderer` y eliminar `typeof paper !== 'undefined'`.
+  2. Reemplazar los literales de capas y capa por defecto por `CANVAS_LAYERS` y `DEFAULT_LAYER_ID`, y crear `pointsLayer` con `insert: false` sin tocar `activeLayer`.
+  3. Delegar la limpieza de edición en `SelectionRenderEngine.renderBezierHandles()` exclusivamente a los métodos oficiales de `SelectionManager`.
+* **Criterio de aceptación:** Ningún archivo de `services/renderers/` accede al global `paper`, usa strings mágicos de capas ni muta `activeLayer` o arrays internos de selección.
+
+
 
 # Roadmap de Evolución (Post-Saneamiento)
 
@@ -481,3 +668,5 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **[ROADMAP-03] Clases de entidades — Etapa 3 (Corte en motores y servicio):** Migrar `OsnapEngine`, `GeometryEngine` y `SelectionRenderEngine` para consumir los métodos de las clases de entidad y almacenar instancias de clase en `CADService.entities`.
 * **[ROADMAP-04] Herramienta `CopyTool` y carpeta `tools/shared/`:** Construir `tools/CopyTool.js` componiendo `CommandSelectionHandler` y clonado de entidades (`entity.clone()`), y reubicar `MixedDragSession`, `BoxSelectHandler` y `SelectionMenuHandler` en `tools/shared/` cuando los consuman múltiples herramientas.
 * **[ROADMAP-05] Muestras de color personalizadas:** Crear `ui/components/ColorSwatchManager.js` (< 350 líneas) acoplado a `ColorPickerPopover` para persistir paletas personalizadas del usuario.
+* **[ROADMAP-06] Absorción de `controllers/` y limpieza de delegados en corte de entidades:** En `ROADMAP-01`, migrar `controllers/ImageController.js` a `entities/RasterEntity.js` eliminando la carpeta `controllers/`; en `ROADMAP-03`, eliminar los métodos delegados temporales `create*Entity()` de `CADService.js`; y en `ROADMAP-04`, mover `BoxSelectHandler`, `CommandSelectionHandler`, `SelectionMenuHandler`, `SelectionMenuPopover`, `MixedDragSession` y `MixedDragSnapshot` hacia `tools/shared/`.
+* **[ROADMAP-07] Consolidación de contexto raíz (`CADUtils.js` -> `core/CADContext.js`):** Una vez saneados los consumidores globales (`DIB-04`, `EDI-03`, `UI-01`), recortar la lógica residual de `CADUtils.js` (< 350 líneas) y moverlo a `core/CADContext.js`, dejando en la raíz del proyecto únicamente `index.html` y `app.js`.

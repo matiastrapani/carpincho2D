@@ -10,6 +10,7 @@ import {
 } from './CircleIntersectionMath.js';
 
 export function collectPathGeometryCandidates({
+  paperInst,
   snapFilters,
   snapTargets,
   activePath,
@@ -57,7 +58,7 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.quadrant) {
     snapTargets.forEach((path) => {
-      const quadCandidates = getCurveQuadrantCandidates(path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);
+      const quadCandidates = getCurveQuadrantCandidates(paperInst, path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);
       if (quadCandidates.length > 0) {
         quadCandidates.forEach((c) => {
           candidates.push(c.entity ? c : { ...c, entity: path });
@@ -70,6 +71,7 @@ export function collectPathGeometryCandidates({
 }
 
 export function collectIntersectionCandidates({
+  paperInst,
   snapFilters,
   snapTargets,
   circleTargets,
@@ -83,6 +85,7 @@ export function collectIntersectionCandidates({
 }) {
   if (!snapFilters.intersection) return [];
 
+  const p = paperInst || globalThis.paper;
   const candidates = [];
   const pushUniqueCandidate = (pt, ownerEntity = null) => {
     if (!pt || isSelfPoint(pt)) return;
@@ -135,11 +138,11 @@ export function collectIntersectionCandidates({
       const isCircleB = Boolean(entB.data?.isCircleEntity);
 
       if (isCircleA && isCircleB) {
-        intersectCircleCircle(entA, entB).forEach((pt) => pushUniqueCandidate(pt, entA));
+        intersectCircleCircle(p, entA, entB).forEach((pt) => pushUniqueCandidate(pt, entA));
       } else if (isCircleA) {
-        intersectCircleWithPath(entA, entB, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entA));
+        intersectCircleWithPath(p, entA, entB, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entA));
       } else if (isCircleB) {
-        intersectCircleWithPath(entB, entA, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entB));
+        intersectCircleWithPath(p, entB, entA, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entB));
       } else {
         entA.getIntersections(entB).forEach((cross) => {
           if (!cross?.point) return;
@@ -154,6 +157,7 @@ export function collectIntersectionCandidates({
 }
 
 export function collectEditingHandleCandidates({
+  paperInst,
   snapFilters,
   editingEntities,
   layerManager,
@@ -168,11 +172,12 @@ export function collectEditingHandleCandidates({
 }) {
   if (!snapFilters.node || !editingEntities || editingEntities.length === 0) return [];
 
+  const p = paperInst || globalThis.paper;
   const candidates = [];
 
   editingEntities.forEach((ent) => {
     if (!ent || !ent.parent || ent.visible === false) return;
-    if (!(ent instanceof paper.Path) || ent.data?.isPointEntity) return;
+    if (!(ent instanceof p.Path) || ent.data?.isPointEntity) return;
     if (!ent.segments || ent.segments.length < 2) return;
     if ((draggedPath && ent === draggedPath) || ignoreEntities.includes(ent)) return;
     if (layerManager && !layerManager.isEntityInteractive(ent)) return;

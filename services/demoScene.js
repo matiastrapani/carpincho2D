@@ -1,3 +1,5 @@
+import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+
 export function populateentities(cadService) {
   if (!cadService || !cadService.utils) {
     throw new Error('populateentities requiere una instancia válida de cadService con utils inicializado.');
@@ -15,7 +17,7 @@ export function populateentities(cadService) {
   }
 
   const project = paperInstance.project;
-  const pointsLayer = utils.pointsLayer || (project && project.layers ? project.layers['pointsLayer'] : null);
+  const pointsLayer = utils.pointsLayer || project?.layers?.[CANVAS_LAYERS.POINTS];
   if (!pointsLayer) {
     throw new Error('pointsLayer no está disponible en el proyecto Paper.js.');
   }
@@ -30,17 +32,13 @@ export function populateentities(cadService) {
       entity.data.name = entityName;
     }
 
+    layerManager.assignEntityToLayer(entity, DEFAULT_LAYER_ID);
+
     if (typeof cadService.registerEntity === 'function') {
-      cadService.registerEntity(entity, { layerId: '0' });
+      cadService.registerEntity(entity);
     } else {
       cadService.entities.push(entity);
     }
-
-    if (entity.data.isPointEntity) {
-      pointsLayer.addChild(entity);
-    }
-
-    layerManager.assignEntityToLayer(entity, '0');
   };
 
   const rect = new paperInstance.Path.Rectangle({
@@ -51,7 +49,7 @@ export function populateentities(cadService) {
     insert: false
   });
   rect.data = {
-    layerId: '0',
+    layerId: DEFAULT_LAYER_ID,
     colorByLayer: true,
     widthByLayer: false,
     baseStrokeWidth: 2,
@@ -68,7 +66,7 @@ export function populateentities(cadService) {
     insert: false
   });
   poly.data = {
-    layerId: '0',
+    layerId: DEFAULT_LAYER_ID,
     colorByLayer: false,
     origStrokeColor: '#f59e0b',
     widthByLayer: false,
@@ -88,7 +86,7 @@ export function populateentities(cadService) {
     insert: false
   });
   curve.data = {
-    layerId: '0',
+    layerId: DEFAULT_LAYER_ID,
     colorByLayer: false,
     origStrokeColor: '#10b981',
     widthByLayer: false,
@@ -98,13 +96,13 @@ export function populateentities(cadService) {
   registerDemoEntity(curve, 'Curva');
 
   const pt1 = cadService.createPointEntity(new paperInstance.Point(-120, -120), {
-    layerId: '0',
+    layerId: DEFAULT_LAYER_ID,
     colorByLayer: true
   });
   registerDemoEntity(pt1, 'Punto');
 
   const pt2 = cadService.createPointEntity(new paperInstance.Point(-60, -120), {
-    layerId: '0',
+    layerId: DEFAULT_LAYER_ID,
     colorByLayer: true
   });
   registerDemoEntity(pt2, 'Punto');

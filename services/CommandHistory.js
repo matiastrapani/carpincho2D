@@ -39,7 +39,6 @@ export class CommandHistory {
     const command = this.undoStack.pop();
     command.undo();
     this.redoStack.push(command);
-    if (typeof paper !== 'undefined' && paper.view) paper.view.update();
     this._notify('undo', command);
     return command;
   }
@@ -49,7 +48,6 @@ export class CommandHistory {
     const command = this.redoStack.pop();
     command.execute();
     this.undoStack.push(command);
-    if (typeof paper !== 'undefined' && paper.view) paper.view.update();
     this._notify('redo', command);
     return command;
   }

@@ -3,13 +3,14 @@
  */
 
 import { CAD_THEME } from '../config/cadTheme.js';
+import { DEFAULT_LAYER_ID, CANVAS_LAYERS } from '../config/cadConstants.js';
 
 export class LayerManager {
   constructor(cadService, cadUtils) {
     this.service = cadService;
     this.utils = cadUtils;
 
-    this.activeLayerId = '0';
+    this.activeLayerId = DEFAULT_LAYER_ID;
     this.layers = new Map();
     this._listeners = new Set();
 
@@ -33,7 +34,7 @@ export class LayerManager {
 
   initDefaultLayers() {
     this.createLayer({
-      id: '0',
+      id: DEFAULT_LAYER_ID,
       name: 'Capa 0',
       color: CAD_THEME.properties.customFallbackColor,
       strokeWidth: 0,
@@ -53,7 +54,7 @@ export class LayerManager {
     });
 
     this.layers.clear();
-    this.activeLayerId = '0';
+    this.activeLayerId = DEFAULT_LAYER_ID;
     this.initDefaultLayers();
   }
 
@@ -116,7 +117,7 @@ export class LayerManager {
     const layerOrderMap = new Map();
     layerList.forEach((layer, idx) => layerOrderMap.set(String(layer.id), idx));
 
-    const pointsLayer = this.utils?.pointsLayer || paperInst?.project?.layers?.['pointsLayer'] || null;
+    const pointsLayer = this.utils?.pointsLayer || paperInst?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
 
     if (Array.isArray(this.service?.entities)) {
       this.service.entities.forEach((ent) => {
@@ -127,15 +128,15 @@ export class LayerManager {
           }
           return;
         }
-        const targetLayer = this.layers.get(String(ent.data?.layerId || '0'));
+        const targetLayer = this.layers.get(String(ent.data?.layerId || DEFAULT_LAYER_ID));
         if (targetLayer?.paperGroup && ent.parent !== targetLayer.paperGroup) {
           targetLayer.paperGroup.addChild(ent);
         }
       });
 
       this.service.entities.sort((a, b) => {
-        const orderA = layerOrderMap.get(String(a.data?.layerId || '0')) ?? 999;
-        const orderB = layerOrderMap.get(String(b.data?.layerId || '0')) ?? 999;
+        const orderA = layerOrderMap.get(String(a.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
+        const orderB = layerOrderMap.get(String(b.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
         return orderB - orderA;
       });
     }
@@ -221,7 +222,7 @@ export class LayerManager {
       }
       if (Array.isArray(this.service?.entities)) {
         this.service.entities.forEach((ent) => {
-          if (ent?.data && String(ent.data.layerId || '0') === layerId) {
+          if (ent?.data && String(ent.data.layerId || DEFAULT_LAYER_ID) === layerId) {
             ent.visible = isVisible && !ent.data.isHidden;
           }
         });
@@ -242,19 +243,19 @@ export class LayerManager {
   }
 
   getActiveLayer() {
-    return this.layers.get(this.activeLayerId) || this.layers.get('0');
+    return this.layers.get(this.activeLayerId) || this.layers.get(DEFAULT_LAYER_ID);
   }
 
   isEntityVisible(entity) {
     if (!entity || entity.data?.isHidden) return false;
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.layers.get(layerId);
     return layer ? layer.visible !== false : true;
   }
 
   isEntityInteractive(entity) {
     if (!this.isEntityVisible(entity) || entity.data?.isLocked) return false;
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.layers.get(layerId);
     if (!layer) return true;
     return !layer.locked;
@@ -273,19 +274,19 @@ export class LayerManager {
   assignEntityToLayer(entity, layerId) {
     if (!entity) return;
 
-    const key = String(layerId || this.activeLayerId || '0');
-    const layer = this.layers.get(key) || this.layers.get('0');
+    const key = String(layerId || this.activeLayerId || DEFAULT_LAYER_ID);
+    const layer = this.layers.get(key) || this.layers.get(DEFAULT_LAYER_ID);
     if (!layer) return;
 
     entity.data = entity.data || {};
     entity.data.layerId = layer.id;
 
-    if (entity.data.useColorByLayer !== false && entity.data.colorByLayer !== false) {
+    if (entity.data.colorByLayer !== false) {
       entity.data.origStrokeColor = layer.color;
     }
 
     if (entity.data.isPointEntity) {
-      const pointsLayer = this.utils?.pointsLayer || this._getPaper()?.project?.layers?.['pointsLayer'] || null;
+      const pointsLayer = this.utils?.pointsLayer || this._getPaper()?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
       if (pointsLayer && entity.parent !== pointsLayer) {
         pointsLayer.addChild(entity);
       }
@@ -299,7 +300,7 @@ export class LayerManager {
   ensureLayerGroups() {
     const paperInst = this._getPaper();
     if (!paperInst) return;
-    const drawLayer = this.utils?.drawLayer || paperInst.project?.layers?.['drawLayer'];
+    const drawLayer = this.utils?.drawLayer || paperInst.project?.layers?.[CANVAS_LAYERS.DRAW];
     if (!drawLayer) return;
 
     this.layers.forEach((layer) => {

@@ -2,20 +2,22 @@
  * services/engines/OsnapPrimitiveSolvers.js - Solvers geométricos discretos para OSNAP
  * (Círculos, Puntos y Contornos de Rasters) sin dependencias globales.
  */
+import { getCircleRadius } from './OsnapGeometryMath.js';
 
-export function buildRasterContourPath(raster) {
+export function buildRasterContourPath(paperInst, raster) {
   if (!raster) return null;
+  const p = paperInst || globalThis.paper;
 
   if (raster.width && raster.height && raster.matrix) {
     const halfW = raster.width / 2;
     const halfH = raster.height / 2;
     const m = raster.matrix;
-    return new paper.Path({
+    return new p.Path({
       segments: [
-        m.transform(new paper.Point(-halfW, -halfH)),
-        m.transform(new paper.Point(halfW, -halfH)),
-        m.transform(new paper.Point(halfW, halfH)),
-        m.transform(new paper.Point(-halfW, halfH))
+        m.transform(new p.Point(-halfW, -halfH)),
+        m.transform(new p.Point(halfW, -halfH)),
+        m.transform(new p.Point(halfW, halfH)),
+        m.transform(new p.Point(-halfW, halfH))
       ],
       closed: true,
       insert: false
@@ -24,7 +26,7 @@ export function buildRasterContourPath(raster) {
 
   const b = raster.bounds;
   if (b && b.width > 0 && b.height > 0) {
-    return new paper.Path({
+    return new p.Path({
       segments: [b.topLeft, b.topRight, b.bottomRight, b.bottomLeft],
       closed: true,
       insert: false
@@ -35,6 +37,7 @@ export function buildRasterContourPath(raster) {
 }
 
 export function collectPrimitiveOsnapCandidates({
+  paperInst,
   snapFilters,
   circleTargets,
   rasterTargets,
@@ -45,18 +48,19 @@ export function collectPrimitiveOsnapCandidates({
   mousePoint,
   isSelfPoint
 }) {
+  const p = paperInst || globalThis.paper;
   const candidates = [];
 
   circleTargets.forEach((circle) => {
     const center = circle.position.clone();
-    const radius = circle.data?.radius || (circle.bounds.width / 2);
+    const radius = getCircleRadius(circle);
 
     if (snapFilters.quadrant) {
       [
-        center.add(new paper.Point(radius, 0)),
-        center.add(new paper.Point(0, -radius)),
-        center.add(new paper.Point(-radius, 0)),
-        center.add(new paper.Point(0, radius))
+        center.add(new p.Point(radius, 0)),
+        center.add(new p.Point(0, -radius)),
+        center.add(new p.Point(-radius, 0)),
+        center.add(new p.Point(0, radius))
       ].forEach((qPt) => {
         const dist = qPt.getDistance(mousePoint);
         if (!isSelfPoint(qPt) && dist <= snapRadius) {
@@ -124,7 +128,7 @@ export function collectPrimitiveOsnapCandidates({
       const pt = ent.position;
       const dist = pt.getDistance(mousePoint);
       if (!isSelfPoint(pt) && dist <= snapRadius) {
-        candidates.push({ point: new paper.Point(pt.x, pt.y), type: 'node', entity: ent, dist, priority: 0 });
+        candidates.push({ point: new p.Point(pt.x, pt.y), type: 'node', entity: ent, dist, priority: 0 });
       }
     });
   }

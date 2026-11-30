@@ -40,8 +40,9 @@ function solveAxisExtrema(p0, p1, p2, p3, outRoots) {
   if (t2 > PARAM_MARGIN && t2 < 1 - PARAM_MARGIN) outRoots.push(t2);
 }
 
-export function getCurveQuadrantCandidates(target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
-  if (!(target instanceof paper.Path) || !Array.isArray(target.curves)) return [];
+export function getCurveQuadrantCandidates(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
+  const p = paperInst || globalThis.paper;
+  if (!(target instanceof p.Path) || !Array.isArray(target.curves)) return [];
 
   const results = [];
 

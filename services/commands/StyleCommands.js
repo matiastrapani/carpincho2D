@@ -2,6 +2,8 @@
  * services/commands/StyleCommands.js - Comandos de modificación de estilos y propiedades
  */
 
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+
 export class UpdateEntityPropertyCommand {
   constructor(cadService, entities, oldState, newState, cadUtils) {
     this.service = cadService;
@@ -65,7 +67,7 @@ export class UpdateEntityPropertyCommand {
     this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
     this.utils?.selectionRenderEngine?.renderBezierHandles?.();
 
-    const p = this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const p = this.utils?.paper || this.service?.paper;
     p?.view?.update();
 
     this.utils?.propertyManager?._notify?.();
@@ -107,7 +109,7 @@ export class UpdateDefaultSettingsCommand {
     }
     this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
 
-    const p = this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const p = this.utils?.paper || this.service?.paper;
     p?.view?.update();
 
     if (!this.utils?.propertyManager?._listeners?.size) {
@@ -187,7 +189,7 @@ export class EntityVisibilityLockCommand {
         delete entity.data.isLocked;
       }
 
-      const layerId = String(entity.data.layerId || '0');
+      const layerId = String(entity.data.layerId || DEFAULT_LAYER_ID);
       const layer = layerManager?.layers?.get(layerId);
       const isLayerVisible = layer ? layer.visible !== false : true;
       entity.visible = isLayerVisible && !isHidden;
@@ -218,7 +220,7 @@ export class EntityVisibilityLockCommand {
           }
           this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
           this.utils?.selectionRenderEngine?.renderBezierHandles?.();
-          const p = this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+          const p = this.utils?.paper || this.service?.paper;
           p?.view?.update?.();
         });
       }

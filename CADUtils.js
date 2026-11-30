@@ -1,7 +1,6 @@
 /**
  * CADUtils.js - Orquestador central de la aplicación CAD.
  */
-
 import { LayerManager } from './services/LayerManager.js';
 import { PropertyManager } from './services/PropertyManager.js';
 import { SelectTool } from './tools/select/SelectTool.js';
@@ -29,12 +28,13 @@ import { InputDispatcher } from './services/input/InputDispatcher.js';
 import { CADIOService } from './services/io/IOService.js';
 import { getToolCatalogEntry } from './config/cadCatalog.js';
 import { CAD_THEME } from './config/cadTheme.js';
+import { CANVAS_LAYERS } from './config/cadConstants.js';
 
 export class CADUtils {
   constructor(canvasId, service, paperInstance = null) {
     // 1. Referencias al DOM, Paper.js y Servicio Core
     this.canvasElement = document.getElementById(canvasId);
-    this.paper = paperInstance || (typeof paper !== 'undefined' ? paper : null);
+    this.paper = paperInstance || service?.paper || null;
     if (!this.paper) {
       throw new Error('CADUtils requiere una instancia válida de Paper.js.');
     }
@@ -132,11 +132,21 @@ export class CADUtils {
     }
   }
 
-  get drawLayer() { return this.viewportManager?.drawLayer || this.paper.project?.layers['drawLayer']; }
-  get nodesLayer() { return this.viewportManager?.nodesLayer || this.paper.project?.layers['nodesLayer']; }
-  get pointsLayer() { return this.viewportManager?.pointsLayer || this.paper.project?.layers['pointsLayer']; }
-  get hudLayer() { return this.viewportManager?.hudLayer || this.paper.project?.layers['hudLayer']; }
+  get drawLayer() {
+    return this.viewportManager?.drawLayer || this.paper.project?.layers[CANVAS_LAYERS.DRAW];
+  }
 
+  get nodesLayer() {
+    return this.viewportManager?.nodesLayer || this.paper.project?.layers[CANVAS_LAYERS.NODES];
+  }
+
+  get pointsLayer() {
+    return this.viewportManager?.pointsLayer || this.paper.project?.layers[CANVAS_LAYERS.POINTS];
+  }
+
+  get hudLayer() {
+    return this.viewportManager?.hudLayer || this.paper.project?.layers[CANVAS_LAYERS.HUD];
+  }
   /**
    * Registro centralizado de herramientas clasificadas por categoría
    */

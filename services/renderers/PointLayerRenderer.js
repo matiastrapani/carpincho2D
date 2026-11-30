@@ -1,12 +1,14 @@
-
-
+/**
+ * services/renderers/PointLayerRenderer.js
+ */
 import { CAD_THEME } from '../../config/cadTheme.js';
-
+import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 
 export class PointLayerRenderer {
-  constructor(cadService, cadUtils = null) {
+  constructor(cadService, cadUtils = null, paperInst = null) {
     this._cadService = cadService;
     this._cadUtils = cadUtils;
+    this._paper = paperInst || cadUtils?.paper || cadService?.utils?.paper || null;
   }
 
   get service() {
@@ -18,7 +20,7 @@ export class PointLayerRenderer {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this._paper || this.utils?.paper || null;
   }
 
   ensurePointsLayer() {
@@ -28,24 +30,20 @@ export class PointLayerRenderer {
     const viewportManager = this.utils?.viewportManager;
 
     let pointsLayer = viewportManager?.pointsLayer
-      || paperInst.project.layers.find((l) => l.name === 'pointsLayer');
+      || paperInst.project.layers.find((l) => l.name === CANVAS_LAYERS.POINTS);
 
     if (!pointsLayer) {
-      const prevActive = paperInst.project.activeLayer;
-      pointsLayer = new paperInst.Layer();
-      pointsLayer.name = 'pointsLayer';
-      if (prevActive && prevActive !== pointsLayer) {
-        prevActive.activate();
-      }
+      pointsLayer = new paperInst.Layer({ name: CANVAS_LAYERS.POINTS, insert: false });
+      paperInst.project.addLayer(pointsLayer);
     }
 
     if (viewportManager && !viewportManager.pointsLayer) {
       viewportManager.pointsLayer = pointsLayer;
     }
 
-    const drawLayer = viewportManager?.drawLayer || paperInst.project.layers.find((l) => l.name === 'drawLayer');
-    const nodesLayer = viewportManager?.nodesLayer || paperInst.project.layers.find((l) => l.name === 'nodesLayer');
-    const hudLayer = viewportManager?.hudLayer || paperInst.project.layers.find((l) => l.name === 'hudLayer');
+    const drawLayer = viewportManager?.drawLayer || paperInst.project.layers.find((l) => l.name === CANVAS_LAYERS.DRAW);
+    const nodesLayer = viewportManager?.nodesLayer || paperInst.project.layers.find((l) => l.name === CANVAS_LAYERS.NODES);
+    const hudLayer = viewportManager?.hudLayer || paperInst.project.layers.find((l) => l.name === CANVAS_LAYERS.HUD);
 
     if (drawLayer) drawLayer.sendToBack();
     if (nodesLayer && drawLayer) nodesLayer.insertAbove(drawLayer);

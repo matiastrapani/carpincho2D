@@ -4,6 +4,7 @@ Thumbs.db
 
 # Configuraciones locales de VS Code (opcional)
 .vscode/
+.python/
 
 {
   "env": {

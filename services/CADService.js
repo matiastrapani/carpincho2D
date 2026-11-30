@@ -6,15 +6,20 @@ import { CommandHistory } from './CommandHistory.js';
 import { OsnapEngine } from './engines/OsnapEngine.js';
 import { GeometryEngine } from './engines/GeometryEngine.js';
 import { SelectionManager } from './SelectionManager.js';
+import { EntityFactory } from './EntityFactory.js';
 import { DeleteCommand } from './commands/TransformCommands.js';
-import { CAD_THEME } from '../config/cadTheme.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { CANVAS_LAYERS } from '../config/cadConstants.js';
 
 export class CADService {
   constructor() {
     this.osnapEngine = new OsnapEngine(this);
     this.geometryEngine = new GeometryEngine(this);
     this.selectionManager = new SelectionManager(this);
+    this.entityFactory = new EntityFactory({
+      getPaper: () => this._getPaper(),
+      getLayerManager: () => this.layerManager || this.utils?.layerManager
+    });
 
     this.entities = [];
     this.hoveredEntity = null;
@@ -46,11 +51,9 @@ export class CADService {
   }
 
   _getPaper() {
-    const paperInstance = (this.utils && this.utils.paper)
-      ? this.utils.paper
-      : (typeof paper !== 'undefined' ? paper : null);
+    const paperInstance = this.paper || this.utils?.paper;
     if (!paperInstance) {
-      throw new Error('CADService requiere una instancia válida de Paper.js.');
+      throw new Error('CADService requiere una instancia válida de Paper.js inyectada en this.paper o this.utils.paper.');
     }
     return paperInstance;
   }
@@ -120,6 +123,10 @@ export class CADService {
 
   _handleHistoryTransaction({ type, command }) {
     this._notifyHistoryChange();
+
+    if (type === 'undo' || type === 'redo') {
+      this._getPaper().view?.update();
+    }
 
     if (this._suppressTransactionLog || !command) return;
     const cm = this.utils?.consoleManager;
@@ -342,144 +349,19 @@ export class CADService {
   }
   
   createPointEntity(pt, options = {}) {
-    if (!pt) return null;
-
-    const p = this._getPaper();
-    const zoom = p.view.zoom || 1;
-    const opts = options || {};
-    const nodeTheme = CAD_THEME.node;
-    const activeLayerId = (this.utils && this.utils.layerManager)
-      ? this.utils.layerManager.activeLayerId
-      : '0';
-    const layerId = String(opts.layerId || activeLayerId);
-    const colorByLayer = opts.colorByLayer !== undefined ? opts.colorByLayer : true;
-
-    let strokeColor = opts.strokeColor;
-    if (colorByLayer && this.utils && this.utils.layerManager) {
-      const layer = this.utils.layerManager.layers.get(layerId);
-      strokeColor = layer ? layer.color : nodeTheme.defaultStrokeColor;
-    } else if (!strokeColor) {
-      strokeColor = nodeTheme.defaultStrokeColor;
-    }
-
-    const fillColor = opts.fillColor || nodeTheme.defaultFillColor || CAD_THEME.canvas.backgroundColor;
-    const strokeWidth = (nodeTheme.strokeWidthPx || 1.0) / zoom;
-
-    const pointMarker = new p.Path.Circle({
-      center: pt,
-      radius: (nodeTheme.normalRadiusPx || 3.5) / zoom,
-      fillColor,
-      strokeColor,
-      strokeWidth,
-      insert: false
-    });
-
-    pointMarker.data = {
-      isPointEntity: true,
-      layerId,
-      colorByLayer,
-      centerPt: pt.clone(),
-      origFillColor: fillColor,
-      origStrokeColor: colorByLayer ? undefined : strokeColor,
-      origStrokeWidth: strokeWidth
-    };
-
-    return pointMarker;
+    return this.entityFactory.createPointEntity(pt, options);
   }
 
   createLineEntity(fromPt, toPt, isDynamic = true, baseWidth = 1) {
-    const EPSILON = 0.001;
-    if (!fromPt || !toPt || fromPt.getDistance(toPt) < EPSILON) {
-      return null;
-    }
-
-    const p = this._getPaper();
-    const zoom = p.view.zoom || 1;
-    const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
-    const defaultColor = CAD_THEME.properties.customFallbackColor;
-
-    const line = new p.Path.Line({
-      from: fromPt,
-      to: toPt,
-      strokeColor: defaultColor,
-      strokeWidth: initialWidth,
-      insert: false
-    });
-
-    line.data = {
-      isDynamicStroke: isDynamic,
-      baseStrokeWidth: baseWidth,
-      origStrokeColor: defaultColor,
-      origStrokeWidth: initialWidth
-    };
-
-    return line;
+    return this.entityFactory.createLineEntity(fromPt, toPt, isDynamic, baseWidth);
   }
 
   createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1) {
-    const EPSILON = 0.001;
-    if (!centerPt || isNaN(radius) || radius < EPSILON) {
-      return null;
-    }
-
-    const p = this._getPaper();
-    const zoom = p.view.zoom || 1;
-    const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
-    const defaultColor = CAD_THEME.properties.customFallbackColor;
-
-    const circlePath = new p.Path.Circle({
-      center: centerPt,
-      radius,
-      strokeColor: defaultColor,
-      strokeWidth: initialWidth,
-      fillColor: null,
-      insert: false
-    });
-
-    circlePath.data = {
-      isCircleEntity: true,
-      isDynamicStroke: isDynamic,
-      baseStrokeWidth: baseWidth,
-      centerPt: centerPt.clone(),
-      radius,
-      origStrokeWidth: initialWidth,
-      origStrokeColor: defaultColor,
-      origFillColor: null
-    };
-
-    return circlePath;
+    return this.entityFactory.createCircleEntity(centerPt, radius, isDynamic, baseWidth);
   }
 
   createPathEntity(segments = [], options = {}) {
-    const p = this._getPaper();
-    const opts = options || {};
-    const isDynamic = opts.isDynamic !== undefined ? opts.isDynamic : true;
-    const baseWidth = opts.baseWidth !== undefined ? opts.baseWidth : 1;
-    const zoom = p.view.zoom || 1;
-    const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
-    const defaultColor = CAD_THEME.properties.customFallbackColor;
-
-    const path = new p.Path({
-      segments,
-      closed: Boolean(opts.closed),
-      strokeColor: defaultColor,
-      strokeWidth: initialWidth,
-      fillColor: null,
-      insert: false
-    });
-
-    path.data = {
-      isDynamicStroke: isDynamic,
-      baseStrokeWidth: baseWidth,
-      origStrokeColor: defaultColor,
-      origStrokeWidth: initialWidth
-    };
-
-    if (opts.isSpline) {
-      path.data.isSpline = true;
-    }
-
-    return path;
+    return this.entityFactory.createPathEntity(segments, options);
   }
 
   registerEntity(entity) {
@@ -497,7 +379,7 @@ export class CADService {
     }
 
     if (isPoint) {
-      const pointsLayer = this.utils?.pointsLayer || p.project?.layers['pointsLayer'];
+      const pointsLayer = this.utils?.pointsLayer || p.project?.layers?.[CANVAS_LAYERS.POINTS];
       if (pointsLayer && entity.parent !== pointsLayer) {
         pointsLayer.addChild(entity);
       }
@@ -525,12 +407,12 @@ export class CADService {
     if (layerId && this.layerManager) {
       this.layerManager.assignEntityToLayer(entity, layerId);
     } else if (entity.data?.isPointEntity) {
-      const pointsLayer = this.utils?.pointsLayer || this._getPaper().project?.layers['pointsLayer'];
+      const pointsLayer = this.utils?.pointsLayer || this._getPaper().project?.layers?.[CANVAS_LAYERS.POINTS];
       if (pointsLayer && entity.parent !== pointsLayer) {
         pointsLayer.addChild(entity);
       }
     } else if (!entity.parent) {
-      const targetLayer = this.utils?.drawLayer || this._getPaper().project?.activeLayer;
+      const targetLayer = this.utils?.drawLayer || this._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
       targetLayer?.addChild(entity);
     }
 

@@ -12,7 +12,8 @@ function isStraightCurve(curve) {
   return h1Zero && h2Zero;
 }
 
-export function intersectCircleCircle(circleA, circleB) {
+export function intersectCircleCircle(paperInst, circleA, circleB) {
+  const p = paperInst || globalThis.paper;
   const c1 = circleA.position;
   const r1 = circleA.data?.radius || (circleA.bounds.width / 2);
   const c2 = circleB.position;
@@ -35,17 +36,17 @@ export function intersectCircleCircle(circleA, circleB) {
   // Tangencia exterior (d ≈ r1 + r2)
   if (Math.abs(d - (r1 + r2)) <= tol) {
     const distFromC1 = 0.5 * (d + r1 - r2);
-    return [new paper.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
+    return [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
   }
 
   // Tangencia interior (d ≈ |r1 - r2|)
   if (Math.abs(d - Math.abs(r1 - r2)) <= tol) {
     if (r1 >= r2) {
       const distFromC1 = 0.5 * (d + r1 + r2);
-      return [new paper.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
+      return [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
     }
     const distFromC1 = 0.5 * (r1 + r2 - d);
-    return [new paper.Point(c1.x - ux * distFromC1, c1.y - uy * distFromC1)];
+    return [new p.Point(c1.x - ux * distFromC1, c1.y - uy * distFromC1)];
   }
 
   // Secantes: 2 intersecciones exactas
@@ -55,12 +56,12 @@ export function intersectCircleCircle(circleA, circleB) {
   const py = c1.y + a * uy;
 
   return [
-    new paper.Point(px - h * uy, py + h * ux),
-    new paper.Point(px + h * uy, py - h * ux)
+    new p.Point(px - h * uy, py + h * ux),
+    new p.Point(px + h * uy, py - h * ux)
   ];
 }
 
-function intersectCircleWithBezierCurve(curve, center, radius, tol) {
+function intersectCircleWithBezierCurve(p, curve, center, radius, tol) {
   const rSq = radius * radius;
   const radialDiffSq = (t) => {
     const pt = curve.getPointAtTime(t);
@@ -74,7 +75,7 @@ function intersectCircleWithBezierCurve(curve, center, radius, tol) {
   const pushUnique = (t) => {
     const pt = curve.getPointAtTime(t);
     if (!pt) return;
-    const exactPt = new paper.Point(pt.x, pt.y);
+    const exactPt = new p.Point(pt.x, pt.y);
     if (!results.some((existing) => existing.getDistance(exactPt) <= tol * 10)) {
       results.push(exactPt);
     }
@@ -147,9 +148,10 @@ function intersectCircleWithBezierCurve(curve, center, radius, tol) {
   return results;
 }
 
-export function intersectCircleWithPath(circle, path, isDynamicCurve = null) {
+export function intersectCircleWithPath(paperInst, circle, path, isDynamicCurve = null) {
   if (!circle || !path?.curves) return [];
 
+  const p = paperInst || globalThis.paper;
   const center = circle.position;
   const radius = circle.data?.radius || (circle.bounds.width / 2);
   if (radius <= 0) return [];
@@ -187,7 +189,7 @@ export function intersectCircleWithPath(circle, path, isDynamicCurve = null) {
         const t = -b / (2 * a);
         if (t >= -paramTol && t <= 1 + paramTol) {
           const ct = Math.max(0, Math.min(1, t));
-          points.push(new paper.Point(p1.x + ct * dx, p1.y + ct * dy));
+          points.push(new p.Point(p1.x + ct * dx, p1.y + ct * dy));
         }
         return;
       }
@@ -197,14 +199,14 @@ export function intersectCircleWithPath(circle, path, isDynamicCurve = null) {
       [(-b - sqrtDisc) * inv2a, (-b + sqrtDisc) * inv2a].forEach((t) => {
         if (t >= -paramTol && t <= 1 + paramTol) {
           const ct = Math.max(0, Math.min(1, t));
-          points.push(new paper.Point(p1.x + ct * dx, p1.y + ct * dy));
+          points.push(new p.Point(p1.x + ct * dx, p1.y + ct * dy));
         }
       });
       return;
     }
 
     // Curvas Bézier cúbicas y splines: evaluación radial exacta sobre el polinomio
-    points.push(...intersectCircleWithBezierCurve(curve, center, radius, tol));
+    points.push(...intersectCircleWithBezierCurve(p, curve, center, radius, tol));
   });
 
   return points;

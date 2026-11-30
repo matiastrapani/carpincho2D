@@ -2,6 +2,7 @@
  * services/renderers/SelectionRenderEngine.js - Renderizado visual de tiradores Bézier, grips paramétricos y grosores dinámicos
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BezierHandlesRenderer } from './BezierHandlesRenderer.js';
 import { ParametricGripRenderer } from './ParametricGripRenderer.js';
 import { PointLayerRenderer } from './PointLayerRenderer.js';
@@ -18,7 +19,7 @@ export class SelectionRenderEngine {
     this.controlHandlesGroup = null;
     this.bezierHandlesRenderer = new BezierHandlesRenderer();
     this.parametricGripRenderer = new ParametricGripRenderer();
-    this.pointLayerRenderer = new PointLayerRenderer(cadService, cadUtils);
+    this.pointLayerRenderer = new PointLayerRenderer(cadService, cadUtils, this._paper);
     this._lastHoveredParametric = null;
   }
 
@@ -95,7 +96,7 @@ export class SelectionRenderEngine {
       if (!ent) return;
       if (!ent.data) ent.data = {};
 
-      const layerId = String(ent.data.layerId || '0');
+      const layerId = String(ent.data.layerId || DEFAULT_LAYER_ID);
       const layer = layerManager?.layers?.get(layerId);
       const isVisible = layerManager
         ? layerManager.isEntityVisible(ent)
@@ -226,7 +227,7 @@ export class SelectionRenderEngine {
     this.controlHandlesGroup = new paperInst.Group({ insert: false });
 
     const cadUtils = this.utils || {};
-    const nodesLayer = cadUtils.nodesLayer || paperInst.project?.layers.find((l) => l.name === 'nodesLayer');
+    const nodesLayer = cadUtils.nodesLayer || paperInst.project?.layers.find((l) => l.name === CANVAS_LAYERS.NODES);
     if (nodesLayer) {
       nodesLayer.addChild(this.controlHandlesGroup);
     } else if (paperInst.project?.activeLayer) {
@@ -241,19 +242,16 @@ export class SelectionRenderEngine {
     const { hoveredCurve, hoveredHandle, hoveredParametricGrip, activeParametricGrip } = cadUtils;
 
     if (service.editingEntities?.length > 0) {
-      service.editingEntities = service.editingEntities.filter(
-        (ent) => ent && ent.parent && service.entities?.includes(ent)
+      const invalidEditing = service.editingEntities.filter(
+        (ent) => !ent || !ent.parent || !service.entities?.includes(ent)
       );
 
-      if (service.editingEntities.length === 0) {
-        if (typeof service.deselectAllSegments === 'function') service.deselectAllSegments();
-        else service.selectedSegments = [];
-
-        if (typeof service.deselectAllCurves === 'function') service.deselectAllCurves();
-        else if (Array.isArray(service.selectedCurves)) service.selectedCurves = [];
-
-        if (typeof service.deselectAllHandles === 'function') service.deselectAllHandles();
-        else service.selectedHandles = [];
+      if (invalidEditing.length > 0) {
+        if (service.selectionManager) {
+          service.selectionManager.purgeEntitiesSelection(invalidEditing);
+        } else if (typeof service.deselectAllEditingEntities === 'function') {
+          service.deselectAllEditingEntities();
+        }
       }
     }
 
