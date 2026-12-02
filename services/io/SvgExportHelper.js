@@ -4,65 +4,119 @@
  * o completa, restaurando los estilos reales de cada entidad sin colores de selección.
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+
 export class SvgExportHelper {
   static buildSVGString({ paper, service, utils }) {
     if (!paper?.project) return '';
 
     const selectionManager = service?.selectionManager || utils?.selectionManager;
     const selectedRaw = selectionManager?.selectedEntities || service?.selectedEntities || [];
-    const targetEntities = selectedRaw.filter((ent) => ent && ent.parent);
+    const targetEntities = selectedRaw
+      .map((raw) => BaseEntity.unwrap(raw))
+      .filter((ent) => ent && ent.parent);
     const isSelective = targetEntities.length > 0;
 
-    return isSelective
-      ? SvgExportHelper._exportSelectedEntities(paper, service, utils, targetEntities)
-      : SvgExportHelper._exportFullProject(paper, service, utils);
+    return SvgExportHelper._exportWithIsolation(
+      paper,
+      service,
+      utils,
+      isSelective ? new Set(targetEntities) : null
+    );
   }
 
   static _restoreRealEntityStyles(ent, service, utils) {
     const layerManager = service?.layerManager || utils?.layerManager;
-    if (typeof layerManager?.applyLayerStylesToItem === 'function') {
-      layerManager.applyLayerStylesToItem(ent);
+    const propertyManager = service?.propertyManager || utils?.propertyManager;
+    const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
+    const layer = layerManager?.layers?.get(layerId);
+    const layerOpacity = layer?.opacity !== undefined ? layer.opacity : 1.0;
+
+    if (ent.data?.isImageEntity || ent.className === 'Raster') {
+      const isByLayer = ent.data?.opacityByLayer !== false;
+      ent.opacity = isByLayer
+        ? layerOpacity
+        : (ent.data?.baseOpacity ?? ent.data?.origOpacity ?? ent.opacity ?? 1.0);
       return;
     }
 
-    if (ent.data?.isImageEntity) {
-      ent.opacity = ent.data.baseOpacity !== undefined ? ent.data.baseOpacity : 1.0;
+    const resolvedOpacity = ent.data?.opacityByLayer !== false
+      ? layerOpacity
+      : (ent.data?.origOpacity !== undefined ? ent.data.origOpacity : (ent.opacity ?? 1.0));
+    ent.opacity = resolvedOpacity;
+
+    if (ent.data?.isPointEntity) {
+      ent.opacity = 1.0;
+      if (ent.data?.origFillColor !== undefined) {
+        ent.fillColor = ent.data.origFillColor;
+      }
+      const pointStroke = propertyManager
+        ? propertyManager.getResolvedColor(ent)
+        : (ent.data?.origStrokeColor || '#18fcf1');
+      const strokeCol = new paper.Color(pointStroke);
+      strokeCol.alpha = resolvedOpacity;
+      ent.strokeColor = strokeCol;
       return;
     }
 
-    if (ent.data?.origStrokeColor !== undefined) {
-      ent.strokeColor = ent.data.origStrokeColor;
+    if (ent.data?.origFillColor !== undefined) {
+      ent.fillColor = ent.data.origFillColor;
     }
-    if (ent.data?.baseStrokeWidth !== undefined) {
-      ent.strokeWidth = ent.data.baseStrokeWidth;
+
+    const resolvedStroke = propertyManager
+      ? propertyManager.getResolvedColor(ent)
+      : ent.data?.origStrokeColor;
+    if (resolvedStroke !== undefined) {
+      ent.strokeColor = resolvedStroke;
     }
+
+    const resolvedWidth = propertyManager
+      ? propertyManager.getResolvedStrokeWidth(ent)
+      : (ent.data?.baseStrokeWidth ?? 0);
+    ent.strokeWidth = resolvedWidth === 0 ? 1 : resolvedWidth;
   }
 
-  static _exportSelectedEntities(paper, service, utils, entities) {
-    const selectedSet = new Set(entities);
+  static _exportWithIsolation(paper, service, utils, selectedSet = null) {
+    const layerManager = service?.layerManager || utils?.layerManager;
     const detachedItems = [];
     const savedEntityData = [];
+    const savedLayerNames = [];
 
     try {
-      ['hudLayer', 'nodesLayer'].forEach((layerName) => {
+      [CANVAS_LAYERS.HUD, CANVAS_LAYERS.NODES].forEach((layerName) => {
         const layer = paper.project.layers.find((l) => l.name === layerName);
         if (layer) {
+          const index = layer.index;
           layer.remove();
-          detachedItems.push({ item: layer, parent: paper.project, isLayer: true });
+          detachedItems.push({ item: layer, parent: paper.project, index, isLayer: true });
         }
       });
 
-      [utils?.gridGroup, utils?.controlHandlesGroup].forEach((auxGroup) => {
+      const handlesGroup = utils?.controlHandlesGroup || utils?.selectionRenderEngine?.controlHandlesGroup;
+      [utils?.gridGroup, handlesGroup].forEach((auxGroup) => {
         if (auxGroup?.parent) {
           const parent = auxGroup.parent;
+          const index = auxGroup.index;
           auxGroup.remove();
-          detachedItems.push({ item: auxGroup, parent, isLayer: false });
+          detachedItems.push({ item: auxGroup, parent, index, isLayer: false });
         }
       });
 
-      (service?.entities || []).forEach((ent) => {
+      if (layerManager?.layers) {
+        layerManager.layers.forEach((layer) => {
+          if (layer?.paperGroup && layer.name) {
+            savedLayerNames.push({ group: layer.paperGroup, prevName: layer.paperGroup.name });
+            layer.paperGroup.name = layer.name;
+          }
+        });
+      }
+
+      (service?.entities || []).forEach((rawEnt) => {
+        const ent = BaseEntity.unwrap(rawEnt);
         if (!ent) return;
-        if (!selectedSet.has(ent)) {
+
+        if (selectedSet && !selectedSet.has(ent)) {
           if (ent.parent) {
             const parent = ent.parent;
             const index = ent.index;
@@ -89,10 +143,17 @@ export class SvgExportHelper {
       savedEntityData.forEach(({ ent, data }) => {
         ent.data = data;
       });
+      savedLayerNames.forEach(({ group, prevName }) => {
+        group.name = prevName;
+      });
       for (let i = detachedItems.length - 1; i >= 0; i--) {
         const { item, parent, index, isLayer } = detachedItems[i];
         if (isLayer) {
-          paper.project.addLayer(item);
+          if (typeof index === 'number' && index >= 0 && index <= paper.project.layers.length) {
+            paper.project.insertLayer(index, item);
+          } else {
+            paper.project.addLayer(item);
+          }
         } else if (parent) {
           if (typeof index === 'number' && index >= 0 && index <= parent.children.length) {
             parent.insertChild(index, item);
@@ -101,55 +162,6 @@ export class SvgExportHelper {
           }
         }
       }
-      utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-      utils?.selectionRenderEngine?.renderBezierHandles?.();
-    }
-  }
-
-  static _exportFullProject(paper, service, utils) {
-    const detachedItems = [];
-    const savedEntityData = [];
-
-    try {
-      ['hudLayer', 'nodesLayer'].forEach((layerName) => {
-        const layer = paper.project.layers.find((l) => l.name === layerName);
-        if (layer) {
-          layer.remove();
-          detachedItems.push({ item: layer, parent: paper.project, isLayer: true });
-        }
-      });
-
-      [utils?.gridGroup, utils?.controlHandlesGroup].forEach((auxGroup) => {
-        if (auxGroup?.parent) {
-          const parent = auxGroup.parent;
-          auxGroup.remove();
-          detachedItems.push({ item: auxGroup, parent, isLayer: false });
-        }
-      });
-
-      (service?.entities || []).forEach((ent) => {
-        if (!ent) return;
-        SvgExportHelper._restoreRealEntityStyles(ent, service, utils);
-        if (ent.data && Object.keys(ent.data).length > 0) {
-          savedEntityData.push({ ent, data: ent.data });
-          ent.data = {};
-        }
-      });
-
-      return paper.project.exportSVG({
-        asString: true,
-        bounds: 'content',
-        matchShapes: true,
-        precision: 4
-      });
-    } finally {
-      savedEntityData.forEach(({ ent, data }) => {
-        ent.data = data;
-      });
-      detachedItems.forEach(({ item, parent, isLayer }) => {
-        if (isLayer) paper.project.addLayer(item);
-        else if (parent) parent.addChild(item);
-      });
       utils?.selectionRenderEngine?.updateEntitiesStroke?.();
       utils?.selectionRenderEngine?.renderBezierHandles?.();
     }

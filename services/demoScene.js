@@ -1,8 +1,9 @@
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
-export function populateentities(cadService) {
+export function populateEntities(cadService) {
   if (!cadService || !cadService.utils) {
-    throw new Error('populateentities requiere una instancia válida de cadService con utils inicializado.');
+    throw new Error('populateEntities requiere una instancia válida de cadService con utils inicializado.');
   }
 
   const utils = cadService.utils;
@@ -23,22 +24,19 @@ export function populateentities(cadService) {
   }
 
   const registerDemoEntity = (entity, baseName) => {
-    if (!entity) return;
-    if (!entity.data) entity.data = {};
+    if (!entity || !cadService.registerEntity(entity)) return;
+
+    const domainEntity = BaseEntity.from(entity);
+    const paperItem = BaseEntity.unwrap(domainEntity);
+    if (!paperItem.data) paperItem.data = {};
 
     if (baseName && typeof utils.generateNextEntityName === 'function') {
       const entityName = utils.generateNextEntityName(baseName);
-      entity.name = entityName;
-      entity.data.name = entityName;
+      domainEntity.name = entityName;
+      paperItem.data.name = entityName;
     }
 
-    layerManager.assignEntityToLayer(entity, DEFAULT_LAYER_ID);
-
-    if (typeof cadService.registerEntity === 'function') {
-      cadService.registerEntity(entity);
-    } else {
-      cadService.entities.push(entity);
-    }
+    layerManager.assignEntityToLayer(paperItem, DEFAULT_LAYER_ID);
   };
 
   const rect = new paperInstance.Path.Rectangle({

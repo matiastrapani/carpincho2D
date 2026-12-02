@@ -4,6 +4,8 @@
 import { ImageController } from '../../controllers/ImageController.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class CADIOService {
   constructor(cadService, cadUtils) {
@@ -178,12 +180,11 @@ export class CADIOService {
 
       raster.data.baseOpacity = raster.opacity;
       raster.data.controller = new ImageController(raster, layerManager);
+      const imageEntity = cadService.entityFactory?.wrapPaperItem?.(raster) || raster;
 
-      raster.sendToBack();
-      utils.gridGroup?.sendToBack();
-
-      cadService.executeCommand(new AddEntityCommand(cadService, raster));
-      cadService.selectEntity(raster, false);
+      cadService.executeCommand(new AddEntityCommand(cadService, imageEntity));
+      layerManager?.syncZOrder?.();
+      cadService.selectEntity(imageEntity, false);
       utils.selectionRenderEngine?.updateEntitiesStroke?.();
       utils.selectionRenderEngine?.renderBezierHandles?.();
       this._syncUndoRedoUI();
@@ -200,20 +201,6 @@ export class CADIOService {
     });
   }
 
-  _getNextEntityStartIndex(prefix) {
-    const regex = new RegExp(`^${prefix}\\s+(\\d+)$`, 'i');
-    let maxNum = 0;
-    for (const ent of this.service.entities || []) {
-      const name = ent?.name || ent?.data?.name || '';
-      const match = regex.exec(name);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (num > maxNum) maxNum = num;
-      }
-    }
-    return maxNum + 1;
-  }
-
   importSVGToCanvas(svgString, dropPosition = null, options = {}) {
     const { fileName = '', source = 'ui' } = options;
     const p = this._getPaper();
@@ -221,8 +208,7 @@ export class CADIOService {
     const cadService = this.service;
 
     const layerManager = cadService.layerManager || utils.layerManager;
-    const activeCadLayer = layerManager ? layerManager.getActiveLayer() : null;
-    const targetContainer = activeCadLayer?.paperGroup || utils.drawLayer || p.project.activeLayer;
+    const activeLayerId = String(layerManager?.activeLayerId || DEFAULT_LAYER_ID);
 
     const commandTitle = source !== 'console' ? 'Importar SVG' : null;
     const fileLabel = fileName ? `"${fileName}"` : 'SVG';
@@ -242,30 +228,42 @@ export class CADIOService {
         const targetPos = dropPosition ? dropPosition.clone() : p.view.center.clone();
         item.applyMatrix = true;
         item.position = targetPos;
+        const targetLayer = layerManager?.layers?.get(activeLayerId);
+        const activeCadLayer = layerManager?.getActiveLayer?.();
+        const fallbackLayerColor = activeCadLayer?.color || '#00e5ff';
 
         const importedEntities = [];
-        let nextCurveIndex = this._getNextEntityStartIndex('Curva');
 
         const processVectorEntity = (ent) => {
           if (!ent || ent.clipMask) return;
           ent.clipMask = false;
+          ent.locked = false;
+          ent.selected = false;
+          ent.visible = true;
           ent.data = ent.data || {};
 
-          const entityName = `Curva ${nextCurveIndex++}`;
+          const entityName = utils.generateNextEntityName ? utils.generateNextEntityName('Curva') : 'Curva';
           ent.name = entityName;
           ent.data.name = entityName;
 
           const hasExplicitStroke = Boolean(ent.strokeColor) && (ent.strokeColor.alpha ?? 1) > 0;
+          const hasExplicitFill = Boolean(ent.fillColor) && (ent.fillColor.alpha ?? 1) > 0;
+
           if (hasExplicitStroke) {
             const strokeHex = ent.strokeColor.toCSS ? ent.strokeColor.toCSS(false) : String(ent.strokeColor);
             ent.data.colorByLayer = false;
             ent.data.origStrokeColor = strokeHex;
+          } else if (hasExplicitFill) {
+            ent.data.colorByLayer = false;
+            ent.strokeColor = null;
+            delete ent.data.origStrokeColor;
           } else {
             ent.data.colorByLayer = true;
+            ent.strokeColor = fallbackLayerColor;
             delete ent.data.origStrokeColor;
           }
 
-          if (ent.fillColor && (ent.fillColor.alpha ?? 1) > 0) {
+          if (hasExplicitFill) {
             ent.data.origFillColor = ent.fillColor.toCSS ? ent.fillColor.toCSS() : ent.fillColor;
           } else {
             delete ent.data.origFillColor;
@@ -288,27 +286,43 @@ export class CADIOService {
           }
 
           ent.data.isSvgEntity = true;
-          if (activeCadLayer?.id) ent.data.layerId = String(activeCadLayer.id);
+          ent.data.layerId = activeLayerId;
 
-          targetContainer?.addChild?.(ent);
-          if (cadService.registerEntity) {
-            if (!cadService.registerEntity(ent)) return;
+          if (layerManager?.assignEntityToLayer) {
+            layerManager.assignEntityToLayer(ent, activeLayerId);
+          } else {
+            utils.drawLayer?.addChild?.(ent);
           }
-          importedEntities.push(ent);
+
+          if (!cadService.registerEntity?.(ent)) {
+            ent.remove();
+            return;
+          }
+          const domainEntity = BaseEntity.from(ent) || ent;
+          importedEntities.push(domainEntity);
         };
 
-        const registerChildren = (parent) => {
+        const collectVectorItems = (parent, outList) => {
           if (!parent || parent.clipMask) return;
+          if (p.Shape && parent instanceof p.Shape) {
+            const converted = parent.toPath(true);
+            if (converted) collectVectorItems(converted, outList);
+            return;
+          }
           if (parent instanceof p.CompoundPath) {
-            processVectorEntity(parent);
+            parent.applyMatrix = true;
+            outList.push(parent);
           } else if (parent.children?.length > 0) {
-            [...parent.children].forEach((child) => registerChildren(child));
+            [...parent.children].forEach((child) => collectVectorItems(child, outList));
           } else if (parent instanceof p.Path) {
-            processVectorEntity(parent);
+            parent.applyMatrix = true;
+            outList.push(parent);
           }
         };
 
-        registerChildren(item);
+        const orderedItems = [];
+        collectVectorItems(item, orderedItems);
+        orderedItems.forEach((vecItem) => processVectorEntity(vecItem));
         item.remove();
 
         if (importedEntities.length === 0) {
@@ -316,6 +330,15 @@ export class CADIOService {
           return;
         }
 
+        layerManager?.syncZOrder?.();
+        if (targetLayer?.paperGroup) {
+          importedEntities.forEach((domainEnt) => {
+            const paperEnt = BaseEntity.unwrap(domainEnt);
+            if (paperEnt && paperEnt.parent === targetLayer.paperGroup) {
+              paperEnt.bringToFront();
+            }
+          });
+        }
         cadService.executeCommand?.(new ImportSVGCommand(cadService, utils, importedEntities, []));
 
         if (cadService.selectionManager?.selectEntities) {
@@ -330,7 +353,7 @@ export class CADIOService {
         p.view?.update();
         this._syncUndoRedoUI();
 
-        const layerName = activeCadLayer?.name || 'Capa 0';
+        const layerName = activeCadLayer?.name || `Capa ${DEFAULT_LAYER_ID}`;
         const countLabel = importedEntities.length === 1 ? '1 trazado' : `${importedEntities.length} trazados`;
         this._logImport(
           `${fileLabel} importado en "${layerName}" (${this._formatCoords(targetPos)}): ${countLabel}.`,
@@ -341,7 +364,7 @@ export class CADIOService {
   }
 
   setupDragAndDrop(canvasElement) {
-    const canvas = canvasElement || this.utils?.canvasElement || document.getElementById('cadCanvas');
+    const canvas = canvasElement || this.utils?.canvasElement;
     if (!canvas) return;
 
     if (this._attachedCanvas) {

@@ -2,11 +2,19 @@
  * services/engines/OsnapPrimitiveSolvers.js - Solvers geométricos discretos para OSNAP
  * (Círculos, Puntos y Contornos de Rasters) sin dependencias globales.
  */
-import { getCircleRadius } from './OsnapGeometryMath.js';
+
+function requirePaper(paperInst, caller) {
+  if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
+  return paperInst;
+}
+
+export function getCircleRadius(circle) {
+  return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
+}
 
 export function buildRasterContourPath(paperInst, raster) {
   if (!raster) return null;
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'buildRasterContourPath');
 
   if (raster.width && raster.height && raster.matrix) {
     const halfW = raster.width / 2;
@@ -48,7 +56,7 @@ export function collectPrimitiveOsnapCandidates({
   mousePoint,
   isSelfPoint
 }) {
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'collectPrimitiveOsnapCandidates');
   const candidates = [];
 
   circleTargets.forEach((circle) => {

@@ -6,10 +6,15 @@
 import { TrimCommand, BatchTrimCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import {
   intersectCircleCircle,
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
+import {
+  extractTrimRemainingPaths,
+  extractBoxTrimRemainingPaths
+} from './TrimSliceHelper.js';
 
 export class TrimEngine {
   constructor(cadService) {
@@ -26,36 +31,40 @@ export class TrimEngine {
 
   performTrim(targetPath, clickPt, renderBezierFn) {
     const p = this._getPaper();
-    if (!this.service.trimCuttingBoundaries.length || !(targetPath instanceof p.Path)) return;
+    const targetItem = BaseEntity.unwrap(targetPath);
+    if (!this.service.trimCuttingBoundaries.length || !(targetItem instanceof p.Path)) return;
 
-    const layerId = String(targetPath.data?.layerId || DEFAULT_LAYER_ID);
+    const layerId = String(targetItem.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this._getLayerManager()?.layers?.get(layerId);
     if (layer && (layer.locked || layer.visible === false)) return;
 
-    const clickLoc = targetPath.getNearestLocation(clickPt);
+    const clickLoc = targetItem.getNearestLocation(clickPt);
     if (!clickLoc) return;
     const clickTolerance = 15 / (p.view?.zoom || 1);
     if (clickLoc.point.getDistance(clickPt) > clickTolerance) return;
 
-    const cuts = this._collectTrimCuts(targetPath);
+    const cuts = this._collectTrimCuts(targetItem);
     if (cuts.length === 0) return;
-    if (targetPath.closed && cuts.length < 2) return;
+    if (targetItem.closed && cuts.length < 2) return;
 
-    const wasBoundary = this.service.trimCuttingBoundaries.includes(targetPath);
-    const wasSelected = this.service.selectedEntities.includes(targetPath);
-    const origIdx = this.service.entities.indexOf(targetPath);
+    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === targetItem);
+    const wasSelected = this.service.selectedEntities.some((entry) => BaseEntity.unwrap(entry) === targetItem);
+    const targetDomain = BaseEntity.from(targetItem);
+    const origIdx = this.service.entities.findIndex(
+      (entry) => BaseEntity.unwrap(entry) === targetItem || (targetDomain && entry === targetDomain)
+    );
 
-    const remainingPaths = this._extractTrimRemainingPaths(targetPath, cuts, clickLoc.offset);
+    const remainingPaths = extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
     if (remainingPaths.length === 0) return;
 
-    this._applyTrimMetadata(targetPath, remainingPaths);
-    this.service.executeCommand(new TrimCommand(this.service, targetPath, remainingPaths, origIdx));
+    const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths);
+    this.service.executeCommand(new TrimCommand(this.service, targetDomain || targetItem, remainingDomains, origIdx));
 
     if (wasBoundary) {
-      this._replaceBoundary(targetPath, remainingPaths);
+      this._replaceBoundary(targetItem, remainingDomains);
     }
     if (wasSelected) {
-      this._replaceSelection(remainingPaths);
+      this._replaceSelection(remainingDomains);
     }
 
     this.service.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
@@ -70,14 +79,18 @@ export class TrimEngine {
     const layerManager = this._getLayerManager();
     const paddedBox = boxBounds.expand(1e-3);
 
-    const candidates = (this.service.entities || []).filter((ent) => {
-      if (!(ent instanceof p.Path) || ent.data?.isPointEntity || ent.visible === false) return false;
-      if (!ent.bounds || (!paddedBox.intersects(ent.bounds) && !paddedBox.contains(ent.bounds))) return false;
+    const candidates = (this.service.entities || [])
+      .map((rawEnt) => BaseEntity.unwrap(rawEnt))
+      .filter((ent) => {
+        const domain = BaseEntity.from(ent);
+        const isPoint = domain?.type === 'point' || Boolean(ent?.data?.isPointEntity);
+        if (!(ent instanceof p.Path) || isPoint || ent.visible === false) return false;
+        if (!ent.bounds || (!paddedBox.intersects(ent.bounds) && !paddedBox.contains(ent.bounds))) return false;
 
-      const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
-      const layer = layerManager?.layers?.get(layerId);
-      return !(layer && (layer.locked || layer.visible === false));
-    });
+        const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
+        const layer = layerManager?.layers?.get(layerId);
+        return !(layer && (layer.locked || layer.visible === false));
+      });
 
     if (candidates.length === 0) return;
 
@@ -90,21 +103,24 @@ export class TrimEngine {
       if (cuts.length === 0) return;
       if (targetPath.closed && cuts.length < 2) return;
 
-      const remainingPaths = this._extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
+      const remainingPaths = extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
       if (remainingPaths === null) return;
 
-      const wasBoundary = this.service.trimCuttingBoundaries.includes(targetPath);
-      const wasSelected = this.service.selectedEntities.includes(targetPath);
-      const origIdx = this.service.entities.indexOf(targetPath);
+      const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === targetPath);
+      const wasSelected = this.service.selectedEntities.some((entry) => BaseEntity.unwrap(entry) === targetPath);
+      const targetDomain = BaseEntity.from(targetPath);
+      const origIdx = this.service.entities.findIndex(
+        (entry) => BaseEntity.unwrap(entry) === targetPath || (targetDomain && entry === targetDomain)
+      );
 
-      this._applyTrimMetadata(targetPath, remainingPaths);
-      batchCommands.push(new TrimCommand(this.service, targetPath, remainingPaths, origIdx));
+      const remainingDomains = this._applyTrimMetadata(targetPath, remainingPaths);
+      batchCommands.push(new TrimCommand(this.service, targetDomain || targetPath, remainingDomains, origIdx));
 
       if (wasBoundary) {
-        boundaryReplacements.push({ oldPath: targetPath, newPaths: remainingPaths });
+        boundaryReplacements.push({ oldPath: targetPath, newPaths: remainingDomains });
       }
       if (wasSelected) {
-        selectionReplacements.push(...remainingPaths);
+        selectionReplacements.push(...remainingDomains);
       }
     });
 
@@ -123,285 +139,46 @@ export class TrimEngine {
 
   _applyTrimMetadata(targetPath, remainingPaths) {
     const origData = targetPath.data ? { ...targetPath.data } : {};
+    delete origData.entity;
+    delete origData.isCircleEntity;
+    delete origData.centerPt;
+    delete origData.radius;
+
     const fallbackColor = CAD_THEME.properties.customFallbackColor;
     const resolvedOrigColor = this.service.utils?.propertyManager
       ? this.service.utils.propertyManager.getResolvedColor(targetPath)
       : (origData.origStrokeColor || targetPath.strokeColor || fallbackColor);
     const origStrokeWidth = origData.origStrokeWidth || targetPath.strokeWidth || 2;
+    const layerId = String(origData.layerId || DEFAULT_LAYER_ID);
 
-    remainingPaths.forEach((segPath) => {
+    return remainingPaths.map((segPath) => {
       segPath.data = { ...origData };
-      delete segPath.data.isCircleEntity;
       segPath.strokeColor = resolvedOrigColor;
       segPath.strokeWidth = origStrokeWidth;
       segPath.closed = false;
+
+      if (this.service.entityFactory && typeof this.service.entityFactory.wrapPaperItem === 'function') {
+        return this.service.entityFactory.wrapPaperItem(segPath, { layerId }) || segPath;
+      }
+      return segPath;
     });
   }
 
-  _replaceBoundary(oldPath, newPaths) {
-    const bIdx = this.service.trimCuttingBoundaries.indexOf(oldPath);
+  _replaceBoundary(oldPath, newEntities) {
+    const oldItem = BaseEntity.unwrap(oldPath);
+    const normalizedNew = (newEntities || []).map((ent) => BaseEntity.from(ent) || ent);
+    const bIdx = this.service.trimCuttingBoundaries.findIndex((entry) => BaseEntity.unwrap(entry) === oldItem);
     if (bIdx !== -1) {
-      this.service.trimCuttingBoundaries.splice(bIdx, 1, ...newPaths);
+      this.service.trimCuttingBoundaries.splice(bIdx, 1, ...normalizedNew);
     } else {
-      this.service.trimCuttingBoundaries.push(...newPaths);
+      this.service.trimCuttingBoundaries.push(...normalizedNew);
     }
   }
 
-  _replaceSelection(newPaths) {
-    newPaths.forEach((segPath) => this.service.selectEntity(segPath, true));
+  _replaceSelection(newEntities) {
+    newEntities.forEach((ent) => this.service.selectEntity(BaseEntity.from(ent) || ent, true));
     this.service.editingEntities = [];
     this.service.deselectAllSegments();
-  }
-
-  _extractTrimRemainingPaths(targetPath, cuts, clickOffset) {
-    const nextCutIdx = cuts.findIndex((c) => clickOffset < c.offset);
-
-    if (targetPath.closed) {
-      const startCut = (nextCutIdx === -1 || nextCutIdx === 0) ? cuts[cuts.length - 1] : cuts[nextCutIdx - 1];
-      const endCut = (nextCutIdx === -1 || nextCutIdx === 0) ? cuts[0] : cuts[nextCutIdx];
-      const arc = this._extractClosedArc(targetPath, endCut, startCut);
-      return arc ? [arc] : [];
-    }
-
-    if (nextCutIdx === 0) {
-      const kept = this._extractOpenSlice(targetPath, cuts[0].offset, targetPath.length, cuts[0], null);
-      return kept ? [kept] : [];
-    }
-
-    if (nextCutIdx === -1) {
-      const lastCut = cuts[cuts.length - 1];
-      const kept = this._extractOpenSlice(targetPath, 0, lastCut.offset, null, lastCut);
-      return kept ? [kept] : [];
-    }
-
-    const leftCut = cuts[nextCutIdx - 1];
-    const rightCut = cuts[nextCutIdx];
-
-    const result = [];
-    const leftSlice = this._extractOpenSlice(targetPath, 0, leftCut.offset, null, leftCut);
-    const rightSlice = this._extractOpenSlice(targetPath, rightCut.offset, targetPath.length, rightCut, null);
-    if (leftSlice) result.push(leftSlice);
-    if (rightSlice) result.push(rightSlice);
-    return result;
-  }
-
-  _extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection) {
-    const totalLen = targetPath.length;
-    const MIN_SEG = 1e-5;
-
-    if (!targetPath.closed) {
-      const intervals = [];
-      for (let i = 0; i <= cuts.length; i++) {
-        const startOffset = i === 0 ? 0 : cuts[i - 1].offset;
-        const endOffset = i === cuts.length ? totalLen : cuts[i].offset;
-        const startCut = i === 0 ? null : cuts[i - 1];
-        const endCut = i === cuts.length ? null : cuts[i];
-
-        const discard = (endOffset - startOffset > MIN_SEG)
-          ? this._isSubIntervalSelectedByBox(targetPath, startOffset, endOffset, boxBounds, isWindowSelection)
-          : false;
-
-        intervals.push({ startOffset, endOffset, startCut, endCut, discard });
-      }
-
-      if (!intervals.some((iv) => iv.discard)) return null;
-      if (intervals.every((iv) => iv.discard)) return [];
-
-      const keptRuns = [];
-      let currentRun = null;
-      intervals.forEach((iv) => {
-        if (!iv.discard) {
-          if (!currentRun) {
-            currentRun = { startOffset: iv.startOffset, endOffset: iv.endOffset, startCut: iv.startCut, endCut: iv.endCut };
-          } else {
-            currentRun.endOffset = iv.endOffset;
-            currentRun.endCut = iv.endCut;
-          }
-        } else if (currentRun) {
-          keptRuns.push(currentRun);
-          currentRun = null;
-        }
-      });
-      if (currentRun) keptRuns.push(currentRun);
-
-      return keptRuns
-        .map((run) => this._extractOpenSlice(targetPath, run.startOffset, run.endOffset, run.startCut, run.endCut))
-        .filter(Boolean);
-    }
-
-    const k = cuts.length;
-    const arcs = [];
-    for (let i = 0; i < k; i++) {
-      const startCut = cuts[i];
-      const endCut = cuts[(i + 1) % k];
-      const startOffset = startCut.offset;
-      const endOffset = (i + 1 < k) ? endCut.offset : (endCut.offset + totalLen);
-
-      const discard = (endOffset - startOffset > MIN_SEG)
-        ? this._isSubIntervalSelectedByBox(targetPath, startOffset, endOffset, boxBounds, isWindowSelection)
-        : false;
-
-      arcs.push({ startCut, endCut, discard });
-    }
-
-    if (!arcs.some((a) => a.discard)) return null;
-    if (arcs.every((a) => a.discard)) return [];
-
-    const firstDiscardedIdx = arcs.findIndex((a) => a.discard);
-    const keptArcRuns = [];
-    let currentArcRun = null;
-
-    for (let step = 0; step < k; step++) {
-      const arc = arcs[(firstDiscardedIdx + step) % k];
-      if (!arc.discard) {
-        if (!currentArcRun) {
-          currentArcRun = { startCut: arc.startCut, endCut: arc.endCut };
-        } else {
-          currentArcRun.endCut = arc.endCut;
-        }
-      } else if (currentArcRun) {
-        keptArcRuns.push(currentArcRun);
-        currentArcRun = null;
-      }
-    }
-    if (currentArcRun) keptArcRuns.push(currentArcRun);
-
-    return keptArcRuns
-      .map((run) => this._extractClosedArc(targetPath, run.startCut, run.endCut))
-      .filter(Boolean);
-  }
-
-  _extractOpenSlice(targetPath, startOffset, endOffset, startCut, endCut) {
-    const slice = targetPath.clone({ insert: false });
-
-    if (endCut) {
-      const rightLoc = slice.getLocationAt(Math.min(endCut.offset, slice.length));
-      if (!rightLoc) {
-        slice.remove();
-        return null;
-      }
-      const discardedRight = slice.splitAt(rightLoc);
-      if (discardedRight) discardedRight.remove();
-
-      const exactEndPt = this._resolveExactCutPoint(endCut, targetPath);
-      if (exactEndPt && slice.lastSegment) {
-        slice.lastSegment.point = exactEndPt;
-      }
-    }
-
-    if (startCut) {
-      const leftLoc = slice.getLocationAt(Math.min(startCut.offset, slice.length));
-      if (!leftLoc) {
-        slice.remove();
-        return null;
-      }
-      const keptRight = slice.splitAt(leftLoc);
-      slice.remove();
-      if (!keptRight) return null;
-
-      const exactStartPt = this._resolveExactCutPoint(startCut, targetPath);
-      if (exactStartPt && keptRight.firstSegment) {
-        keptRight.firstSegment.point = exactStartPt;
-      }
-      return keptRight;
-    }
-
-    return slice;
-  }
-
-  _extractClosedArc(targetPath, startCut, endCut) {
-    const arcPath = targetPath.clone({ insert: false });
-    const totalLen = arcPath.length;
-
-    const openLoc = arcPath.getLocationAt(Math.min(startCut.offset, totalLen));
-    if (!openLoc) {
-      arcPath.remove();
-      return null;
-    }
-
-    arcPath.splitAt(openLoc);
-    if (arcPath.closed) {
-      arcPath.closed = false;
-      arcPath.add(arcPath.firstSegment.clone());
-    }
-
-    const exactStartPt = this._resolveExactCutPoint(startCut, targetPath);
-    if (exactStartPt) {
-      arcPath.firstSegment.point = exactStartPt.clone();
-      arcPath.lastSegment.point = exactStartPt.clone();
-    }
-
-    let keptLen = endCut.offset - startCut.offset;
-    if (keptLen <= 0) keptLen += totalLen;
-
-    const endLoc = arcPath.getLocationAt(Math.min(keptLen, arcPath.length));
-    if (!endLoc) {
-      arcPath.remove();
-      return null;
-    }
-
-    const discardedArc = arcPath.splitAt(endLoc);
-    if (discardedArc) discardedArc.remove();
-
-    const exactEndPt = this._resolveExactCutPoint(endCut, targetPath);
-    if (exactEndPt && arcPath.lastSegment) {
-      arcPath.lastSegment.point = exactEndPt.clone();
-    }
-
-    return arcPath;
-  }
-
-  _isSubIntervalSelectedByBox(targetPath, startOffset, endOffset, boxBounds, isWindowSelection) {
-    const totalLen = targetPath.length;
-    const span = endOffset - startOffset;
-    if (span <= 1e-6 || totalLen <= 1e-6) return false;
-
-    const steps = Math.max(8, Math.min(32, Math.ceil(span / 8)));
-    const orderedPts = [];
-
-    for (let i = 0; i <= steps; i++) {
-      let off = startOffset + (span * i) / steps;
-      off = targetPath.closed ? (((off % totalLen) + totalLen) % totalLen) : Math.max(0, Math.min(totalLen, off));
-      const pt = targetPath.getPointAt(off);
-      if (pt) orderedPts.push(pt);
-    }
-
-    const samplePts = [...orderedPts];
-    if (targetPath.segments) {
-      targetPath.segments.forEach((seg) => {
-        const loc = seg.location;
-        if (!loc) return;
-        let segOff = loc.offset;
-        if (targetPath.closed && segOff < startOffset) segOff += totalLen;
-        if (segOff > startOffset + 1e-5 && segOff < endOffset - 1e-5) {
-          samplePts.push(seg.point);
-        }
-      });
-    }
-
-    if (samplePts.length === 0) return false;
-
-    if (isWindowSelection) {
-      const paddedRect = boxBounds.expand(1e-3);
-      return samplePts.every((pt) => paddedRect.contains(pt));
-    }
-
-    if (samplePts.some((pt) => boxBounds.contains(pt))) return true;
-
-    const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
-    const segsIntersect = (a, b, c, d) => (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
-    const lineHitsRect = (p1, p2) => (
-      segsIntersect(p1, p2, boxBounds.topLeft, boxBounds.topRight) ||
-      segsIntersect(p1, p2, boxBounds.topRight, boxBounds.bottomRight) ||
-      segsIntersect(p1, p2, boxBounds.bottomRight, boxBounds.bottomLeft) ||
-      segsIntersect(p1, p2, boxBounds.bottomLeft, boxBounds.topLeft)
-    );
-
-    for (let i = 0; i < orderedPts.length - 1; i++) {
-      if (lineHitsRect(orderedPts[i], orderedPts[i + 1])) return true;
-    }
-
-    return false;
   }
 
   _collectTrimCuts(targetPath, boundariesList = this.service.trimCuttingBoundaries) {
@@ -409,10 +186,12 @@ export class TrimEngine {
     const OFFSET_EPSILON = 1e-4;
     const TJUNCTION_TOL = 1e-3;
     const totalLen = targetPath.length;
-    const isCircleTarget = Boolean(targetPath.data?.isCircleEntity);
+    const targetDomain = BaseEntity.from(targetPath);
+    const isCircleTarget = targetDomain?.type === 'circle' || Boolean(targetPath.data?.isCircleEntity);
     const rawCuts = [];
 
-    boundariesList.forEach((boundary) => {
+    boundariesList.forEach((rawBoundary) => {
+      const boundary = BaseEntity.unwrap(rawBoundary);
       if (!boundary || !boundary.parent) return;
 
       if (boundary === targetPath) {
@@ -438,7 +217,8 @@ export class TrimEngine {
         return;
       }
 
-      const isCircleBoundary = Boolean(boundary.data?.isCircleEntity);
+      const boundaryDomain = BaseEntity.from(boundary);
+      const isCircleBoundary = boundaryDomain?.type === 'circle' || Boolean(boundary.data?.isCircleEntity);
       if (isCircleTarget || isCircleBoundary) {
         const exactPts = (isCircleTarget && isCircleBoundary)
           ? intersectCircleCircle(p, targetPath, boundary)
@@ -452,8 +232,8 @@ export class TrimEngine {
         });
 
         if (isCircleTarget && !boundary.closed && boundary.segments?.length >= 2) {
-          const center = targetPath.position;
-          const radius = targetPath.data?.radius || (targetPath.bounds.width / 2);
+          const center = targetDomain?.center || targetPath.position;
+          const radius = targetDomain?.radius || targetPath.data?.radius || (targetPath.bounds.width / 2);
           [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
             const radialVec = endPt.subtract(center);
             const dist = radialVec.length;
@@ -544,19 +324,5 @@ export class TrimEngine {
 
       curveStartOffset = curveEndOffset;
     });
-  }
-
-  _resolveExactCutPoint(cut, targetPath) {
-    if (!cut || !cut.point) return null;
-    if (cut.isExactAnalytic || cut.boundary?.data?.isCircleEntity) {
-      return cut.point.clone();
-    }
-    if (cut.boundary && cut.boundary !== targetPath && typeof cut.boundary.getNearestPoint === 'function') {
-      const snapped = cut.boundary.getNearestPoint(cut.point);
-      if (snapped && snapped.getDistance(cut.point) < 0.05) {
-        return snapped.clone();
-      }
-    }
-    return cut.point.clone();
   }
 }

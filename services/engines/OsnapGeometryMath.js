@@ -2,18 +2,19 @@
  * services/engines/OsnapGeometryMath.js - Cálculos geométricos puros para OSNAP
  * (Cercano, Perpendicular y Tangente) sin dependencias globales.
  */
-import { buildRasterContourPath } from './OsnapPrimitiveSolvers.js';
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
+import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
 
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
 
-export function getCircleRadius(circle) {
-  return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
+function requirePaper(paperInst, caller) {
+  if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
+  return paperInst;
 }
 
 export function resolveFromPoint(paperInst, activePath, ignoreContext) {
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'resolveFromPoint');
   if (ignoreContext?.disableFromPoint) {
     return null;
   }
@@ -28,7 +29,7 @@ export function resolveFromPoint(paperInst, activePath, ignoreContext) {
 
 export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target) return null;
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'getNearestCandidate');
 
   if (target.data?.isCircleEntity) {
     const center = target.position;
@@ -89,7 +90,7 @@ export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, i
 
 export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target || !fromPoint) return [];
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'getPerpendicularCandidates');
   const results = [];
 
   if (target.data?.isCircleEntity) {
@@ -157,7 +158,7 @@ export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePo
 
 export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target || !fromPoint) return [];
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'getTangentCandidates');
   const results = [];
 
   if (target.data?.isCircleEntity) {
@@ -256,7 +257,7 @@ export function collectExtendedOsnapCandidates({
   getRasterContourPath = null,
   osnapMode = null
 }) {
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'collectExtendedOsnapCandidates');
   const isCircleRadiusMode = osnapMode === 'circleRadius';
   const usePerp = Boolean(!isCircleRadiusMode && snapFilters.perpendicular && fromPoint);
   const useTan = Boolean(snapFilters.tangent && fromPoint);
@@ -299,7 +300,7 @@ export function collectExtendedOsnapCandidates({
 
   rasterTargets.forEach((raster) => {
     const cachedContour = rasterContourMap?.get(raster) || null;
-    const contour = cachedContour || (typeof getRasterContourPath === 'function' ? getRasterContourPath(raster) : buildRasterContourPath(p, raster));
+    const contour = cachedContour || (typeof getRasterContourPath === 'function' ? getRasterContourPath(raster) : null);
     if (!contour) return;
 
     evaluateTarget(contour, null, raster);

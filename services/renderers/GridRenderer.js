@@ -1,0 +1,130 @@
+/**
+ * services/renderers/GridRenderer.js - Renderizador y caché de grilla y ejes principales del viewport
+ */
+
+import { CAD_THEME } from '../../config/cadTheme.js';
+import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+
+export class GridRenderer {
+  constructor(paperInstance) {
+    if (!paperInstance) {
+      throw new Error('GridRenderer requiere una instancia válida de Paper.js.');
+    }
+    this.paper = paperInstance;
+    this.isVisible = true;
+    this.gridGroup = null;
+    this._cache = null;
+  }
+
+  setVisible(visible) {
+    this.isVisible = Boolean(visible);
+    if (!this.isVisible) {
+      this.clear();
+    }
+  }
+
+  draw(targetLayer = null, forceRedraw = false) {
+    const p = this.paper;
+    if (!p?.view) return;
+
+    if (!this.isVisible) {
+      this.clear();
+      return;
+    }
+
+    const bounds = p.view.bounds;
+    const zoom = p.view.zoom;
+
+    const { axisXColor, axisYColor, axisWidthPx } = CAD_THEME.canvas;
+    const { majorColor, minorColor, majorWidthPx, minorWidthPx } = CAD_THEME.grid;
+
+    const mainStep = zoom > 3 ? 20 : (zoom < 0.3 ? 500 : 100);
+    const subStep = zoom > 3 ? 4 : (zoom < 0.3 ? 100 : 20);
+
+    // 1. Reutilización rápida si el paso no cambió y el viewport sigue dentro del área cacheada
+    if (!forceRedraw && this.gridGroup && this._cache) {
+      const c = this._cache;
+      if (c.mainStep === mainStep && c.subStep === subStep &&
+          bounds.left >= c.minX && bounds.right <= c.maxX &&
+          bounds.top >= c.minY && bounds.bottom <= c.maxY) {
+        this.gridGroup.children.forEach((item) => {
+          if (!item.data) return;
+          if (item.data.type === 'axis') item.strokeWidth = axisWidthPx / zoom;
+          else if (item.data.type === 'major') item.strokeWidth = majorWidthPx / zoom;
+          else if (item.data.type === 'minor') item.strokeWidth = minorWidthPx / zoom;
+        });
+        return;
+      }
+    }
+
+    // 2. Reconstrucción con buffer extra insertada al fondo de drawLayer sin mutar activeLayer
+    if (this.gridGroup) {
+      this.gridGroup.remove();
+    }
+
+    this.gridGroup = new p.Group({ insert: false });
+    this.gridGroup.name = 'gridGroup';
+
+    const layer = targetLayer || p.project?.layers?.[CANVAS_LAYERS.DRAW];
+    if (layer) {
+      layer.insertChild(0, this.gridGroup);
+    }
+
+    const padX = Math.max(bounds.width * 1.5, subStep * 4);
+    const padY = Math.max(bounds.height * 1.5, subStep * 4);
+
+    const minX = bounds.left - padX;
+    const maxX = bounds.right + padX;
+    const minY = bounds.top - padY;
+    const maxY = bounds.bottom + padY;
+
+    const startX = Math.floor(minX / subStep) * subStep;
+    const endX = Math.ceil(maxX / subStep) * subStep;
+    const startY = Math.floor(minY / subStep) * subStep;
+    const endY = Math.ceil(maxY / subStep) * subStep;
+
+    this._cache = { mainStep, subStep, minX, maxX, minY, maxY };
+
+    for (let x = startX; x <= endX; x += subStep) {
+      const isMain = Math.abs(Math.round(x)) % mainStep === 0;
+      const line = new p.Path.Line(new p.Point(x, minY), new p.Point(x, maxY));
+      line.strokeColor = isMain ? majorColor : minorColor;
+      line.strokeWidth = (isMain ? majorWidthPx : minorWidthPx) / zoom;
+      line.data = { type: isMain ? 'major' : 'minor' };
+      this.gridGroup.addChild(line);
+    }
+
+    for (let y = startY; y <= endY; y += subStep) {
+      const isMain = Math.abs(Math.round(y)) % mainStep === 0;
+      const line = new p.Path.Line(new p.Point(minX, y), new p.Point(maxX, y));
+      line.strokeColor = isMain ? majorColor : minorColor;
+      line.strokeWidth = (isMain ? majorWidthPx : minorWidthPx) / zoom;
+      line.data = { type: isMain ? 'major' : 'minor' };
+      this.gridGroup.addChild(line);
+    }
+
+    const axisX = new p.Path.Line(new p.Point(minX, 0), new p.Point(maxX, 0));
+    axisX.strokeColor = axisXColor;
+    axisX.strokeWidth = axisWidthPx / zoom;
+    axisX.data = { type: 'axis' };
+    this.gridGroup.addChild(axisX);
+
+    const axisY = new p.Path.Line(new p.Point(0, minY), new p.Point(0, maxY));
+    axisY.strokeColor = axisYColor;
+    axisY.strokeWidth = axisWidthPx / zoom;
+    axisY.data = { type: 'axis' };
+    this.gridGroup.addChild(axisY);
+  }
+
+  clear() {
+    if (this.gridGroup) {
+      this.gridGroup.remove();
+      this.gridGroup = null;
+    }
+    this._cache = null;
+  }
+
+  cleanup() {
+    this.clear();
+  }
+}

@@ -41,7 +41,8 @@ function solveAxisExtrema(p0, p1, p2, p3, outRoots) {
 }
 
 export function getCurveQuadrantCandidates(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
-  const p = paperInst || globalThis.paper;
+  if (!paperInst) throw new Error('getCurveQuadrantCandidates: instancia de Paper.js requerida.');
+  const p = paperInst;
   if (!(target instanceof p.Path) || !Array.isArray(target.curves)) return [];
 
   const results = [];

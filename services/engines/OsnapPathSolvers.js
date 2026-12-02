@@ -3,11 +3,17 @@
  * sobre trazados (endpoints, midpoints, cuadrantes), intersecciones y tiradores Bézier.
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import { getCurveQuadrantCandidates } from './OsnapGeometryMath.js';
 import {
   intersectCircleCircle,
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
+
+function requirePaper(paperInst, caller) {
+  if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
+  return paperInst;
+}
 
 export function collectPathGeometryCandidates({
   paperInst,
@@ -85,7 +91,7 @@ export function collectIntersectionCandidates({
 }) {
   if (!snapFilters.intersection) return [];
 
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'collectIntersectionCandidates');
   const candidates = [];
   const pushUniqueCandidate = (pt, ownerEntity = null) => {
     if (!pt || isSelfPoint(pt)) return;
@@ -172,18 +178,23 @@ export function collectEditingHandleCandidates({
 }) {
   if (!snapFilters.node || !editingEntities || editingEntities.length === 0) return [];
 
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'collectEditingHandleCandidates');
   const candidates = [];
+  const unwrappedDragged = BaseEntity.unwrap(draggedPath);
+  const ignoredSet = new Set(
+    (ignoreEntities || []).map((e) => BaseEntity.unwrap(e)).filter(Boolean)
+  );
 
-  editingEntities.forEach((ent) => {
+  editingEntities.forEach((rawEnt) => {
+    const ent = BaseEntity.unwrap(rawEnt);
     if (!ent || !ent.parent || ent.visible === false) return;
     if (!(ent instanceof p.Path) || ent.data?.isPointEntity) return;
     if (!ent.segments || ent.segments.length < 2) return;
-    if ((draggedPath && ent === draggedPath) || ignoreEntities.includes(ent)) return;
+    if ((unwrappedDragged && ent === unwrappedDragged) || ignoredSet.has(ent)) return;
     if (layerManager && !layerManager.isEntityInteractive(ent)) return;
 
     ent.segments.forEach((seg) => {
-      if ((draggedPath && seg === draggedSegment) || ignoreSegments.includes(seg)) return;
+      if ((unwrappedDragged && seg === draggedSegment) || ignoreSegments.includes(seg)) return;
 
       ['handleIn', 'handleOut'].forEach((handleType) => {
         if (!seg[handleType] || seg[handleType].isZero()) return;

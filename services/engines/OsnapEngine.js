@@ -14,6 +14,7 @@ import {
   collectPathGeometryCandidates, collectIntersectionCandidates, collectEditingHandleCandidates
 } from './OsnapPathSolvers.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class OsnapEngine {
   constructor(cadService) {
@@ -21,13 +22,13 @@ export class OsnapEngine {
       throw new Error('OsnapEngine requiere una instancia válida de cadService.');
     }
     this.service = cadService;
+    this.paper = cadService.paper || cadService.utils?.paper || null;
   }
 
   _getPaper() {
-    const p = this.service.paper || this.service.utils?.paper || globalThis.paper || null;
-    if (!p) {
-      throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
-    }
+    const p = this.paper || this.service._getPaper?.() || this.service.paper || this.service.utils?.paper || null;
+    if (!p) throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
+    this.paper = p;
     return p;
   }
 
@@ -139,20 +140,25 @@ export class OsnapEngine {
             isSelfPoint,
             isDynamicCurve,
             rasterContourMap,
+            getRasterContourPath: (raster) => buildRasterContourPath(p, raster),
             osnapMode: ignoreContext?.osnapMode || null
           })
         );
+
         const selfEndpointEntity = ignoreContext?.selfEndpointEntity || null;
         if (selfEndpointEntity) {
-          if (snapFilters.endpoint && selfEndpointEntity.segments?.length > 0) {
-            selfEndpointEntity.segments.forEach((seg) => {
+          const selfPaperItem = BaseEntity.unwrap(selfEndpointEntity);
+          const selfDomain = BaseEntity.from(selfEndpointEntity);
+
+          if (snapFilters.endpoint && selfPaperItem.segments?.length > 0) {
+            selfPaperItem.segments.forEach((seg) => {
               if (isSelfPoint(seg.point)) return;
               const dist = seg.point.getDistance(mousePoint);
               if (dist <= snapRadius) {
                 candidatePoints.push({
                   point: seg.point.clone(),
                   type: 'endpoint',
-                  entity: selfEndpointEntity,
+                  entity: selfPaperItem,
                   dist,
                   priority: 1
                 });
@@ -160,18 +166,34 @@ export class OsnapEngine {
             });
           }
 
-          if (snapFilters.quadrant && selfEndpointEntity instanceof p.Path) {
-            const quadCandidates = getCurveQuadrantCandidates(
-              p,
-              selfEndpointEntity,
-              mousePoint,
-              snapRadius,
-              isSelfPoint,
-              () => false
-            );
-            quadCandidates.forEach((c) => {
-              candidatePoints.push(c.entity ? c : { ...c, entity: selfEndpointEntity });
-            });
+          if (snapFilters.quadrant) {
+            if (selfDomain?.type === 'circle' && typeof selfDomain.getQuadrants === 'function') {
+              selfDomain.getQuadrants().forEach((qPt) => {
+                if (isSelfPoint(qPt)) return;
+                const dist = qPt.getDistance(mousePoint);
+                if (dist <= snapRadius) {
+                  candidatePoints.push({
+                    point: qPt.clone(),
+                    type: 'quadrant',
+                    entity: selfPaperItem,
+                    dist,
+                    priority: 2
+                  });
+                }
+              });
+            } else if (selfPaperItem instanceof p.Path) {
+              const quadCandidates = getCurveQuadrantCandidates(
+                p,
+                selfPaperItem,
+                mousePoint,
+                snapRadius,
+                isSelfPoint,
+                () => false
+              );
+              quadCandidates.forEach((c) => {
+                candidatePoints.push(c.entity ? c : { ...c, entity: selfPaperItem });
+              });
+            }
           }
         }
       } finally {
@@ -261,10 +283,17 @@ export class OsnapEngine {
       new p.Size(snapRadius * 2, snapRadius * 2)
     );
 
+    const restrictedSet = restrictToEntities
+      ? new Set(restrictToEntities.map((e) => BaseEntity.unwrap(e)).filter(Boolean))
+      : null;
+    const ignoredSet = ignoreEntities.length > 0
+      ? new Set(ignoreEntities.map((e) => BaseEntity.unwrap(e)).filter(Boolean))
+      : null;
+
     const canEvaluate = (ent) => {
-      if (restrictToEntities && !restrictToEntities.includes(ent)) return false;
+      if (restrictedSet && !restrictedSet.has(ent)) return false;
       if (draggedPath && ent === draggedPath) return false;
-      if (ignoreEntities.includes(ent)) return false;
+      if (ignoredSet && ignoredSet.has(ent)) return false;
       return Boolean(ent.bounds && ent.bounds.intersects(snapBox));
     };
 
@@ -273,12 +302,14 @@ export class OsnapEngine {
     const pointTargets = [];
     const rasterTargets = [];
 
-    for (const ent of this.service.entities) {
+    for (const rawEnt of this.service.entities) {
+      const ent = BaseEntity.unwrap(rawEnt);
       if (!isValidSnapEntity(ent) || !canEvaluate(ent)) continue;
 
-      if (ent.data?.isCircleEntity) {
+      const domainType = ent.data?.entity?.type;
+      if (domainType === 'circle' || ent.data?.isCircleEntity) {
         circleTargets.push(ent);
-      } else if (ent.data?.isPointEntity) {
+      } else if (domainType === 'point' || ent.data?.isPointEntity) {
         pointTargets.push(ent);
       } else if (ent instanceof p.Raster || ent.className === 'Raster' || ent.data?.isImageEntity) {
         rasterTargets.push(ent);
@@ -287,9 +318,16 @@ export class OsnapEngine {
       }
     }
 
-    if (!restrictToEntities && activePath instanceof p.Path && activePath.segments?.length > 0 && !activePath.data?.isCircleEntity) {
-      if (!activePath.clipMask && !snapTargets.includes(activePath)) {
-        snapTargets.push(activePath);
+    const activePaperItem = BaseEntity.unwrap(activePath);
+    if (
+      !restrictToEntities &&
+      activePaperItem instanceof p.Path &&
+      activePaperItem.segments?.length > 0 &&
+      activePaperItem.data?.entity?.type !== 'circle' &&
+      !activePaperItem.data?.isCircleEntity
+    ) {
+      if (!activePaperItem.clipMask && !snapTargets.includes(activePaperItem)) {
+        snapTargets.push(activePaperItem);
       }
     }
 
