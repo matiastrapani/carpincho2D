@@ -4,6 +4,7 @@
 
 import { CAD_THEME } from '../config/cadTheme.js';
 import { DEFAULT_LAYER_ID, CANVAS_LAYERS } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class LayerManager {
   constructor(cadService, cadUtils) {
@@ -109,6 +110,10 @@ export class LayerManager {
     return true;
   }
 
+  _resolvePaperItem(entityOrItem) {
+    return BaseEntity.unwrap(entityOrItem);
+  }
+
   syncZOrder() {
     if (!this.layers) return;
 
@@ -120,9 +125,11 @@ export class LayerManager {
     const pointsLayer = this.utils?.pointsLayer || paperInst?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
 
     if (Array.isArray(this.service?.entities)) {
-      this.service.entities.forEach((ent) => {
+      this.service.entities.forEach((rawEnt) => {
+        const ent = this._resolvePaperItem(rawEnt);
         if (!ent) return;
-        if (ent.data?.isPointEntity) {
+        const isPoint = rawEnt?.type === 'point' || Boolean(ent.data?.isPointEntity);
+        if (isPoint) {
           if (pointsLayer && ent.parent !== pointsLayer) {
             pointsLayer.addChild(ent);
           }
@@ -135,8 +142,10 @@ export class LayerManager {
       });
 
       this.service.entities.sort((a, b) => {
-        const orderA = layerOrderMap.get(String(a.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
-        const orderB = layerOrderMap.get(String(b.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
+        const itemA = this._resolvePaperItem(a);
+        const itemB = this._resolvePaperItem(b);
+        const orderA = layerOrderMap.get(String(itemA?.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
+        const orderB = layerOrderMap.get(String(itemB?.data?.layerId || DEFAULT_LAYER_ID)) ?? 999;
         return orderB - orderA;
       });
     }
@@ -192,8 +201,9 @@ export class LayerManager {
       layer.locked = false;
 
       if (this.service && Array.isArray(this.service.entities)) {
-        this.service.entities.forEach((ent) => {
-          if (ent.data && String(ent.data.layerId) === key) {
+        this.service.entities.forEach((rawEnt) => {
+          const ent = this._resolvePaperItem(rawEnt);
+          if (ent?.data && String(ent.data.layerId) === key) {
             ent.visible = !ent.data.isHidden;
           }
         });
@@ -221,7 +231,8 @@ export class LayerManager {
         layer.paperGroup.visible = isVisible;
       }
       if (Array.isArray(this.service?.entities)) {
-        this.service.entities.forEach((ent) => {
+        this.service.entities.forEach((rawEnt) => {
+          const ent = this._resolvePaperItem(rawEnt);
           if (ent?.data && String(ent.data.layerId || DEFAULT_LAYER_ID) === layerId) {
             ent.visible = isVisible && !ent.data.isHidden;
           }
@@ -247,15 +258,17 @@ export class LayerManager {
   }
 
   isEntityVisible(entity) {
-    if (!entity || entity.data?.isHidden) return false;
-    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
+    const item = this._resolvePaperItem(entity);
+    if (!item || item.data?.isHidden) return false;
+    const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.layers.get(layerId);
     return layer ? layer.visible !== false : true;
   }
 
   isEntityInteractive(entity) {
-    if (!this.isEntityVisible(entity) || entity.data?.isLocked) return false;
-    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
+    const item = this._resolvePaperItem(entity);
+    if (!this.isEntityVisible(item) || item.data?.isLocked) return false;
+    const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.layers.get(layerId);
     if (!layer) return true;
     return !layer.locked;
@@ -263,38 +276,40 @@ export class LayerManager {
   
   hasHiddenEntities() {
     return Array.isArray(this.service?.entities)
-      && this.service.entities.some((ent) => Boolean(ent?.data?.isHidden));
+      && this.service.entities.some((rawEnt) => Boolean(this._resolvePaperItem(rawEnt)?.data?.isHidden));
   }
 
   hasLockedEntities() {
     return Array.isArray(this.service?.entities)
-      && this.service.entities.some((ent) => Boolean(ent?.data?.isLocked));
+      && this.service.entities.some((rawEnt) => Boolean(this._resolvePaperItem(rawEnt)?.data?.isLocked));
   }
 
   assignEntityToLayer(entity, layerId) {
-    if (!entity) return;
+    const item = this._resolvePaperItem(entity);
+    if (!item) return;
 
     const key = String(layerId || this.activeLayerId || DEFAULT_LAYER_ID);
     const layer = this.layers.get(key) || this.layers.get(DEFAULT_LAYER_ID);
     if (!layer) return;
 
-    entity.data = entity.data || {};
-    entity.data.layerId = layer.id;
+    item.data = item.data || {};
+    item.data.layerId = layer.id;
 
-    if (entity.data.colorByLayer !== false) {
-      entity.data.origStrokeColor = layer.color;
+    if (item.data.colorByLayer !== false) {
+      item.data.origStrokeColor = layer.color;
     }
 
-    if (entity.data.isPointEntity) {
+    const isPoint = entity?.type === 'point' || Boolean(item.data.isPointEntity);
+    if (isPoint) {
       const pointsLayer = this.utils?.pointsLayer || this._getPaper()?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
-      if (pointsLayer && entity.parent !== pointsLayer) {
-        pointsLayer.addChild(entity);
+      if (pointsLayer && item.parent !== pointsLayer) {
+        pointsLayer.addChild(item);
       }
-    } else if (layer.paperGroup && entity.parent !== layer.paperGroup) {
-      layer.paperGroup.addChild(entity);
+    } else if (layer.paperGroup && item.parent !== layer.paperGroup) {
+      layer.paperGroup.addChild(item);
     }
 
-    entity.visible = layer.visible !== false && !entity.data.isHidden;
+    item.visible = layer.visible !== false && !item.data.isHidden;
   }
 
   ensureLayerGroups() {

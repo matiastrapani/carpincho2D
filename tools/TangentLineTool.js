@@ -5,9 +5,10 @@
 import { BaseTool } from './BaseTool.js';
 import { AddLineCommand } from '../services/commands/cadCommands.js';
 import { TangentSolver } from '../services/engines/TangentSolver.js';
-import { TangentPreviewRenderer } from '../ui/TangentPreviewRenderer.js';
+import { TangentPreviewRenderer } from '../services/renderers/TangentPreviewRenderer.js';
 import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class TangentLineTool extends BaseTool {
   constructor(cadService, cadUtils) {
@@ -29,8 +30,7 @@ export class TangentLineTool extends BaseTool {
 
     this.previewRenderer = new TangentPreviewRenderer(
       this.paper,
-      () => this.getHudLayer(),
-      () => this.utils?.drawLayer || this.paper.project?.layers?.['drawLayer']
+      () => this.getHudLayer()
     );
   }
 
@@ -332,6 +332,10 @@ export class TangentLineTool extends BaseTool {
       const tol = 14 / (this.paper.view?.zoom || 1);
       const clickPt = event.point.clone();
 
+      const matchesTarget = (hit, candidate) => (
+        Boolean(hit?.entity) && BaseEntity.unwrap(hit.entity) === BaseEntity.unwrap(candidate)
+      );
+
       const resolvedByMenu = this.selectionHandler.pickSingleEntity(event, {
         filter: (ent) => {
           const hit = TangentSolver.pickCurvedTargetAt(
@@ -340,7 +344,7 @@ export class TangentLineTool extends BaseTool {
             tol,
             this.utils.layerManager
           );
-          return Boolean(hit?.entity === ent);
+          return matchesTarget(hit, ent);
         },
         onPicked: (chosenEntity) => {
           const hit = TangentSolver.pickCurvedTargetAt(

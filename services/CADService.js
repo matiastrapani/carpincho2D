@@ -8,6 +8,7 @@ import { GeometryEngine } from './engines/GeometryEngine.js';
 import { SelectionManager } from './SelectionManager.js';
 import { EntityFactory } from './EntityFactory.js';
 import { DeleteCommand } from './commands/TransformCommands.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { CANVAS_LAYERS } from '../config/cadConstants.js';
 
@@ -261,6 +262,13 @@ export class CADService {
     return this.geometryEngine.divideEntityByDistance(entity, distance, renderBezierFn, options, customStartPt);
   }
 
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    const existing = BaseEntity.from(entityOrItem);
+    if (existing) return existing;
+    return this.entityFactory?.wrapPaperItem?.(entityOrItem) || null;
+  }
+
   clearCanvas(renderBezierFn) {
     if (this.entities.length === 0) {
       if (renderBezierFn) renderBezierFn();
@@ -297,8 +305,11 @@ export class CADService {
     this._suppressedExitSnapPoint = null;
 
     this.entities.forEach((ent) => {
-      if (ent && typeof ent.remove === 'function') {
-        ent.remove();
+      const domain = BaseEntity.from(ent);
+      if (domain) {
+        domain.dispose();
+      } else {
+        BaseEntity.unwrap(ent)?.remove?.();
       }
     });
     this.entities = [];
@@ -368,34 +379,56 @@ export class CADService {
     const EPSILON = 0.001;
     if (!entity) return false;
 
+    const paperItem = BaseEntity.unwrap(entity);
     const p = this._getPaper();
-    const isPoint = Boolean(entity.data && entity.data.isPointEntity);
+    const isPoint = entity.type === 'point' || Boolean(paperItem?.data?.isPointEntity);
 
-    if (entity instanceof p.Path && !isPoint) {
-      if (entity.length < EPSILON) {
-        entity.remove();
+    if (paperItem instanceof p.Path && !isPoint) {
+      if (paperItem.length < EPSILON) {
+        paperItem.remove();
         return false;
       }
     }
 
+    const domainEntity = this._resolveDomainEntity(entity);
+    if (!domainEntity) return false;
+
     if (isPoint) {
       const pointsLayer = this.utils?.pointsLayer || p.project?.layers?.[CANVAS_LAYERS.POINTS];
-      if (pointsLayer && entity.parent !== pointsLayer) {
-        pointsLayer.addChild(entity);
+      if (pointsLayer && paperItem.parent !== pointsLayer) {
+        pointsLayer.addChild(paperItem);
       }
     }
 
-    if (!this.entities.includes(entity)) {
-      this.entities.push(entity);
+    const alreadyRegistered = this.entities.some(
+      (entry) => entry === domainEntity || BaseEntity.unwrap(entry) === paperItem
+    );
+    if (!alreadyRegistered) {
+      this.entities.push(domainEntity);
     }
     return true;
   }
 
-  removeEntity(entity) {
+  removeEntity(entity, { dispose = true } = {}) {
     if (!entity) return false;
-    this.selectionManager.purgeEntitiesSelection([entity]);
-    entity.remove();
-    const idx = this.entities.indexOf(entity);
+    const paperItem = BaseEntity.unwrap(entity);
+    const domainEntity = this._resolveDomainEntity(entity);
+
+    this.selectionManager.purgeEntitiesSelection([domainEntity || paperItem]);
+
+    if (domainEntity) {
+      if (dispose) {
+        domainEntity.dispose();
+      } else {
+        domainEntity.removeFromCanvas();
+      }
+    } else if (typeof paperItem?.remove === 'function') {
+      paperItem.remove();
+    }
+
+    const idx = this.entities.findIndex(
+      (entry) => entry === domainEntity || BaseEntity.unwrap(entry) === paperItem
+    );
     if (idx !== -1) {
       this.entities.splice(idx, 1);
     }
@@ -404,20 +437,23 @@ export class CADService {
 
   restoreEntity(entity, layerId = null) {
     if (!entity) return false;
-    if (layerId && this.layerManager) {
-      this.layerManager.assignEntityToLayer(entity, layerId);
-    } else if (entity.data?.isPointEntity) {
-      const pointsLayer = this.utils?.pointsLayer || this._getPaper().project?.layers?.[CANVAS_LAYERS.POINTS];
-      if (pointsLayer && entity.parent !== pointsLayer) {
-        pointsLayer.addChild(entity);
-      }
-    } else if (!entity.parent) {
-      const targetLayer = this.utils?.drawLayer || this._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
-      targetLayer?.addChild(entity);
+    const paperItem = BaseEntity.unwrap(entity);
+    const domainEntity = this._resolveDomainEntity(entity);
+    if (!domainEntity) return false;
+
+    const layerManager = this.layerManager || this.utils?.layerManager || null;
+    if (layerId && layerManager) {
+      domainEntity.setLayer(layerId);
+    } else {
+      const fallbackLayer = this.utils?.drawLayer || this._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
+      domainEntity.restoreToLayer(layerManager, fallbackLayer);
     }
 
-    if (!this.entities.includes(entity)) {
-      this.entities.push(entity);
+    const alreadyRegistered = this.entities.some(
+      (entry) => entry === domainEntity || BaseEntity.unwrap(entry) === paperItem
+    );
+    if (!alreadyRegistered) {
+      this.entities.push(domainEntity);
     }
     return true;
   }

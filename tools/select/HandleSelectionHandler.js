@@ -2,6 +2,7 @@
  * tools/submodules/HandleSelectionHandler.js
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import { MixedDragSession } from './MixedDragSession.js';
 
 export class HandleSelectionHandler {
@@ -87,7 +88,10 @@ export class HandleSelectionHandler {
 
         // Ignorar tiradores si la entidad completa ya está seleccionada como objeto
         const parentPath = res.item.data.segment.path;
-        if (parentPath && this.service.selectedEntities.includes(parentPath)) {
+        if (
+          parentPath &&
+          (this.service.selectedEntities || []).some((ent) => BaseEntity.unwrap(ent) === parentPath)
+        ) {
           return false;
         }
 

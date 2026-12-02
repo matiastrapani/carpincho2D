@@ -14,7 +14,6 @@ export class PropertyDefaultsView {
     onDispatchDefaultCommand,
     onRefresh,
     onPreviewStateChange,
-    onEnsureDefaultSettings,
     getHexColor,
     formatWidthDisplay,
     isPresetWidth,
@@ -28,7 +27,6 @@ export class PropertyDefaultsView {
     this.onDispatchDefaultCommand = onDispatchDefaultCommand;
     this.onRefresh = onRefresh;
     this.onPreviewStateChange = onPreviewStateChange;
-    this.onEnsureDefaultSettings = onEnsureDefaultSettings;
     this.getHexColor = getHexColor;
     this.formatWidthDisplay = formatWidthDisplay;
     this.isPresetWidth = isPresetWidth;
@@ -47,8 +45,6 @@ export class PropertyDefaultsView {
   }
 
   render(container) {
-    this.onEnsureDefaultSettings();
-
     const { strokeWidthPresets } = CAD_THEME.properties;
     const layerManager = this.utils.layerManager;
     const propManager = this.utils.propertyManager;

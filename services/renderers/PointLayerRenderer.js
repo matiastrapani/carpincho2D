@@ -3,6 +3,7 @@
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class PointLayerRenderer {
   constructor(cadService, cadUtils = null, paperInst = null) {
@@ -68,47 +69,53 @@ export class PointLayerRenderer {
     const nodeSelectionTheme = CAD_THEME?.selection?.node || {};
 
     const entities = this.service?.entities || [];
+    const selectedSet = new Set(
+      (this.service?.selectedEntities || []).map((s) => BaseEntity.unwrap(s)).filter(Boolean)
+    );
+    const hoveredItem = BaseEntity.unwrap(this.service?.hoveredEntity);
     const hoveredPoints = [];
     const selectedPoints = [];
 
-    entities.forEach((ent) => {
-      if (ent && ent.data && ent.data.isPointEntity && ent.bounds) {
-        if (pointsLayer && ent.parent !== pointsLayer) {
-          pointsLayer.addChild(ent);
-        }
+    entities.forEach((rawEnt) => {
+      const ent = BaseEntity.unwrap(rawEnt);
+      const isPoint = rawEnt?.type === 'point' || Boolean(ent?.data?.isPointEntity);
+      if (!ent || !isPoint || !ent.bounds) return;
 
-        const isSelected = Boolean(this.service.selectedEntities?.includes(ent));
-        const isHovered = this.service.hoveredEntity === ent;
+      if (pointsLayer && ent.parent !== pointsLayer) {
+        pointsLayer.addChild(ent);
+      }
 
-        let radiusPx = isSelected
-          ? (nodeSelectionTheme.selectedRadiusPx || nodeTheme.selectedRadiusPx || 4.0)
-          : (nodeSelectionTheme.normalRadiusPx || nodeTheme.normalRadiusPx || 3.5);
+      const isSelected = selectedSet.has(ent);
+      const isHovered = hoveredItem === ent;
 
-        if (isHovered && !isSelected) {
-          radiusPx += 0.5;
-        }
+      let radiusPx = isSelected
+        ? (nodeSelectionTheme.selectedRadiusPx || nodeTheme.selectedRadiusPx || 4.0)
+        : (nodeSelectionTheme.normalRadiusPx || nodeTheme.normalRadiusPx || 3.5);
 
-        const targetRadius = radiusPx / zoom;
-        const center = ent.position.clone();
-        ent.bounds.width = targetRadius * 2;
-        ent.bounds.height = targetRadius * 2;
-        ent.position = center;
+      if (isHovered && !isSelected) {
+        radiusPx += 0.5;
+      }
 
-        let strokeWidthPx = isSelected
-          ? (nodeSelectionTheme.selectedWidthPx || nodeTheme.selectedStrokeWidthPx || 2.0)
-          : (nodeSelectionTheme.normalWidthPx || nodeTheme.strokeWidthPx || 1.0);
+      const targetRadius = radiusPx / zoom;
+      const center = ent.position.clone();
+      ent.bounds.width = targetRadius * 2;
+      ent.bounds.height = targetRadius * 2;
+      ent.position = center;
 
-        if (isHovered && !isSelected) {
-          strokeWidthPx *= 1.5;
-        }
+      let strokeWidthPx = isSelected
+        ? (nodeSelectionTheme.selectedWidthPx || nodeTheme.selectedStrokeWidthPx || 2.0)
+        : (nodeSelectionTheme.normalWidthPx || nodeTheme.strokeWidthPx || 1.0);
 
-        ent.strokeWidth = strokeWidthPx / zoom;
+      if (isHovered && !isSelected) {
+        strokeWidthPx *= 1.5;
+      }
 
-        if (isSelected) {
-          selectedPoints.push(ent);
-        } else if (isHovered) {
-          hoveredPoints.push(ent);
-        }
+      ent.strokeWidth = strokeWidthPx / zoom;
+
+      if (isSelected) {
+        selectedPoints.push(ent);
+      } else if (isHovered) {
+        hoveredPoints.push(ent);
       }
     });
 
@@ -117,5 +124,4 @@ export class PointLayerRenderer {
 
     paperInst.view.update();
   }
-
 }

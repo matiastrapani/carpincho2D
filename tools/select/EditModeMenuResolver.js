@@ -17,6 +17,11 @@ export class EditModeMenuResolver {
     return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
+  _containsEntity(list, paperItem) {
+    if (!Array.isArray(list) || !paperItem) return false;
+    return list.some((entry) => entry === paperItem || entry?.paperItem === paperItem);
+  }
+
   _getEntityName(entity) {
     if (!entity) return 'Entidad';
     if (entity.data?.name || entity.name) return entity.data?.name || entity.name;
@@ -47,9 +52,10 @@ export class EditModeMenuResolver {
 
     const candidates = [];
 
-    for (const ent of this.service.editingEntities) {
+    for (const rawEnt of this.service.editingEntities) {
+      const ent = rawEnt?.paperItem || rawEnt;
       if (!ent || ent.visible === false) continue;
-      if (this.service.selectedEntities.includes(ent)) continue;
+      if (this._containsEntity(this.service.selectedEntities, ent)) continue;
       if (!(ent instanceof paperInst.Path) || !ent.curves || ent.data?.isPointEntity) continue;
       if (ent.bounds && !ent.bounds.expand(tolerance * 2).contains(point)) continue;
 
@@ -188,8 +194,8 @@ export class EditModeMenuResolver {
         if (!data || !data.segment) return false;
 
         const parentPath = data.segment.path;
-        if (!parentPath || !this.service.editingEntities.includes(parentPath)) return false;
-        if (this.service.selectedEntities.includes(parentPath)) return false;
+        if (!parentPath || !this._containsEntity(this.service.editingEntities, parentPath)) return false;
+        if (this._containsEntity(this.service.selectedEntities, parentPath)) return false;
         return true;
       }
     };

@@ -3,7 +3,7 @@
  */
 
 import { CAD_THEME } from '../config/cadTheme.js';
-import { SnapMarkerRenderer } from './SnapMarkerRenderer.js';
+import { SnapMarkerRenderer } from '../services/renderers/SnapMarkerRenderer.js';
 
 export class HUDManager {
   constructor(cadUtils) {

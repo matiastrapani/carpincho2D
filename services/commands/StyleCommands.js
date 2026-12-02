@@ -3,6 +3,7 @@
  */
 
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class UpdateEntityPropertyCommand {
   constructor(cadService, entities, oldState, newState, cadUtils) {
@@ -125,7 +126,8 @@ export class EntityVisibilityLockCommand {
     this.action = action;
 
     const list = Array.isArray(entities) ? entities : (entities ? [entities] : []);
-    this.entries = list.map((entity) => {
+    this.entries = list.map((rawEntity) => {
+      const entity = BaseEntity.unwrap(rawEntity);
       const prevHidden = Boolean(entity.data?.isHidden);
       const prevLocked = Boolean(entity.data?.isLocked);
       let nextHidden = prevHidden;
@@ -170,7 +172,13 @@ export class EntityVisibilityLockCommand {
     const entitiesToPurge = [];
     const entitiesToSelect = [];
 
-    this.entries.forEach(({ entity, prevHidden, prevLocked, nextHidden, nextLocked }) => {
+    const targetItems = this.entries
+      .map((entry) => BaseEntity.unwrap(entry.entity))
+      .filter(Boolean);
+    this.utils?.toolManager?.activeTool?.onBeforeDocumentMutation?.(targetItems, this.action);
+
+    this.entries.forEach(({ entity: rawEntity, prevHidden, prevLocked, nextHidden, nextLocked }) => {
+      const entity = BaseEntity.unwrap(rawEntity);
       if (!entity) return;
       if (!entity.data) entity.data = {};
 
@@ -226,6 +234,10 @@ export class EntityVisibilityLockCommand {
       }
     }
 
+    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
+    const p = this.utils?.paper || this.service?.paper;
+    p?.view?.update?.();
     this.utils?.uiManager?.updateUndoRedoUI?.();
   }
 }

@@ -101,6 +101,11 @@ export class ImageController {
 
     if (['nw', 'ne', 'se', 'sw'].includes(gripId)) {
       this._scaleFromCorner(gripId, currentPt, startPt, isShift);
+      return;
+    }
+
+    if (['n', 's', 'e', 'w'].includes(gripId)) {
+      this._stretchFromEdge(gripId, currentPt, isShift);
     }
   }
 

@@ -2,29 +2,32 @@
  * services/commands/EditCommands.js - Comandos de edición topológica (División, Recorte y Extensión)
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
+
 export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
-  if (!path || !Array.isArray(segmentsData)) return;
+  const pathItem = BaseEntity.unwrap(path);
+  if (!pathItem || !Array.isArray(segmentsData)) return;
 
-  const PointCtor = paperInst?.Point || (typeof paper !== 'undefined' ? paper.Point : null);
+  const PointCtor = paperInst?.Point || pathItem._project?._scope?.Point || null;
 
-  while (path.segments.length > segmentsData.length) {
-    path.removeSegment(path.segments.length - 1);
+  while (pathItem.segments.length > segmentsData.length) {
+    pathItem.removeSegment(pathItem.segments.length - 1);
   }
-  while (path.segments.length < segmentsData.length && PointCtor) {
-    path.addSegment(new PointCtor(0, 0));
+  while (pathItem.segments.length < segmentsData.length && PointCtor) {
+    pathItem.addSegment(new PointCtor(0, 0));
   }
 
   segmentsData.forEach((s, i) => {
-    path.segments[i].point = s.point.clone();
-    path.segments[i].handleIn = s.handleIn.clone();
-    path.segments[i].handleOut = s.handleOut.clone();
+    pathItem.segments[i].point = s.point.clone();
+    pathItem.segments[i].handleIn = s.handleIn.clone();
+    pathItem.segments[i].handleOut = s.handleOut.clone();
   });
 }
 
 export class DivideCommand {
   constructor(cadService, pointsCreated) {
     this.cadService = cadService;
-    this.pointsCreated = pointsCreated;
+    this.pointsCreated = (pointsCreated || []).map((pt) => BaseEntity.from(pt) || pt);
   }
 
   getDescription() {
@@ -34,28 +37,16 @@ export class DivideCommand {
 
   _getRuntime() {
     const utils = this.cadService?.utils || null;
-    const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
     return { utils, paperInst };
   }
 
   execute() {
     const { utils, paperInst } = this._getRuntime();
     const layerManager = utils?.layerManager;
-    const fallbackLayer = utils?.pointsLayer || utils?.drawLayer || paperInst?.project?.activeLayer;
 
     this.pointsCreated.forEach((pt) => {
-      if (!pt) return;
-
-      if (layerManager) {
-        const targetLayerId = String(pt.data?.layerId || layerManager.activeLayerId || '0');
-        layerManager.assignEntityToLayer(pt, targetLayerId);
-      } else if (!pt.parent && fallbackLayer) {
-        fallbackLayer.addChild(pt);
-      }
-
-      if (!this.cadService.entities.includes(pt)) {
-        this.cadService.entities.push(pt);
-      }
+      this.cadService.restoreEntity(pt);
     });
 
     if (layerManager) {
@@ -75,15 +66,7 @@ export class DivideCommand {
     const { utils, paperInst } = this._getRuntime();
 
     this.pointsCreated.forEach((pt) => {
-      if (!pt) return;
-
-      const idx = this.cadService.entities.indexOf(pt);
-      if (idx !== -1) {
-        this.cadService.entities.splice(idx, 1);
-      }
-
-      this.cadService.deselectEntity(pt);
-      pt.remove();
+      this.cadService.removeEntity(pt, { dispose: false });
     });
 
     const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
@@ -99,14 +82,9 @@ export class DivideCommand {
 export class TrimCommand {
   constructor(cadService, originalPath, remainingPaths, originalIndex) {
     this.cadService = cadService;
-    this.originalPath = originalPath;
-    this.remainingPaths = remainingPaths;
+    this.originalPath = BaseEntity.from(originalPath) || originalPath;
+    this.remainingPaths = (remainingPaths || []).map((p) => BaseEntity.from(p) || p);
     this.originalIndex = originalIndex;
-
-    const { utils, paperInst } = this._getRuntime();
-    this.targetLayer = (originalPath && originalPath.layer)
-      ? originalPath.layer
-      : (utils?.drawLayer || paperInst?.project?.activeLayer);
   }
 
   getDescription() {
@@ -116,20 +94,14 @@ export class TrimCommand {
 
   _getRuntime() {
     const utils = this.cadService?.utils || null;
-    const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
     return { utils, paperInst };
   }
 
   cleanupEditState() {
     const { utils } = this._getRuntime();
 
-    if (typeof this.cadService.deselectAllEditingEntities === 'function') {
-      this.cadService.deselectAllEditingEntities();
-    } else {
-      this.cadService.selectedEntities = [];
-      this.cadService.selectedSegments = [];
-      this.cadService.editingEntities = [];
-    }
+    this.cadService.deselectAllEditingEntities();
 
     if (Array.isArray(this.cadService.selectedCurves)) {
       this.cadService.selectedCurves = [];
@@ -146,19 +118,11 @@ export class TrimCommand {
   execute() {
     const { utils, paperInst } = this._getRuntime();
     const layerManager = utils?.layerManager;
-    const idx = this.cadService.entities.indexOf(this.originalPath);
-    if (idx !== -1) {
-      this.cadService.entities.splice(idx, 1);
-    }
-    this.originalPath.remove();
+
+    this.cadService.removeEntity(this.originalPath, { dispose: false });
 
     this.remainingPaths.forEach((p) => {
-      if ((!p.parent || p.layer !== this.targetLayer) && this.targetLayer) {
-        this.targetLayer.addChild(p);
-      }
-      if (!this.cadService.entities.includes(p)) {
-        this.cadService.entities.push(p);
-      }
+      this.cadService.restoreEntity(p);
     });
 
     layerManager?.syncZOrder();
@@ -175,25 +139,18 @@ export class TrimCommand {
   undo() {
     const { utils, paperInst } = this._getRuntime();
     const layerManager = utils?.layerManager;
+    const origDomain = BaseEntity.from(this.originalPath) || this.originalPath;
 
     this.remainingPaths.forEach((p) => {
-      const idx = this.cadService.entities.indexOf(p);
-      if (idx !== -1) {
-        this.cadService.entities.splice(idx, 1);
-      }
-      p.remove();
+      this.cadService.removeEntity(p, { dispose: false });
     });
 
-    if ((!this.originalPath.parent || this.originalPath.layer !== this.targetLayer) && this.targetLayer) {
-      this.targetLayer.addChild(this.originalPath);
-    }
-    this.originalPath.visible = true;
-
-    if (!this.cadService.entities.includes(this.originalPath)) {
-      if (this.originalIndex !== -1 && this.originalIndex <= this.cadService.entities.length) {
-        this.cadService.entities.splice(this.originalIndex, 0, this.originalPath);
-      } else {
-        this.cadService.entities.push(this.originalPath);
+    this.cadService.restoreEntity(origDomain);
+    if (this.originalIndex !== -1 && this.originalIndex < this.cadService.entities.length) {
+      const currentIdx = this.cadService.entities.indexOf(origDomain);
+      if (currentIdx !== -1 && currentIdx !== this.originalIndex) {
+        this.cadService.entities.splice(currentIdx, 1);
+        this.cadService.entities.splice(this.originalIndex, 0, origDomain);
       }
     }
 
@@ -234,7 +191,7 @@ export class ExtendCommand {
     if (!this.path) return;
 
     const utils = this.cadService?.utils || null;
-    const paperInst = utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
 
     applyPathSegmentsSnapshot(paperInst, this.path, segmentsData);
 

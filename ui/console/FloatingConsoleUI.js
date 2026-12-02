@@ -24,7 +24,7 @@ export class FloatingConsoleUI {
       <!-- Contenedor del Modal Flotante -->
       <div id="cmdConsoleModal" class="hidden fixed inset-0 z-[100] pointer-events-none">
         <div id="cmdConsoleWindow" 
-             class="cad-panel w-[920px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
+             class="cad-panel w-[800px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
              style="background-color: #1e1e24 !important; box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 0.70) !important;">
           
           <!-- Tiradores de Redimensionamiento Perimetral (8 Direcciones) -->

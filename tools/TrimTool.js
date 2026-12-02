@@ -5,6 +5,8 @@
 import { BaseTool } from './BaseTool.js';
 import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadUtils) {
@@ -27,13 +29,14 @@ export class TrimTool extends BaseTool {
   }
 
   _isEntitySelectable(entity) {
-    if (!entity || entity.data?.isPointEntity || entity.visible === false) {
+    const item = BaseEntity.unwrap(entity);
+    if (!item || item.data?.isPointEntity || item.visible === false) {
       return false;
     }
     if (typeof this.utils.layerManager?.isEntityInteractive === 'function') {
-      return this.utils.layerManager.isEntityInteractive(entity);
+      return this.utils.layerManager.isEntityInteractive(item);
     }
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.utils.layerManager?.layers?.get(layerId);
     return !(layer && (layer.locked || layer.visible === false));
   }
@@ -324,6 +327,27 @@ export class TrimTool extends BaseTool {
       const zoom = this.paper?.view?.zoom || 1;
       this.selectionPhase.selectionMenuHandler.handleHover(event.point, zoom);
     }
+  }
+
+  onBeforeDocumentMutation(affectedEntities = []) {
+    const boundaries = this.service.trimCuttingBoundaries || [];
+    if (!boundaries.length) return;
+
+    const affectedSet = new Set(
+      affectedEntities.map((ent) => BaseEntity.unwrap(ent)).filter(Boolean)
+    );
+    if (!affectedSet.size) return;
+
+    const remaining = boundaries.filter((ent) => !affectedSet.has(BaseEntity.unwrap(ent)));
+    if (remaining.length === boundaries.length) return;
+
+    this.service.trimCuttingBoundaries = remaining;
+    if (this.service.isTrimCuttingPhase && remaining.length === 0) {
+      this.service.isTrimCuttingPhase = false;
+      this.selectionPhase.reset();
+      this.refreshCursorMode();
+    }
+    this._announceStep();
   }
 
   cancel() {

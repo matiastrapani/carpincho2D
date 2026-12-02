@@ -89,3 +89,4 @@ mejorar el nombre de las entidades agregando para separar el tag #
 
 grilla zoom max y min y unidades de grilla
 unidades de medida mm, cm, m, etc.
+no permitir ocultar al estar usando extend

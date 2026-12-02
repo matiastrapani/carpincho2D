@@ -2,6 +2,9 @@
  * tools/select/BoxSelectHandler.js - Gestor de Selección por Cuadro Elástico (Window vs Crossing)
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+
 export class BoxSelectHandler {
   constructor(cadService, cadUtils) {
     this.service = cadService;
@@ -16,7 +19,7 @@ export class BoxSelectHandler {
 
   _getHudLayer() {
     const paperInst = this._getPaper();
-    return this.utils?.hudLayer || paperInst?.project?.layers?.find((l) => l.name === 'hudLayer') || null;
+    return this.utils?.hudLayer || paperInst?.project?.layers?.find((l) => l.name === CANVAS_LAYERS.HUD) || null;
   }
 
   _createBoxRect(fromPt, toPt, isWindowSelection = true) {
@@ -102,7 +105,8 @@ export class BoxSelectHandler {
     const matched = [];
 
     for (let i = 0; i < entities.length; i++) {
-      const entity = entities[i];
+      const rawEntity = entities[i];
+      const entity = BaseEntity.unwrap(rawEntity);
       if (!entity || !entity.bounds || entity.visible === false) continue;
 
       if (layerManager && !layerManager.isEntityInteractive(entity)) continue;
@@ -111,8 +115,9 @@ export class BoxSelectHandler {
       if (typeof filterFn === 'function' && !filterFn(entity)) continue;
 
       let shouldSelect = false;
+      const isPoint = rawEntity?.type === 'point' || this._checkIsPoint(entity);
 
-      if (this._checkIsPoint(entity)) {
+      if (isPoint) {
         shouldSelect = boxBounds.contains(entity.position || entity.bounds.center);
       } else if (paperInst && entity instanceof paperInst.Path) {
         shouldSelect = this._isPathSelectedByBox(entity, boxBounds, isWindowSelection);
@@ -169,7 +174,8 @@ export class BoxSelectHandler {
         isShift ? this.service.selectedHandles.map((h) => `${h.segment?._id ?? h.segment?.index}:${h.type}`) : []
       );
 
-      this.service.editingEntities.forEach((entity) => {
+      this.service.editingEntities.forEach((rawEntity) => {
+        const entity = BaseEntity.unwrap(rawEntity);
         if (
           paperInst &&
           entity instanceof paperInst.Path &&

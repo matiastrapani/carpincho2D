@@ -454,5 +454,6 @@ export class MoveTool extends BaseTool {
   cleanup() {
     this.selectionPhase.cleanup();
     this.cancel();
+    super.cleanup();
   }
 }

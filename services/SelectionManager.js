@@ -3,6 +3,8 @@
  */
 import { DeleteCommand } from './commands/cadCommands.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class SelectionManager {
   constructor(cadService, cadUtils = null) {
@@ -32,7 +34,10 @@ export class SelectionManager {
   }
 
   set selectedEntities(val) {
-    this._selectedEntities = Array.isArray(val) ? val : [];
+    const list = Array.isArray(val) ? val : [];
+    this._selectedEntities = list
+      .map((ent) => this._resolveEntity(ent))
+      .filter(Boolean);
     this._refreshRender();
     this._notify();
   }
@@ -53,16 +58,27 @@ export class SelectionManager {
     return this._getUtils()?.paper || this.service?.utils?.paper || null;
   }
 
+  _resolveDomain(entityOrItem) {
+    return BaseEntity.from(entityOrItem);
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    return BaseEntity.unwrap(entityOrItem);
+  }
+
+  _resolveEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    const domain = this._resolveDomain(entityOrItem);
+    if (domain) return domain;
+    return this.service?.entityFactory?.wrapPaperItem?.(entityOrItem) || null;
+  }
+
   _isLayerEditable(entity) {
-    if (!entity) return false;
-    const layerManager = this._getLayerManager();
-    if (layerManager) {
-      return layerManager.isEntityInteractive(entity);
+    const domain = this._resolveEntity(entity);
+    if (domain) {
+      return domain.isInteractive;
     }
-    if (entity.data?.isHidden || entity.data?.isLocked || entity.visible === false) {
-      return false;
-    }
-    return true;
+    return false;
   }
 
   _refreshRender({ stroke = true, handles = true, updateView = false } = {}) {
@@ -86,10 +102,12 @@ export class SelectionManager {
   }
 
   selectEntity(entity, addToSelection = false) {
-    if (!entity) return;
+    const target = this._resolveEntity(entity);
+    const paperItem = this._resolvePaperItem(target);
+    if (!target || !paperItem) return;
     this._invalidateViewportCache();
 
-    if (!this._isLayerEditable(entity)) return;
+    if (!target.isInteractive) return;
 
     if (!addToSelection) {
       this._selectedEntities = [];
@@ -97,21 +115,11 @@ export class SelectionManager {
       this.deselectAllHandles();
     }
 
-    if (!this._selectedEntities.includes(entity)) {
-      if (!entity.data) entity.data = {};
+    if (!this._selectedEntities.includes(target)) {
+      target.captureOriginalStyles();
 
-      if (!entity.data.origStrokeColor && entity.strokeColor) {
-        entity.data.origStrokeColor = entity.strokeColor.toCSS ? entity.strokeColor.toCSS() : entity.strokeColor;
-      }
-      if (!entity.data.origFillColor && entity.fillColor) {
-        entity.data.origFillColor = entity.fillColor.toCSS ? entity.fillColor.toCSS() : entity.fillColor;
-      }
-      if (!entity.data.origStrokeWidth && entity.strokeWidth) {
-        entity.data.origStrokeWidth = entity.strokeWidth;
-      }
-
-      this._selectedEntities.push(entity);
-      entity.selected = false;
+      this._selectedEntities.push(target);
+      paperItem.selected = false;
     }
 
     this._refreshRender();
@@ -132,23 +140,15 @@ export class SelectionManager {
     let changed = !addToSelection;
 
     for (let i = 0; i < list.length; i++) {
-      const entity = list[i];
-      if (!entity || selectedSet.has(entity) || !this._isLayerEditable(entity)) continue;
+      const target = this._resolveEntity(list[i]);
+      const paperItem = this._resolvePaperItem(target);
+      if (!target || !paperItem || selectedSet.has(target) || !target.isInteractive) continue;
 
-      if (!entity.data) entity.data = {};
-      if (!entity.data.origStrokeColor && entity.strokeColor) {
-        entity.data.origStrokeColor = entity.strokeColor.toCSS ? entity.strokeColor.toCSS() : entity.strokeColor;
-      }
-      if (!entity.data.origFillColor && entity.fillColor) {
-        entity.data.origFillColor = entity.fillColor.toCSS ? entity.fillColor.toCSS() : entity.fillColor;
-      }
-      if (!entity.data.origStrokeWidth && entity.strokeWidth) {
-        entity.data.origStrokeWidth = entity.strokeWidth;
-      }
+      target.captureOriginalStyles();
 
-      this._selectedEntities.push(entity);
-      selectedSet.add(entity);
-      entity.selected = false;
+      this._selectedEntities.push(target);
+      selectedSet.add(target);
+      paperItem.selected = false;
       changed = true;
     }
 
@@ -230,16 +230,17 @@ export class SelectionManager {
   }
 
   deselectEntity(entity) {
-    if (!entity) return;
+    const paperItem = this._resolvePaperItem(entity);
+    if (!paperItem) return;
     this._invalidateViewportCache();
 
-    const index = this._selectedEntities.indexOf(entity);
+    const index = this._selectedEntities.findIndex((ent) => this._resolvePaperItem(ent) === paperItem);
     if (index !== -1) {
       this._selectedEntities.splice(index, 1);
     }
 
-    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path !== entity);
-    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path !== entity);
+    this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path !== paperItem);
+    this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path !== paperItem);
 
     this._refreshRender();
     this._notify();
@@ -250,10 +251,10 @@ export class SelectionManager {
     if (list.length === 0) return;
 
     this._invalidateViewportCache();
-    const toRemove = new Set(list);
+    const toRemove = new Set(list.map((ent) => this._resolvePaperItem(ent)).filter(Boolean));
 
     const prevTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length;
-    this._selectedEntities = this._selectedEntities.filter((ent) => !toRemove.has(ent));
+    this._selectedEntities = this._selectedEntities.filter((ent) => !toRemove.has(this._resolvePaperItem(ent)));
     this.selectedSegments = this.selectedSegments.filter((seg) => !seg?.path || !toRemove.has(seg.path));
     this.selectedHandles = this.selectedHandles.filter((h) => !h?.segment?.path || !toRemove.has(h.segment.path));
 
@@ -262,7 +263,7 @@ export class SelectionManager {
       this._refreshRender();
       this._notify();
     }
-  } 
+  }
 
   deselectAllEditingEntities() {
     this.editingEntities = [];
@@ -331,8 +332,8 @@ export class SelectionManager {
     const prevTotal = this._selectedEntities.length + this.editingEntities.length +
       this.selectedSegments.length + this.selectedHandles.length;
 
-    this._selectedEntities = this._selectedEntities.filter(keepEntityFn);
-    this.editingEntities = this.editingEntities.filter(keepEntityFn);
+    this._selectedEntities = this._selectedEntities.filter((ent) => keepEntityFn(this._resolvePaperItem(ent)));
+    this.editingEntities = this.editingEntities.filter((ent) => keepEntityFn(this._resolvePaperItem(ent)));
     this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path && keepEntityFn(seg.path));
     this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path && keepEntityFn(h.segment.path));
 
@@ -347,13 +348,13 @@ export class SelectionManager {
 
   purgeLayerSelection(layerId) {
     const idStr = String(layerId);
-    this._purgeByPredicate((ent) => Boolean(ent && String(ent.data?.layerId || '0') !== idStr));
+    this._purgeByPredicate((ent) => Boolean(ent && String(ent.data?.layerId || DEFAULT_LAYER_ID) !== idStr));
   }
 
   purgeEntitiesSelection(entities) {
     const list = Array.isArray(entities) ? entities : [];
     if (list.length === 0) return;
-    const blockedSet = new Set(list);
+    const blockedSet = new Set(list.map((ent) => this._resolvePaperItem(ent)).filter(Boolean));
     this._purgeByPredicate((ent) => Boolean(ent && !blockedSet.has(ent)));
   }
 
@@ -396,7 +397,7 @@ export class SelectionManager {
     if (this.selectedEntities.length > 0) {
       this.service.executeCommand(new DeleteCommand(this.service, {
         type: 'entities',
-        entities: [...this.selectedEntities]
+        entities: this.selectedEntities.map((ent) => this._resolveEntity(ent)).filter(Boolean)
       }));
       if (renderBezierFn) renderBezierFn();
     }
@@ -407,17 +408,11 @@ export class SelectionManager {
       ? (Array.isArray(entities) ? entities : [entities])
       : [...this._selectedEntities];
 
-    const paperInst = this._getPaper();
-    const editable = sourceList.filter((ent) => {
-      if (!ent || !ent.parent || !ent.visible) return false;
-      if (!this._isLayerEditable(ent)) return false;
+    const editableTargets = sourceList
+      .map((ent) => this._resolveEntity(ent))
+      .filter((target) => Boolean(target && target.isEditable()));
 
-      if (ent.data?.controller) return true;
-      if (!paperInst || !(ent instanceof paperInst.Path) || ent.data?.isPointEntity) return false;
-      return Boolean(ent.segments && ent.segments.length >= 2);
-    });
-
-    if (editable.length === 0) return [];
+    if (editableTargets.length === 0) return [];
 
     const wasEditing = this.editingEntities.length > 0;
 
@@ -428,29 +423,26 @@ export class SelectionManager {
     }
 
     const newlyAdded = [];
-    editable.forEach((ent) => {
-      if (!this.editingEntities.includes(ent)) {
-        this.editingEntities.push(ent);
-        newlyAdded.push(ent);
+    editableTargets.forEach((target) => {
+      const paperItem = this._resolvePaperItem(target);
+      const alreadyEditing = this.editingEntities.some((e) => this._resolvePaperItem(e) === paperItem);
+      if (!alreadyEditing) {
+        this.editingEntities.push(target);
+        newlyAdded.push(target);
       }
     });
 
-    this._selectedEntities = this._selectedEntities.filter((ent) => !editable.includes(ent));
+    const editablePaperSet = new Set(editableTargets.map((t) => this._resolvePaperItem(t)));
+    this._selectedEntities = this._selectedEntities.filter((ent) => !editablePaperSet.has(this._resolvePaperItem(ent)));
 
     this._refreshRender({ updateView: true });
     this._notify();
 
     const cm = this._getUtils()?.consoleManager;
     if (cm && newlyAdded.length > 0) {
-      const formatEntityLabel = (ent) => {
-        const name = ent.name || 'Entidad';
-        if (Array.isArray(ent.segments) && !ent.data?.controller) {
-          return `${name} (${ent.segments.length} nodos)`;
-        }
-        return name;
-      };
-
-      const summary = newlyAdded.map(formatEntityLabel).join(', ');
+      const summary = newlyAdded
+        .map((target) => target.getEditModeSummary())
+        .join(', ');
       const msg = CAD_CATALOG.system.editModeStarted({
         summary,
         append: Boolean(append && wasEditing)
@@ -458,7 +450,7 @@ export class SelectionManager {
       cm.logSystem(msg, { grouped: false });
     }
 
-    return editable;
+    return editableTargets;
   }
 
   exitEditMode() {

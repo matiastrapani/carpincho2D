@@ -48,7 +48,6 @@ export class PropertyPanelUI {
       onDispatchDefaultCommand: (oldState, newState) => this._dispatchDefaultCommand(oldState, newState),
       onRefresh: () => this.refresh(),
       onPreviewStateChange: (isPreviewing) => { this._isPreviewing = Boolean(isPreviewing); },
-      onEnsureDefaultSettings: () => this._ensureDefaultSettings(),
       getHexColor: toHex,
       formatWidthDisplay: (val) => this._formatWidthDisplay(val),
       isPresetWidth: (val) => this._isPresetWidth(val),
@@ -96,7 +95,7 @@ export class PropertyPanelUI {
   _bindSubscriptions() {
     this._unbindSubscriptions();
 
-    const selectionManager = this.service?.selectionManager || this.utils?.selectionManager;
+    const selectionManager = this.service.selectionManager;
     const layerManager = this.utils?.layerManager;
     const propertyManager = this.utils?.propertyManager;
 
@@ -115,19 +114,13 @@ export class PropertyPanelUI {
     this._unsubscribers = [];
   }
 
-  _ensureDefaultSettings() {
-    this.utils?.propertyManager?.ensureDefaultSettings?.();
-  }
-
   get selectedEntities() {
     const raw = this.service.selectedEntities || [];
     const layerManager = this.utils.layerManager;
 
     return raw.filter((ent) => {
-      if (!ent || !ent.parent || ent.visible === false) return false;
-      if (!layerManager) return true;
-      const layer = layerManager.layers?.get(String(ent.data?.layerId || '0'));
-      return !layer || (layer.visible !== false && !layer.locked);
+      if (!ent || !ent.parent) return false;
+      return layerManager ? layerManager.isEntityInteractive(ent) : ent.isInteractive;
     });
   }
 

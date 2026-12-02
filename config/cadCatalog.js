@@ -82,7 +82,7 @@ export const CAD_CATALOG = {
       },
       logs: {
         measured: ({ distance, dx, dy, angle }) =>
-          `Distancia = ${distance}, ΔX = ${dx}, ΔY = ${dy}, Ángulo = ${angle}°`,
+          `Distancia = ${distance}, Ángulo = ${angle}°, ΔX = ${dx}, ΔY = ${dy}`,
         samePoint: 'El segundo punto coincide con el punto inicial.',
         invalidCoords: 'Sintaxis de coordenadas inválida. Use X,Y, @dx,dy o @dist<ang.'
       }

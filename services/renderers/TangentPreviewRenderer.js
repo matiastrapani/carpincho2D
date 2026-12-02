@@ -1,16 +1,15 @@
 /**
- * ui/TangentPreviewRenderer.js - Renderizado auxiliar en hudLayer para líneas tangentes
+ * services/renderers/TangentPreviewRenderer.js - Renderizado auxiliar en hudLayer para líneas tangentes
  */
 import { SnapMarkerRenderer } from './SnapMarkerRenderer.js';
 
 export class TangentPreviewRenderer {
-  constructor(paperLib, getHudLayer, getDrawLayer) {
+  constructor(paperLib, getHudLayer) {
     if (!paperLib || typeof getHudLayer !== 'function') {
       throw new Error('TangentPreviewRenderer requiere paperLib y getHudLayer.');
     }
     this.paper = paperLib;
     this.getHudLayer = getHudLayer;
-    this.getDrawLayer = typeof getDrawLayer === 'function' ? getDrawLayer : () => null;
     this.tangentMarkerGroup = null;
     this.altPreviewGroup = null;
   }
@@ -22,13 +21,13 @@ export class TangentPreviewRenderer {
     }
 
     const hudLayer = this.getHudLayer();
-    const drawLayer = this.getDrawLayer();
+    if (!hudLayer) return;
 
-    hudLayer.activate();
     if (!this.tangentMarkerGroup) {
       this.tangentMarkerGroup = new this.paper.Group({
         name: 'tangentStartMarkerGroup',
         guide: true,
+        insert: false,
         data: { isAuxiliary: true }
       });
     } else {
@@ -39,10 +38,9 @@ export class TangentPreviewRenderer {
       hudLayer.addChild(this.tangentMarkerGroup);
     }
 
-    SnapMarkerRenderer.render(this.tangentMarkerGroup, point, 'tangent', this.paper.view.zoom || 1);
+    SnapMarkerRenderer.render(this.tangentMarkerGroup, point, 'tangent', this.paper.view.zoom || 1, this.paper);
     this.tangentMarkerGroup.bringToFront();
     hudLayer.bringToFront();
-    if (drawLayer) drawLayer.activate();
   }
 
   syncAlternatives(alternatives, endPt, style, activeLine = null) {
@@ -52,14 +50,14 @@ export class TangentPreviewRenderer {
     }
 
     const hudLayer = this.getHudLayer();
-    const drawLayer = this.getDrawLayer();
+    if (!hudLayer) return;
     const zoom = this.paper.view?.zoom || 1;
 
-    hudLayer.activate();
     if (!this.altPreviewGroup) {
       this.altPreviewGroup = new this.paper.Group({
         name: 'tangentAltPreviewGroup',
         guide: true,
+        insert: false,
         data: { isAuxiliary: true }
       });
     } else {
@@ -79,6 +77,7 @@ export class TangentPreviewRenderer {
         dashArray: style.dashArray,
         opacity: 0.5,
         guide: true,
+        insert: false,
         data: { isAuxiliary: true }
       });
       this.altPreviewGroup.addChild(altLine);
@@ -90,6 +89,7 @@ export class TangentPreviewRenderer {
         strokeWidth: style.strokeWidth,
         opacity: 0.5,
         guide: true,
+        insert: false,
         data: { isAuxiliary: true }
       });
       this.altPreviewGroup.addChild(dot);
@@ -99,7 +99,6 @@ export class TangentPreviewRenderer {
     if (activeLine) activeLine.bringToFront();
     if (this.tangentMarkerGroup) this.tangentMarkerGroup.bringToFront();
     hudLayer.bringToFront();
-    if (drawLayer) drawLayer.activate();
   }
 
   clearTangentMarker() {

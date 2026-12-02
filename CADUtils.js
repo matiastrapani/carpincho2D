@@ -19,6 +19,7 @@ import { TrimTool } from './tools/TrimTool.js';
 import { ExtendTool } from './tools/ExtendTool.js';
 import { ToolManager } from './tools/ToolManager.js';
 import { MoveTool } from './tools/MoveTool.js';
+import { VisibilityLockTool } from './tools/VisibilityLockTool.js';
 import { DeleteCommand } from './services/commands/cadCommands.js';
 
 import { HUDManager } from './ui/HUDManager.js';
@@ -26,7 +27,6 @@ import { CanvasViewportManager } from './services/CanvasViewportManager.js';
 import { SelectionRenderEngine } from './services/renderers/SelectionRenderEngine.js';
 import { InputDispatcher } from './services/input/InputDispatcher.js';
 import { CADIOService } from './services/io/IOService.js';
-import { getToolCatalogEntry } from './config/cadCatalog.js';
 import { CAD_THEME } from './config/cadTheme.js';
 import { CANVAS_LAYERS } from './config/cadConstants.js';
 
@@ -173,6 +173,8 @@ export class CADUtils {
     this.toolManager.registerTool('move', new MoveTool(this.service, this));
     this.toolManager.registerTool('trim', new TrimTool(this.service, this));
     this.toolManager.registerTool('extend', new ExtendTool(this.service, this));
+    this.toolManager.registerTool('hide', new VisibilityLockTool(this.service, this, 'hide'));
+    this.toolManager.registerTool('lock', new VisibilityLockTool(this.service, this, 'lock'));
 
     // Consulta y Medición
     this.toolManager.registerTool('distance', new DistanceTool(this.service, this));
@@ -260,6 +262,7 @@ export class CADUtils {
 
     const targetTool = this.toolManager.tools[toolName] || null;
     const isPanMode = toolName === 'pan';
+    const isTransientUtilityTool = toolName === 'hide' || toolName === 'lock';
     const selectionMode = isPanMode
       ? 'all'
       : (targetTool?.getSelectionPreserveMode?.(toolName) ?? targetTool?.preservesSelection ?? false);
@@ -275,7 +278,7 @@ export class CADUtils {
       }
     }
 
-    if (toolName !== 'select' && !isPanMode) {
+    if (toolName !== 'select' && !isPanMode && !isTransientUtilityTool) {
       this.lastActiveToolMode = toolName;
     }
 
@@ -307,29 +310,12 @@ export class CADUtils {
 
     this.isChangingTool = false;
 
-    document.querySelectorAll('.cad-button').forEach((btn) => btn.classList.remove('active'));
-    document.getElementById('btnSnap')?.classList.toggle('active', Boolean(this.service.isSnapMasterEnabled));
-    document.getElementById('btnGrid')?.classList.toggle('active', Boolean(this.isGridVisible));
-    document.getElementById('btnOrtho')?.classList.toggle('active', Boolean(this.service.isOrthoEnabled));
-
-    const uiMeta = getToolCatalogEntry(toolName)?.ui;
-    if (uiMeta?.buttonId) {
-      document.getElementById(uiMeta.buttonId)?.classList.add('active');
-    }
+    this.uiManager?.syncActiveToolUI?.(toolName);
 
     this.syncToolCursor(toolName);
 
     if (clearsHud && this.hud) {
       this.hud.clear();
-    }
-
-    if (uiMeta?.iconId && uiMeta?.iconName) {
-      const btnEl = uiMeta.buttonId ? document.getElementById(uiMeta.buttonId) : null;
-      const iconEl = document.getElementById(uiMeta.iconId);
-      if (btnEl) btnEl.setAttribute('data-default-tool', toolName);
-      if (iconEl) {
-        iconEl.setAttribute('data-icon', uiMeta.iconName);
-      }
     }
   }
 
@@ -342,46 +328,24 @@ export class CADUtils {
 
   toggleSnapMaster() {
     const isEnabled = this.service.toggleSnapMaster();
-    const btnSnap = document.getElementById('btnSnap');
-    if (btnSnap) btnSnap.classList.toggle('active', isEnabled);
-
-    const osnapFilters = [
-      'endpoint',
-      'nearest',
-      'node',
-      'midpoint',
-      'center',
-      'intersection',
-      'perpendicular',
-      'tangent',
-      'quadrant'
-    ];
-    osnapFilters.forEach(filter => {
-      const chip = document.getElementById(`chip${filter.charAt(0).toUpperCase() + filter.slice(1)}`);
-      if (!chip) return;
-      chip.classList.toggle('disabled', !isEnabled);
-      chip.classList.toggle('active', Boolean(this.service.snapFilters[filter]));
-    });
+    this.uiManager?.syncOsnapUI?.(isEnabled, this.service.snapFilters);
   }
 
   toggleSnapFilter(filterKey) {
     if (filterKey !== 'grid' && !this.service.isSnapMasterEnabled) return;
-    const isActive = this.service.toggleSnapFilter(filterKey);
-    const chip = document.getElementById(`chip${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}`);
-    if (chip) chip.classList.toggle('active', isActive);
+    this.service.toggleSnapFilter(filterKey);
+    this.uiManager?.syncOsnapUI?.(this.service.isSnapMasterEnabled, this.service.snapFilters);
   }
 
   toggleGrid() {
     if (!this.viewportManager?.toggleGrid) return;
     this.viewportManager.toggleGrid();
-    const btnGrid = document.getElementById('btnGrid');
-    if (btnGrid) btnGrid.classList.toggle('active', this.isGridVisible);
+    this.uiManager?.syncGridButtonState?.(this.isGridVisible);
   }
 
   toggleOrtho() {
     const isEnabled = this.service.toggleOrtho();
-    const btnOrtho = document.getElementById('btnOrtho');
-    if (btnOrtho) btnOrtho.classList.toggle('active', isEnabled);
+    this.uiManager?.syncOrthoButtonState?.(isEnabled);
     this.refreshActivePreview();
   }
 

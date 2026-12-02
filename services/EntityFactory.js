@@ -5,6 +5,14 @@
 
 import { CAD_THEME } from '../config/cadTheme.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { PointEntity } from '../entities/PointEntity.js';
+import { CircleEntity } from '../entities/CircleEntity.js';
+import { LineEntity } from '../entities/LineEntity.js';
+import { PolylineEntity } from '../entities/PolylineEntity.js';
+import { SplineEntity } from '../entities/SplineEntity.js';
+import { BezierEntity } from '../entities/BezierEntity.js';
+import { ImageEntity } from '../entities/ImageEntity.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 const EPSILON = 0.001;
 
@@ -17,115 +25,60 @@ export class EntityFactory {
     this._getLayerManager = typeof getLayerManager === 'function' ? getLayerManager : () => null;
   }
 
+  _buildBaseOptions(extra = {}) {
+    return {
+      paper: this._getPaper(),
+      layerManager: this._getLayerManager(),
+      ...extra
+    };
+  }
+
   createPointEntity(pt, options = {}) {
     if (!pt) return null;
-
-    const p = this._getPaper();
-    const zoom = p.view?.zoom || 1;
-    const opts = options || {};
-    const nodeTheme = CAD_THEME.node;
-    const layerManager = this._getLayerManager();
-    const activeLayerId = layerManager ? layerManager.activeLayerId : DEFAULT_LAYER_ID;
-    const layerId = String(opts.layerId || activeLayerId);
-    const colorByLayer = opts.colorByLayer !== undefined ? opts.colorByLayer : true;
-
-    let strokeColor = opts.strokeColor;
-    if (colorByLayer && layerManager) {
-      const layer = layerManager.layers.get(layerId);
-      strokeColor = layer ? layer.color : nodeTheme.defaultStrokeColor;
-    } else if (!strokeColor) {
-      strokeColor = nodeTheme.defaultStrokeColor;
-    }
-
-    const fillColor = opts.fillColor || nodeTheme.defaultFillColor || CAD_THEME.canvas.backgroundColor;
-    const strokeWidth = (nodeTheme.strokeWidthPx || 1.0) / zoom;
-
-    const pointMarker = new p.Path.Circle({
-      center: pt,
-      radius: (nodeTheme.normalRadiusPx || 3.5) / zoom,
-      fillColor,
-      strokeColor,
-      strokeWidth,
-      insert: false
-    });
-
-    pointMarker.data = {
-      isPointEntity: true,
-      layerId,
-      colorByLayer,
-      centerPt: pt.clone(),
-      origFillColor: fillColor,
-      origStrokeColor: colorByLayer ? undefined : strokeColor,
-      origStrokeWidth: strokeWidth
-    };
-
-    return pointMarker;
+    const entity = PointEntity.create(pt, this._buildBaseOptions(options));
+    return entity ? entity.paperItem : null;
   }
 
   createLineEntity(fromPt, toPt, isDynamic = true, baseWidth = 1) {
     if (!fromPt || !toPt || fromPt.getDistance(toPt) < EPSILON) {
       return null;
     }
-
-    const p = this._getPaper();
-    const zoom = p.view?.zoom || 1;
-    const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
-    const defaultColor = CAD_THEME.properties.customFallbackColor;
-
-    const line = new p.Path.Line({
-      from: fromPt,
-      to: toPt,
-      strokeColor: defaultColor,
-      strokeWidth: initialWidth,
-      insert: false
-    });
-
-    line.data = {
-      isDynamicStroke: isDynamic,
-      baseStrokeWidth: baseWidth,
-      origStrokeColor: defaultColor,
-      origStrokeWidth: initialWidth
-    };
-
-    return line;
+    const entity = LineEntity.create(fromPt, toPt, this._buildBaseOptions({ isDynamic, baseWidth }));
+    return entity ? entity.paperItem : null;
   }
 
   createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1) {
     if (!centerPt || isNaN(radius) || radius < EPSILON) {
       return null;
     }
+    const entity = CircleEntity.create(centerPt, radius, this._buildBaseOptions({ isDynamic, baseWidth }));
+    return entity ? entity.paperItem : null;
+  }
 
-    const p = this._getPaper();
-    const zoom = p.view?.zoom || 1;
-    const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
-    const defaultColor = CAD_THEME.properties.customFallbackColor;
-
-    const circlePath = new p.Path.Circle({
-      center: centerPt,
-      radius,
-      strokeColor: defaultColor,
-      strokeWidth: initialWidth,
-      fillColor: null,
-      insert: false
-    });
-
-    circlePath.data = {
-      isCircleEntity: true,
-      isDynamicStroke: isDynamic,
-      baseStrokeWidth: baseWidth,
-      centerPt: centerPt.clone(),
-      radius,
-      origStrokeWidth: initialWidth,
-      origStrokeColor: defaultColor,
-      origFillColor: null
-    };
-
-    return circlePath;
+  createImageEntity(source, options = {}) {
+    if (!source) return null;
+    const entity = ImageEntity.create(source, this._buildBaseOptions(options));
+    return entity ? entity.paperItem : null;
   }
 
   createPathEntity(segments = [], options = {}) {
     const p = this._getPaper();
     const opts = options || {};
+    const baseOpts = this._buildBaseOptions(opts);
+
+    if (Array.isArray(segments) && segments.length >= 2) {
+      if (opts.isSpline) {
+        const entity = SplineEntity.create(segments, baseOpts);
+        return entity ? entity.paperItem : null;
+      }
+      if (opts.isBezier) {
+        const entity = BezierEntity.create(segments, baseOpts);
+        return entity ? entity.paperItem : null;
+      }
+      const entity = PolylineEntity.create(segments, baseOpts);
+      return entity ? entity.paperItem : null;
+    }
+
     const isDynamic = opts.isDynamic !== undefined ? opts.isDynamic : true;
     const baseWidth = opts.baseWidth !== undefined ? opts.baseWidth : 1;
     const zoom = p.view?.zoom || 1;
@@ -153,5 +106,54 @@ export class EntityFactory {
     }
 
     return path;
+  }
+
+  wrapPaperItem(paperItem) {
+    if (!paperItem || typeof paperItem !== 'object') return null;
+    if (paperItem.data?.entity) {
+      return paperItem.data.entity;
+    }
+
+    const p = this._getPaper();
+    const baseOpts = this._buildBaseOptions();
+
+    if (p.Raster && paperItem instanceof p.Raster) {
+      return new ImageEntity(paperItem, baseOpts);
+    }
+
+    if (p.CompoundPath && paperItem instanceof p.CompoundPath) {
+      return new BaseEntity(paperItem, { ...baseOpts, type: 'compound' });
+    }
+
+    if (!(paperItem instanceof p.Path)) {
+      return null;
+    }
+
+    const data = paperItem.data || {};
+    const segCount = paperItem.segments?.length || 0;
+
+    if (data.isPointEntity) {
+      return new PointEntity(paperItem, baseOpts);
+    }
+    if (data.isCircleEntity) {
+      return new CircleEntity(paperItem, baseOpts);
+    }
+    if (data.isSpline && segCount >= SplineEntity.MIN_VERTICES) {
+      return new SplineEntity(paperItem, baseOpts);
+    }
+    if (data.isBezier && segCount >= BezierEntity.MIN_ANCHORS) {
+      return new BezierEntity(paperItem, baseOpts);
+    }
+    if (segCount === 2 && !paperItem.closed && !paperItem.hasHandles?.()) {
+      return new LineEntity(paperItem, baseOpts);
+    }
+    if (segCount >= PolylineEntity.MIN_VERTICES) {
+      if (paperItem.hasHandles?.()) {
+        return new BezierEntity(paperItem, baseOpts);
+      }
+      return new PolylineEntity(paperItem, baseOpts);
+    }
+
+    return null;
   }
 }

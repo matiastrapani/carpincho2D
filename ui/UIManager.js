@@ -2,6 +2,7 @@
  * modules/UIManager.js - Delegación de eventos e interfaz CAD
  */
 import { EntityVisibilityLockCommand } from '../services/commands/cadCommands.js';
+import { getToolCatalogEntry } from '../config/cadCatalog.js';
 
 export class CADUIManager {
   constructor(cadUtils, cadService) {
@@ -375,6 +376,62 @@ export class CADUIManager {
     });
   }
 
+  syncActiveToolUI(toolName) {
+    document.querySelectorAll('.cad-button').forEach((btn) => btn.classList.remove('active'));
+    this.syncOsnapUI(Boolean(this.cadService?.isSnapMasterEnabled), this.cadService?.snapFilters);
+    this.syncGridButtonState(Boolean(this.cadUtils?.isGridVisible));
+    this.syncOrthoButtonState(Boolean(this.cadService?.isOrthoEnabled));
+
+    const uiMeta = getToolCatalogEntry(toolName)?.ui;
+    if (uiMeta?.buttonId) {
+      document.getElementById(uiMeta.buttonId)?.classList.add('active');
+    }
+
+    if (uiMeta?.iconId && uiMeta?.iconName) {
+      const btnEl = uiMeta.buttonId ? document.getElementById(uiMeta.buttonId) : null;
+      const iconEl = document.getElementById(uiMeta.iconId);
+      if (btnEl) btnEl.setAttribute('data-default-tool', toolName);
+      if (iconEl) {
+        iconEl.setAttribute('data-icon', uiMeta.iconName);
+      }
+    }
+  }
+
+  syncOsnapUI(isMasterEnabled, snapFilters = {}) {
+    const btnSnap = document.getElementById('btnSnap');
+    if (btnSnap) btnSnap.classList.toggle('active', Boolean(isMasterEnabled));
+
+    const osnapFilters = [
+      'endpoint',
+      'nearest',
+      'node',
+      'midpoint',
+      'center',
+      'intersection',
+      'perpendicular',
+      'tangent',
+      'quadrant'
+    ];
+    osnapFilters.forEach((filter) => {
+      const chip = document.getElementById(`chip${filter.charAt(0).toUpperCase() + filter.slice(1)}`);
+      if (!chip) return;
+      chip.classList.toggle('disabled', !isMasterEnabled);
+      chip.classList.toggle('active', Boolean(snapFilters[filter]));
+    });
+    const gridChip = document.getElementById('chipGrid');
+    if (gridChip) gridChip.classList.toggle('active', Boolean(snapFilters.grid));
+  }
+
+  syncGridButtonState(isVisible) {
+    const btnGrid = document.getElementById('btnGrid');
+    if (btnGrid) btnGrid.classList.toggle('active', Boolean(isVisible));
+  }
+
+  syncOrthoButtonState(isEnabled) {
+    const btnOrtho = document.getElementById('btnOrtho');
+    if (btnOrtho) btnOrtho.classList.toggle('active', Boolean(isEnabled));
+  }
+
   bringFloatingToolbarToFront() {
     const toolbar = document.getElementById('verticalToolbar');
     if (!toolbar) return;
@@ -711,6 +768,34 @@ export class CADUIManager {
       });
     };
 
+    const triggerVisibilityOrLock = (mode) => {
+      const isHide = mode === 'hide';
+      const commandAction = isHide ? 'hide' : 'lock';
+      const activeMode = this.cadUtils?.currentToolMode;
+      const isCommandRunning = Boolean(activeMode && activeMode !== 'select' && activeMode !== 'pan');
+
+      if (isCommandRunning) {
+        this.cadUtils?.setTool?.('select', { reason: 'cancelled' });
+        this.cadService?.deselectAllEntities?.();
+        this.cadService?.deselectAllSegments?.();
+        this.cadService?.deselectAllHandles?.();
+        this.cadUtils?.selectionRenderEngine?.updateEntitiesStroke?.();
+        this.cadUtils?.selectionRenderEngine?.renderBezierHandles?.();
+        this.cadUtils?.setTool?.(mode);
+        return;
+      }
+
+      const targets = (this.cadService?.selectedEntities || []).filter((ent) =>
+        isHide ? !ent?.data?.isHidden : !ent?.data?.isLocked
+      );
+      if (targets.length > 0) {
+        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, commandAction, this.cadUtils);
+        this.cadService.executeCommand(cmd);
+        return;
+      }
+      this.cadUtils?.setTool?.(mode);
+    };
+
     // 4. Botón Ocultar selección (clic izq) / Desocultar todo (clic der)
     const btnVisibility = document.getElementById('btnHeaderVisibility');
     if (btnVisibility) {
@@ -723,10 +808,7 @@ export class CADUIManager {
 
       btnVisibility.addEventListener('click', (e) => {
         e.preventDefault();
-        const targets = (this.cadService?.selectedEntities || []).filter((ent) => !ent?.data?.isHidden);
-        if (!targets.length) return;
-        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, 'hide', this.cadUtils);
-        this.cadService.executeCommand(cmd);
+        triggerVisibilityOrLock('hide');
       });
 
       btnVisibility.addEventListener('contextmenu', (e) => {
@@ -752,10 +834,7 @@ export class CADUIManager {
 
       btnLock.addEventListener('click', (e) => {
         e.preventDefault();
-        const targets = (this.cadService?.selectedEntities || []).filter((ent) => !ent?.data?.isLocked);
-        if (!targets.length) return;
-        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, 'lock', this.cadUtils);
-        this.cadService.executeCommand(cmd);
+        triggerVisibilityOrLock('lock');
       });
 
       btnLock.addEventListener('contextmenu', (e) => {

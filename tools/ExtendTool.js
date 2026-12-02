@@ -9,6 +9,8 @@ import { ExtendCommand } from '../services/commands/cadCommands.js';
 import { applyPathSegmentsSnapshot } from '../services/commands/EditCommands.js';
 import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 import {
   extrapolateCubicBezier,
   solveBezierFactorForArcLength,
@@ -73,7 +75,7 @@ export class ExtendTool extends BaseTool {
       };
     }
 
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.utils.layerManager?.layers?.get(layerId);
 
     const isColorByLayer = entity.data?.colorByLayer !== false;
@@ -206,23 +208,30 @@ export class ExtendTool extends BaseTool {
   }
 
   _isEntityEditable(item) {
-    if (!item || !this.service.entities.includes(item) || item.closed) return false;
-    if (item.data?.isCircleEntity || item.data?.isPointEntity) return false;
+    const paperItem = BaseEntity.unwrap(item);
+    if (!paperItem || paperItem.closed) return false;
+    const inService = this.service.entities.some(
+      (entry) => BaseEntity.unwrap(entry) === paperItem
+    );
+    if (!inService) return false;
+    if (paperItem.data?.isCircleEntity || paperItem.data?.isPointEntity) return false;
     if (this.utils.layerManager?.isEntityInteractive) {
-      return this.utils.layerManager.isEntityInteractive(item);
+      return this.utils.layerManager.isEntityInteractive(paperItem);
     }
-    const layerId = String(item.data?.layerId || '0');
+    const layerId = String(paperItem.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.utils.layerManager?.layers?.get(layerId);
     return !(layer && (layer.locked || layer.visible === false));
   }
 
   _activatePickedEntity(entity, pickPoint) {
-    if (!entity || !pickPoint) return false;
-    const extendInfo = computeExtendInfo(this.paper, entity, pickPoint);
+    const pathItem = BaseEntity.unwrap(entity);
+    if (!pathItem || !pickPoint) return false;
+    const extendInfo = computeExtendInfo(this.paper, pathItem, pickPoint);
     if (!extendInfo) return false;
 
     this.extendData = extendInfo;
-    this.service.selectEntity(entity, false);
+    const domainEntity = BaseEntity.from(pathItem) || entity;
+    this.service.selectEntity(domainEntity, false);
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
     this.refreshCursorMode();
     this._announceStep();
@@ -556,7 +565,8 @@ export class ExtendTool extends BaseTool {
       handleOut: s.handleOut.clone()
     }));
 
-    const extendCmd = new ExtendCommand(this.service, path, initialControls.segmentsBackup, finalSegments);
+    const targetDomain = BaseEntity.from(path) || path;
+    const extendCmd = new ExtendCommand(this.service, targetDomain, initialControls.segmentsBackup, finalSegments);
     this.service.executeCommand(extendCmd);
     this.extensionCount += 1;
     this.redoCount = 0;
@@ -615,6 +625,19 @@ export class ExtendTool extends BaseTool {
     this.refreshUndoRedoUI();
     this._announceStep();
     return true;
+  }
+
+  onBeforeDocumentMutation(affectedEntities = []) {
+    if (!this.extendData) return;
+    const activePath = BaseEntity.unwrap(this.extendData.path);
+    const affectsTarget = !affectedEntities.length ||
+      affectedEntities.some((ent) => BaseEntity.unwrap(ent) === activePath);
+
+    if (affectsTarget) {
+      this.cancel();
+      this.logTagged(CAD_CATALOG.tools.extend.logs.cancelled);
+      this._announceStep();
+    }
   }
 
   cancel() {

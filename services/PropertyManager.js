@@ -15,6 +15,8 @@ export class PropertyManager {
       strokeWidth: 'BYLAYER', // 'BYLAYER' o número (0, 1, 1.5, 2, 3)
       opacity: 'BYLAYER'      // 'BYLAYER' o número (0..1)
     };
+
+    this.ensureDefaultSettings();
   }
 
   ensureDefaultSettings() {
@@ -44,11 +46,17 @@ export class PropertyManager {
     this._listeners.forEach((listener) => listener(event));
   }
 
+  _resolveItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   /**
    * Aplica la configuración de propiedades por defecto a una nueva entidad.
    * @param {paper.Item} item - Entidad de Paper.js recién creada
    */
-  applyDefaultSettings(item) {
+  applyDefaultSettings(entityOrItem) {
+    const item = this._resolveItem(entityOrItem);
     if (!item) return;
     if (!item.data) item.data = {};
 
@@ -56,12 +64,10 @@ export class PropertyManager {
     const lm = this.utils?.layerManager;
     const activeLayer = lm ? lm.getActiveLayer() : null;
 
-    // 0. Capa activa (Preserva la capa si ya venía definida)
     if (!item.data.layerId) {
       item.data.layerId = activeLayer ? String(activeLayer.id) : '0';
     }
 
-    // 1. Color por defecto
     if (defaults.color === 'BYLAYER' || !defaults.color) {
       item.data.colorByLayer = true;
       delete item.data.origStrokeColor;
@@ -70,7 +76,6 @@ export class PropertyManager {
       item.data.origStrokeColor = defaults.color;
     }
 
-    // 2. Grosor por defecto
     if (defaults.strokeWidth === 'BYLAYER' || defaults.strokeWidth === undefined) {
       item.data.widthByLayer = true;
       delete item.data.baseStrokeWidth;
@@ -79,7 +84,6 @@ export class PropertyManager {
       item.data.baseStrokeWidth = typeof defaults.strokeWidth === 'number' ? defaults.strokeWidth : parseFloat(defaults.strokeWidth) || 0;
     }
 
-    // 3. Opacidad por defecto
     if (defaults.opacity === 'BYLAYER' || defaults.opacity === undefined) {
       item.data.opacityByLayer = true;
       delete item.data.origOpacity;
@@ -93,30 +97,30 @@ export class PropertyManager {
   }
 
   getResolvedColor(entity = null) {
-    if (entity) {
-      // Si la entidad tiene explícitamente un color personalizado, lo devuelve
-      if (entity.data?.colorByLayer === false && entity.data?.origStrokeColor) {
-        return entity.data.origStrokeColor;
+    const item = this._resolveItem(entity);
+    if (item) {
+      if (item.data?.colorByLayer === false && item.data?.origStrokeColor) {
+        return item.data.origStrokeColor;
       }
     } else if (this.defaultSettings.color !== 'BYLAYER') {
       return this.defaultSettings.color;
     }
 
-    // Si es BYLAYER, consulta el color dinámico actual de la capa
-    const layerId = entity?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
+    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
     const layer = this.utils.layerManager?.layers?.get(String(layerId));
     return layer ? layer.color : CAD_THEME.properties.customFallbackColor;
   }
 
   getResolvedOpacity(entity = null) {
-    if (entity) {
-      const isCustomOpacity = entity.data?.opacityByLayer === false
-        || (entity.data?.opacityByLayer === undefined && entity.data?.origOpacity !== undefined);
+    const item = this._resolveItem(entity);
+    if (item) {
+      const isCustomOpacity = item.data?.opacityByLayer === false
+        || (item.data?.opacityByLayer === undefined && item.data?.origOpacity !== undefined);
 
       if (isCustomOpacity) {
-        const raw = entity.data?.origOpacity !== undefined
-          ? Number(entity.data.origOpacity)
-          : (entity.opacity !== undefined ? Number(entity.opacity) : 1);
+        const raw = item.data?.origOpacity !== undefined
+          ? Number(item.data.origOpacity)
+          : (item.opacity !== undefined ? Number(item.opacity) : 1);
         return Number.isNaN(raw) ? 1 : raw;
       }
     } else if (this.defaultSettings.opacity !== 'BYLAYER' && this.defaultSettings.opacity !== undefined) {
@@ -124,25 +128,25 @@ export class PropertyManager {
       return Number.isNaN(rawDefault) ? 1 : rawDefault;
     }
 
-    const layerId = entity?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
+    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
     const layer = this.utils.layerManager?.layers?.get(String(layerId));
     return layer?.opacity !== undefined ? Number(layer.opacity) : 1;
   }
 
   getResolvedStrokeWidth(entity = null) {
-    if (entity) {
-        if (entity.data?.widthByLayer === false && entity.data?.baseStrokeWidth !== undefined) {
-        return entity.data.baseStrokeWidth;
-        }
+    const item = this._resolveItem(entity);
+    if (item) {
+      if (item.data?.widthByLayer === false && item.data?.baseStrokeWidth !== undefined) {
+        return item.data.baseStrokeWidth;
+      }
     } else if (this.defaultSettings.strokeWidth !== 'BYLAYER') {
-        return parseFloat(this.defaultSettings.strokeWidth);
+      return parseFloat(this.defaultSettings.strokeWidth);
     }
 
-    const layerId = entity?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
+    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
     const layer = this.utils.layerManager?.layers?.get(String(layerId));
     const layerWidth = layer?.strokeWidth;
 
-    // Debe retornar layerWidth directo si existe (incluyendo 0), no (layerWidth || 1)
     return layerWidth !== undefined ? layerWidth : 0;
   }
   
@@ -170,7 +174,8 @@ export class PropertyManager {
     const list = Array.isArray(entities) ? entities : [entities];
     const isPerEntitySnapshot = Array.isArray(partialStateOrSnapshots);
 
-    list.forEach((entity, idx) => {
+    list.forEach((rawEntity, idx) => {
+      const entity = this._resolveItem(rawEntity);
       if (!entity) return;
       if (!entity.data) entity.data = {};
 

@@ -397,6 +397,12 @@ export class BaseTool {
     }
   }
 
+  /**
+   * Contrato declarativo previo a mutaciones globales del documento (ocultar/bloquear).
+   * Permite cancelar limpiamente operaciones transaccionales en curso antes de aplicar el cambio.
+   */
+  onBeforeDocumentMutation(_affectedEntities = [], _action = '') {}
+
   completeTool() {
     //this.logTagged(CAD_CATALOG.system?.completed || 'Terminado.');
     this.exitToSelect('completed');

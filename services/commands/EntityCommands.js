@@ -2,6 +2,9 @@
  * services/commands/EntityCommands.js - Comandos de creación e importación de entidades
  */
 
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+
 export class AddEntityCommand {
   constructor(cadService, entity) {
     this.cadService = cadService;
@@ -17,7 +20,7 @@ export class AddEntityCommand {
   }
 
   _getPaper(utils) {
-    return utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.cadService._getPaper ? this.cadService._getPaper() : utils?.paper;
   }
 
   execute() {
@@ -26,26 +29,16 @@ export class AddEntityCommand {
     const utils = this.cadService.utils;
     const layerManager = utils?.layerManager;
     const p = this._getPaper(utils);
-    const drawLayer = utils?.drawLayer || p?.project?.activeLayer;
-    const existingSet = new Set(this.cadService.entities);
 
-    this.entities.forEach((ent) => {
-      if (!existingSet.has(ent)) {
-        this.cadService.entities.push(ent);
-      }
+    this.entities.forEach((rawEnt) => {
+      const paperItem = BaseEntity.unwrap(rawEnt);
+      if (!paperItem) return;
 
-      if (layerManager) {
-        const targetLayerId = String(ent.data?.layerId || layerManager.activeLayerId || '0');
-        layerManager.assignEntityToLayer(ent, targetLayerId);
-      } else if ((!ent.parent || ent.layer !== drawLayer) && drawLayer) {
-        drawLayer.addChild(ent);
-      }
+      this.cadService.registerEntity(rawEnt);
+      this.cadService.restoreEntity(rawEnt);
 
-      if ((p?.Raster && ent instanceof p.Raster) || ent.className === 'Raster') {
-        ent.sendToBack();
-        if (utils?.gridGroup) {
-          utils.gridGroup.sendToBack();
-        }
+      if ((p?.Raster && paperItem instanceof p.Raster) || paperItem.className === 'Raster') {
+        paperItem.sendToBack();
       }
     });
 
@@ -63,17 +56,9 @@ export class AddEntityCommand {
 
     const utils = this.cadService.utils;
     const p = this._getPaper(utils);
-    const setToRemove = new Set(this.entities);
 
-    if (Array.isArray(this.cadService.entities)) {
-      this.cadService.entities = this.cadService.entities.filter((ent) => !setToRemove.has(ent));
-    }
-
-    this.entities.forEach((ent) => {
-      this.cadService.deselectEntity(ent);
-      if (ent && typeof ent.remove === 'function') {
-        ent.remove();
-      }
+    this.entities.forEach((rawEnt) => {
+      this.cadService.removeEntity(rawEnt, { dispose: false });
     });
 
     if (utils?.selectionRenderEngine) {
@@ -114,7 +99,7 @@ export class ImportSVGCommand {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.service._getPaper ? this.service._getPaper() : this.utils?.paper;
   }
 
   execute() {
@@ -127,17 +112,13 @@ export class ImportSVGCommand {
       });
     }
 
-    this.entities.forEach((ent) => {
-      if (!this.service.entities.includes(ent)) this.service.entities.push(ent);
-      const layerId = String(ent.data?.layerId || '0');
-      const layer = layerManager?.layers?.get(layerId);
+    this.entities.forEach((rawEnt) => {
+      const paperItem = BaseEntity.unwrap(rawEnt);
+      if (!paperItem) return;
 
-      if (layer && layer.paperGroup && ent.parent !== layer.paperGroup) {
-        layer.paperGroup.addChild(ent);
-      } else if (!ent.parent && this.utils?.drawLayer) {
-        this.utils.drawLayer.addChild(ent);
-      }
-      ent.visible = true;
+      this.service.registerEntity(rawEnt);
+      this.service.restoreEntity(rawEnt);
+      paperItem.visible = true;
     });
 
     layerManager?.syncZOrder();
@@ -155,11 +136,8 @@ export class ImportSVGCommand {
     const layerManager = this.utils?.layerManager;
     const p = this._getPaper();
 
-    this.entities.forEach((ent) => {
-      if (typeof this.service.deselectEntity === 'function') this.service.deselectEntity(ent);
-      ent.remove();
-      const idx = this.service.entities.indexOf(ent);
-      if (idx !== -1) this.service.entities.splice(idx, 1);
+    this.entities.forEach((rawEnt) => {
+      this.service.removeEntity(rawEnt, { dispose: false });
     });
 
     if (layerManager && this.createdLayers.length > 0) {
@@ -172,7 +150,7 @@ export class ImportSVGCommand {
         }
       });
       if (!layerManager.layers.has(layerManager.activeLayerId)) {
-        layerManager.setActiveLayer(layerManager.layers.keys().next().value || '0');
+        layerManager.setActiveLayer(layerManager.layers.keys().next().value || DEFAULT_LAYER_ID);
       }
     }
 

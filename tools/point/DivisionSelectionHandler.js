@@ -4,15 +4,25 @@
 
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CAD_CATALOG, normalizeCommandKey } from '../../config/cadCatalog.js';
-import { BoxSelectHandler } from '../select/BoxSelectHandler.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { DivideCommand } from '../../services/commands/cadCommands.js';
 import { CommandInputParser } from '../../services/input/CommandInputParser.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class DivisionSelectionHandler {
   constructor(cadService, cadUtils) {
     this.service = cadService;
     this.utils = cadUtils;
-    this.boxSelector = new BoxSelectHandler(cadService, cadUtils);
+    this._activeSetStepFn = null;
+
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+      commandLabel: CAD_CATALOG.tools.divide?.displayName || 'DIVIDIR',
+      entitiesOnly: true,
+      entityFilter: (ent) => this.isEntitySelectable(ent),
+      setPrompt: () => this._onSelectionChanged(),
+      onRefresh: () => this._refreshSelectionView()
+    });
 
     this.step = 'select';
     this.divisionMode = 'count'; // 'count' | 'distance'
@@ -20,12 +30,67 @@ export class DivisionSelectionHandler {
     this.divisionDistance = null;
     this.lastDivisionCount = null;
     this.lastDivisionDistance = null;
-    this.isSelectingBox = false;
-    this.boxStartPoint = null;
 
     this.targetEntities = [];
     this.customStartPoints = new Map();
     this.startPointMarkersGroup = null;
+  }
+
+  _refreshSelectionView() {
+    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    const p = this.utils?.paper;
+    if (p?.view) p.view.update();
+  }
+
+  _onSelectionChanged() {
+    this._clearEditStateAndSync();
+    const count = this.syncTargetsCache().length;
+    if (this.step === 'select' && this._activeSetStepFn) {
+      const prompts = CAD_CATALOG.tools.divide?.prompts;
+      const msg = count > 0 ? prompts?.selectedCount?.(count) : prompts?.select;
+      this._activeSetStepFn(msg, { options: this.getStepOptions() });
+    }
+  }
+
+  bindStepCallback(setStepFn) {
+    this._activeSetStepFn = typeof setStepFn === 'function' ? setStepFn : null;
+  }
+
+  isMenuOpen() {
+    return this.selectionPhase.isMenuOpen();
+  }
+
+  closeMenu() {
+    this.selectionPhase.closeMenu();
+  }
+
+  onMouseDown(event, setStepFn = null) {
+    if (setStepFn) this.bindStepCallback(setStepFn);
+    this.selectionPhase.onMouseDown(event);
+  }
+
+  onMouseMove(event) {
+    this.selectionPhase.onMouseMove(event);
+  }
+
+  onMouseDrag(event) {
+    this.selectionPhase.onMouseDrag(event);
+  }
+
+  onMouseUp(event, setStepFn = null) {
+    if (setStepFn) this.bindStepCallback(setStepFn);
+    this.selectionPhase.onMouseUp(event);
+  }
+
+  onKeyDown(event, { onConfirm } = {}) {
+    return this.selectionPhase.onKeyDown(event, { onConfirm });
+  }
+
+  _isSelected(paperItem) {
+    const targetItem = BaseEntity.unwrap(paperItem);
+    if (!targetItem) return false;
+    return (this.service.selectedEntities || []).some((entry) => BaseEntity.unwrap(entry) === targetItem);
   }
 
   _getPaper() {
@@ -77,7 +142,7 @@ export class DivisionSelectionHandler {
       this.clearStartPointMarkers();
       this.customStartPoints.clear();
       preservedTargets.forEach((ent) => {
-        if (!this.service.selectedEntities.includes(ent)) {
+        if (!this._isSelected(ent)) {
           this.service.selectEntity(ent, true);
         }
       });
@@ -145,6 +210,7 @@ export class DivisionSelectionHandler {
   }
 
   askForDivisionValue(setStepFn) {
+    this.selectionPhase.reset();
     const p = this._getPaper();
     const count = this.syncTargetsCache().length;
     this.step = 'input';
@@ -277,11 +343,12 @@ export class DivisionSelectionHandler {
   }
 
   isEntitySelectable(entity) {
-    if (!entity || entity.data?.isPointEntity || entity.visible === false) {
+    const item = BaseEntity.unwrap(entity);
+    if (!item || item.data?.isPointEntity || item.visible === false) {
       return false;
     }
 
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.utils.layerManager?.layers?.get(layerId);
     if (layer && (layer.locked || layer.visible === false)) {
       return false;
@@ -321,74 +388,10 @@ export class DivisionSelectionHandler {
   }
 
   syncTargetsCache() {
-    this.targetEntities = (this.service.selectedEntities || []).filter((ent) => this.isEntitySelectable(ent));
+    this.targetEntities = (this.service.selectedEntities || [])
+      .map((rawEnt) => BaseEntity.unwrap(rawEnt))
+      .filter((ent) => this.isEntitySelectable(ent));
     return this.targetEntities;
-  }
-
-  toggleEntitySelection(entity) {
-    if (!this.isEntitySelectable(entity)) return false;
-
-    const p = this._getPaper();
-    if (this.service.selectedEntities.includes(entity)) {
-      this.service.deselectEntity(entity);
-    } else {
-      this.service.selectEntity(entity, true);
-    }
-
-    this._clearEditStateAndSync();
-    if (p.view) p.view.update();
-    this.syncTargetsCache();
-    return true;
-  }
-
-  startBox(point) {
-    this.isSelectingBox = true;
-    this.boxStartPoint = point.clone();
-    this.boxSelector.startBox(point);
-  }
-
-  updateBox(currPt) {
-    if (!this.isSelectingBox || !this.boxStartPoint) return;
-
-    const p = this._getPaper();
-    this.boxSelector.updateBox(currPt);
-    if (p.view) p.view.update();
-  }
-
-  finishBox(endPt) {
-    if (!this.isSelectingBox) return false;
-
-    const p = this._getPaper();
-    const zoom = p.view?.zoom || 1;
-    let selectedAny = false;
-
-    if (this.boxSelector.selectionBoxRect && this.boxStartPoint) {
-      if (this.boxStartPoint.getDistance(endPt) >= 3 / zoom) {
-        const boxBounds = this.boxSelector.selectionBoxRect.bounds;
-        const isWindowSelection = endPt.x >= this.boxStartPoint.x;
-        const matched = this.boxSelector.getEntitiesInBox(
-          boxBounds,
-          isWindowSelection,
-          (ent) => this.isEntitySelectable(ent)
-        );
-
-        matched.forEach((entity) => {
-          if (!this.service.selectedEntities.includes(entity)) {
-            this.service.selectEntity(entity, true);
-            selectedAny = true;
-          }
-        });
-        this._clearEditStateAndSync();
-      }
-    }
-
-    this.boxSelector.clean();
-    this.isSelectingBox = false;
-    this.boxStartPoint = null;
-    this.syncTargetsCache();
-
-    if (p.view) p.view.update();
-    return selectedAny;
   }
 
   renderStartPointMarkers() {
@@ -458,7 +461,8 @@ export class DivisionSelectionHandler {
     };
 
     if (snapResult.entity) {
-      const direct = targets.find((t) => t === snapResult.entity || t.children?.includes(snapResult.entity));
+      const snappedItem = BaseEntity.unwrap(snapResult.entity);
+      const direct = targets.find((t) => t === snappedItem || t.children?.includes(snappedItem));
       if (direct && isPointOnTarget(direct)) return direct;
     }
 
@@ -494,14 +498,12 @@ export class DivisionSelectionHandler {
   }
 
   reset() {
-    this.boxSelector.clean();
+    this.selectionPhase.reset();
     this.clearStartPointMarkers();
     this.customStartPoints.clear();
     this.targetEntities = [];
     this.step = 'select';
     this.divisionCount = null;
     this.divisionDistance = null;
-    this.isSelectingBox = false;
-    this.boxStartPoint = null;
   }
 }

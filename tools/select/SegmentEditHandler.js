@@ -5,6 +5,8 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { getShortcutLabel } from '../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SegmentEditHandler {
   constructor(cadService, cadUtils) {
@@ -20,6 +22,12 @@ export class SegmentEditHandler {
     return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
+  _containsItem(list, item) {
+    const raw = BaseEntity.unwrap(item);
+    if (!raw || !Array.isArray(list)) return false;
+    return list.some((entry) => BaseEntity.unwrap(entry) === raw);
+  }
+
   reset() {
     this.utils?.hud?.clearDragRubberBand?.();
     this.session?.reset();
@@ -33,22 +41,23 @@ export class SegmentEditHandler {
   }
 
   tryEnterEditModeOnDoubleClick(targetEntity, isShift, now) {
-    const isDoubleClick = (now - this.lastClickTime) < 350 && this.lastClickEntity === targetEntity;
+    const rawTarget = BaseEntity.unwrap(targetEntity);
+    const isDoubleClick = (now - this.lastClickTime) < 350 && BaseEntity.unwrap(this.lastClickEntity) === rawTarget;
     this.lastClickTime = now;
-    this.lastClickEntity = targetEntity;
+    this.lastClickEntity = rawTarget;
 
     const paperInst = this._getPaper();
-    const isParametric = Boolean(targetEntity?.data?.controller);
-    const isEditablePath = Boolean(paperInst && targetEntity instanceof paperInst.Path && !targetEntity.data?.isPointEntity);
+    const isParametric = Boolean(rawTarget?.data?.controller);
+    const isEditablePath = Boolean(paperInst && rawTarget instanceof paperInst.Path && !rawTarget.data?.isPointEntity);
 
     if (!isDoubleClick || (!isEditablePath && !isParametric)) {
       return false;
     }
 
-    const isTargetInSelection = this.service.selectedEntities.includes(targetEntity);
+    const isTargetInSelection = this._containsItem(this.service.selectedEntities, rawTarget);
     const targetsToEdit = isTargetInSelection
       ? [...this.service.selectedEntities]
-      : [targetEntity];
+      : [rawTarget];
     const append = isShift && this.service.editingEntities.length > 0;
 
     if (!isTargetInSelection && !isShift) {
@@ -61,7 +70,7 @@ export class SegmentEditHandler {
   }
 
   tryDoubleClickSelected(isShift, now) {
-    if (!this.lastClickEntity || !this.service.selectedEntities.includes(this.lastClickEntity)) {
+    if (!this.lastClickEntity || !this._containsItem(this.service.selectedEntities, this.lastClickEntity)) {
       return false;
     }
     return this.tryEnterEditModeOnDoubleClick(this.lastClickEntity, isShift, now);
@@ -78,10 +87,11 @@ export class SegmentEditHandler {
 
     const paperInst = this._getPaper();
 
-    this.service.editingEntities.forEach((entity) => {
+    this.service.editingEntities.forEach((rawEnt) => {
+      const entity = BaseEntity.unwrap(rawEnt);
       if (!entity || entity.visible === false) return;
 
-      const layerId = String(entity.data?.layerId || '0');
+      const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
       const layer = this.utils.layerManager?.layers?.get(layerId);
       if (layer && (layer.locked || layer.visible === false)) return;
 
@@ -166,14 +176,15 @@ export class SegmentEditHandler {
 
   onMouseDown(event, targetItem, hitEntity) {
     const paperInst = this._getPaper();
-    const isAlreadyInEditMode = this.service.editingEntities.includes(targetItem);
-    const isEntityFullySelected = this.service.selectedEntities.includes(targetItem);
+    const rawTarget = BaseEntity.unwrap(targetItem);
+    const isAlreadyInEditMode = this._containsItem(this.service.editingEntities, rawTarget);
+    const isEntityFullySelected = this._containsItem(this.service.selectedEntities, rawTarget);
 
-    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || !(targetItem instanceof paperInst.Path) || targetItem.data?.isPointEntity) {
+    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || !(rawTarget instanceof paperInst.Path) || rawTarget.data?.isPointEntity) {
       return false;
     }
 
-    const location = hitEntity?.location || targetItem.getNearestLocation(event.point);
+    const location = hitEntity?.location || rawTarget.getNearestLocation(event.point);
     if (!location || !location.curve) return false;
 
     return this.selectCurveAndPrepareDrag(
@@ -249,7 +260,7 @@ export class SegmentEditHandler {
       match: (res) => {
         if (!res.item?.data?.segment) return false;
         const parentPath = res.item.data.segment.path;
-        return !(parentPath && this.service.selectedEntities.includes(parentPath));
+        return !(parentPath && this._containsItem(this.service.selectedEntities, parentPath));
       }
     }) : null;
 
@@ -273,7 +284,8 @@ export class SegmentEditHandler {
     );
 
     let hitCurve = null;
-    for (const ent of this.service.editingEntities) {
+    for (const rawEnt of this.service.editingEntities) {
+      const ent = BaseEntity.unwrap(rawEnt);
       if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity) {
         if (ent.bounds && !ent.bounds.intersects(mouseBox)) continue;
         const loc = ent.getNearestLocation(point);

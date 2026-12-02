@@ -4,6 +4,7 @@
 
 import { TransformEntityCommand } from '../../services/commands/cadCommands.js';
 import { MixedDragSession } from './MixedDragSession.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class ParametricGripHandler {
   constructor(cadService, cadUtils) {
@@ -21,7 +22,8 @@ export class ParametricGripHandler {
 
   _isEntityEditableByGrips(entity) {
     if (!entity) return false;
-    return Boolean(this.service.editingEntities?.includes(entity));
+    const domainEntity = BaseEntity.from(entity) || entity;
+    return Boolean(this.service.editingEntities?.includes(domainEntity));
   }
 
   hitTest(point) {
@@ -118,9 +120,11 @@ export class ParametricGripHandler {
       this.utils.selectionRenderEngine.renderBezierHandles();
     }
 
-    const controller = this.activeGripEntity?.data?.controller;
-    if (controller && typeof controller.startTransform === 'function') {
-      controller.startTransform();
+    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    if (typeof target?.startTransform === 'function') {
+      target.startTransform();
+    } else if (typeof target?.data?.controller?.startTransform === 'function') {
+      target.data.controller.startTransform();
     }
   }
 
@@ -133,8 +137,10 @@ export class ParametricGripHandler {
       return true;
     }
 
-    const controller = this.activeGripEntity.data?.controller;
-    if (!controller || typeof controller.onGripDrag !== 'function') {
+    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const hasDomainDrag = typeof target?.onGripDrag === 'function';
+    const controller = target?.data?.controller;
+    if (!hasDomainDrag && (!controller || typeof controller.onGripDrag !== 'function')) {
       return false;
     }
 
@@ -145,15 +151,18 @@ export class ParametricGripHandler {
     const targetPt = this.utils.resolveConstrainedPoint(event.point, {
       fromPoint: isCenterGrip ? this.gripStartPoint : null,
       isShift: isCenterGrip ? isShift : false,
-      excludeEntity: this.activeGripEntity,
-      ignoreEntities: [this.activeGripEntity]
+      excludeEntity: target,
+      ignoreEntities: [target]
     });
 
     this.utils.hud.updateHUD(targetPt);
 
-    controller.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, {
-      isShiftPressed: isShift
-    });
+    const dragOpts = { isShiftPressed: isShift };
+    if (hasDomainDrag) {
+      target.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, dragOpts);
+    } else {
+      controller.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, dragOpts);
+    }
 
     if (this.utils.selectionRenderEngine?.renderBezierHandles) {
       this.utils.selectionRenderEngine.renderBezierHandles();
@@ -169,22 +178,25 @@ export class ParametricGripHandler {
   onMouseUp() {
     if (!this.activeGripEntity || !this.activeGripId) return false;
 
-    const controller = this.activeGripEntity.data?.controller;
-    if (controller && this.session.isConfirmed) {
-      const initialState = typeof controller.getInitialTransformState === 'function'
-        ? controller.getInitialTransformState()
-        : null;
-      const finalState = typeof controller.getTransformState === 'function'
-        ? controller.getTransformState()
-        : null;
+    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const controller = target?.data?.controller;
+    if (this.session.isConfirmed) {
+      const initialState = typeof target?.getInitialTransformState === 'function'
+        ? target.getInitialTransformState()
+        : (controller?.getInitialTransformState?.() || null);
+      const finalState = typeof target?.getTransformState === 'function'
+        ? target.getTransformState()
+        : (controller?.getTransformState?.() || null);
 
       if (initialState && finalState) {
-        const cmd = new TransformEntityCommand(this.service, this.activeGripEntity, initialState, finalState);
+        const cmd = new TransformEntityCommand(this.service, target, initialState, finalState);
         this.service.executeCommand(cmd);
       }
     }
 
-    if (controller && typeof controller.endTransform === 'function') {
+    if (typeof target?.endTransform === 'function') {
+      target.endTransform();
+    } else if (controller && typeof controller.endTransform === 'function') {
       controller.endTransform();
     }
 
@@ -202,9 +214,14 @@ export class ParametricGripHandler {
   cancelDrag() {
     if (!this.activeGripEntity) return false;
 
-    const controller = this.activeGripEntity.data?.controller;
-    if (controller && this.session?.isConfirmed && typeof controller.cancelTransform === 'function') {
-      controller.cancelTransform();
+    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const controller = target?.data?.controller;
+    if (this.session?.isConfirmed) {
+      if (typeof target?.cancelTransform === 'function') {
+        target.cancelTransform();
+      } else if (typeof controller?.cancelTransform === 'function') {
+        controller.cancelTransform();
+      }
     }
 
     this.reset();
@@ -219,8 +236,11 @@ export class ParametricGripHandler {
   }
 
   reset() {
-    const controller = this.activeGripEntity?.data?.controller;
-    if (controller && typeof controller.endTransform === 'function') {
+    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const controller = target?.data?.controller;
+    if (typeof target?.endTransform === 'function') {
+      target.endTransform();
+    } else if (controller && typeof controller.endTransform === 'function') {
       controller.endTransform();
     }
 

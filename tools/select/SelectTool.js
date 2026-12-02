@@ -11,6 +11,7 @@ import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { SelectionDragHandler } from './SelectionDragHandler.js';
 import { EditModeMenuResolver } from './EditModeMenuResolver.js';
 import { SelectKeyHandler } from './SelectKeyHandler.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectTool extends BaseTool {
   constructor(cadService, cadUtils) {
@@ -47,17 +48,24 @@ export class SelectTool extends BaseTool {
     if (paperInst?.view) paperInst.view.update();
   }
 
+  _isEntitySelected(item) {
+    const raw = BaseEntity.unwrap(item);
+    if (!raw) return false;
+    return (this.service.selectedEntities || []).some((entry) => BaseEntity.unwrap(entry) === raw);
+  }
+
   _applyEntitySelection(targetItem, point, isShift, enableDrag = true, nativeEvent = null) {
-    const isAlreadySelected = this.service.selectedEntities.includes(targetItem);
+    const domainEntity = BaseEntity.from(targetItem) || targetItem;
+    const isAlreadySelected = this._isEntitySelected(domainEntity);
 
     if (isShift) {
       if (isAlreadySelected) {
-        this.service.deselectEntity(targetItem);
+        this.service.deselectEntity(domainEntity);
       } else {
-        this.service.selectEntity(targetItem, true);
+        this.service.selectEntity(domainEntity, true);
       }
     } else if (!isAlreadySelected) {
-      this.service.selectEntity(targetItem, false);
+      this.service.selectEntity(domainEntity, false);
     }
 
     if (enableDrag) {
@@ -83,7 +91,7 @@ export class SelectTool extends BaseTool {
 
   _handleOverlappingEntities(hits, event, isShift) {
     if (isShift) {
-      const unselectedHits = hits.filter((h) => !this.service.selectedEntities.includes(h.entity));
+      const unselectedHits = hits.filter((h) => !this._isEntitySelected(h.entity));
 
       if (unselectedHits.length >= 2) {
         const clickPoint = event.point.clone();
@@ -102,7 +110,7 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    const alreadySelectedHit = hits.find((h) => this.service.selectedEntities.includes(h.entity));
+    const alreadySelectedHit = hits.find((h) => this._isEntitySelected(h.entity));
 
     if (alreadySelectedHit) {
       this._applyEntitySelection(alreadySelectedHit.entity, event.point, false, true, event.event);
@@ -168,7 +176,7 @@ export class SelectTool extends BaseTool {
 
     if (hits.length > 0) {
       const alreadySelectedHit = !isShift
-        ? hits.find((h) => this.service.selectedEntities.includes(h.entity))
+        ? hits.find((h) => this._isEntitySelected(h.entity))
         : null;
       const activeHit = alreadySelectedHit || hits[0];
       const targetItem = activeHit.entity;

@@ -7,7 +7,7 @@ import { CADUIManager } from './ui/UIManager.js';
 import { LayerPanelUI } from './ui/LayerPanelUI.js';
 import { PropertyPanelUI } from './ui/PropertyPanelUI.js';
 import { CAD_THEME, applyThemeToDocument } from './config/cadTheme.js';
-import { populateentities } from './services/demoScene.js';
+import { populateEntities } from './services/demoScene.js';
 import { TooltipManager } from './ui/components/TooltipManager.js';
 import { HeaderToolbarComponent } from './ui/components/HeaderToolbarComponent.js';
 
@@ -55,7 +55,7 @@ const onLoadHandler = () => {
   // 4. Cargar entidades iniciales y refrescar visuales
   window.cadUI.init();
   window.canvasViewportManager.initPaper();
-  populateentities(window.cadService);
+  populateEntities(window.cadService);
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {

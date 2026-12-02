@@ -69,6 +69,8 @@ export class PointTool extends BaseTool {
       return;
     }
 
+    this.divisionSelector.bindStepCallback((msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
+
     const validSelected = this.divisionSelector.syncTargetsCache();
     if (validSelected.length > 0) {
       this.divisionSelector.askForDivisionValue((msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
@@ -84,7 +86,6 @@ export class PointTool extends BaseTool {
   onMouseDown(event) {
     if (event.event && event.event.button !== 0) return;
 
-    const p = this.paper;
     const mode = this._resolvePointMode();
 
     if (mode === 'point') {
@@ -103,31 +104,15 @@ export class PointTool extends BaseTool {
     }
 
     if (this.divisionSelector.step === 'select') {
-      const hitEntity = p.project.hitTest(event.point, {
-        stroke: true,
-        fill: true,
-        tolerance: 8 / (p.view.zoom || 1),
-        match: (res) => {
-          const item = this._resolveRootEntity(res.item);
-          return Boolean(item) && this.divisionSelector.isEntitySelectable(item);
-        }
-      });
-
-      const clickedItem = hitEntity ? this._resolveRootEntity(hitEntity.item) : null;
-      if (clickedItem && this.divisionSelector.toggleEntitySelection(clickedItem)) {
-        const count = this.divisionSelector.getTargets().length;
-        this.setStep(CAD_CATALOG.tools.divide.prompts.selectedCount(count), {
-          options: this.divisionSelector.getStepOptions()
-        });
-        return;
-      }
-
-      this.divisionSelector.startBox(event.point);
+      this.divisionSelector.onMouseDown(event, (msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
     }
   }
 
   onMouseDrag(event) {
-    this.divisionSelector.updateBox(event.point);
+    const mode = this._resolvePointMode();
+    if (mode === 'divide' && this.divisionSelector.step === 'select') {
+      this.divisionSelector.onMouseDrag(event);
+    }
   }
 
   onMouseMove(event) {
@@ -145,17 +130,19 @@ export class PointTool extends BaseTool {
       return;
     }
 
+    if (this.divisionSelector.step === 'select') {
+      this.divisionSelector.onMouseMove(event);
+      return;
+    }
+
     this.utils.hud.renderSnapMarker(null, null);
     this.utils.hud.updateHUD(event.point);
   }
 
   onMouseUp(event) {
-    if (this.divisionSelector.isSelectingBox) {
-      this.divisionSelector.finishBox(event.point);
-      const count = this.divisionSelector.getTargets().length;
-      this.setStep(CAD_CATALOG.tools.divide.prompts.selectedCount(count), {
-        options: this.divisionSelector.getStepOptions()
-      });
+    const mode = this._resolvePointMode();
+    if (mode === 'divide' && this.divisionSelector.step === 'select') {
+      this.divisionSelector.onMouseUp(event, (msg, opts) => this._setStepFromLegacyPrompt(msg, opts));
     }
   }
 
@@ -246,6 +233,11 @@ export class PointTool extends BaseTool {
       return true;
     }
 
+    if (this.divisionSelector.isMenuOpen()) {
+      this.divisionSelector.closeMenu();
+      return true;
+    }
+
     const exitWithReason = (reason = 'completed') => (
       reason === 'completed' ? this.completeTool() : this.exitToSelect(reason)
     );
@@ -285,6 +277,28 @@ export class PointTool extends BaseTool {
   onKeyDown(event) {
     const key = event.key || event.code;
     const mode = this._resolvePointMode();
+
+    if (mode === 'divide') {
+      if (key === 'Escape' && this.divisionSelector.isMenuOpen()) {
+        this.divisionSelector.closeMenu();
+        return true;
+      }
+
+      if (this.divisionSelector.step === 'select') {
+        const setStepCb = (msg, opts) => {
+          this.refreshCursorMode();
+          this._setStepFromLegacyPrompt(msg, opts);
+        };
+        const handled = this.divisionSelector.onKeyDown(event, {
+          onConfirm: () => {
+            if (this.divisionSelector.getTargets().length > 0) {
+              this.divisionSelector.askForDivisionValue(setStepCb);
+            }
+          }
+        });
+        if (handled) return true;
+      }
+    }
 
     if (key === 'Enter' || key === 'NumpadEnter') {
       if (mode === 'point') {
@@ -359,15 +373,6 @@ export class PointTool extends BaseTool {
     );
   }
 
-  _resolveRootEntity(item) {
-    let curr = item;
-    while (curr) {
-      if (this.service.entities.includes(curr)) return curr;
-      curr = curr.parent;
-    }
-    return null;
-  }
-
   resetToolState() {
     this.divisionSelector.reset();
     this.lastInsertedPoint = null;
@@ -381,6 +386,7 @@ export class PointTool extends BaseTool {
   }
 
   cleanup() {
+    this.divisionSelector.selectionPhase.cleanup();
     this.resetToolState();
     super.cleanup();
   }

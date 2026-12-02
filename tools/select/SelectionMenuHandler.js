@@ -3,6 +3,8 @@
  */
 
 import { SelectionMenuPopover } from './SelectionMenuPopover.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SelectionMenuHandler {
   constructor(cadService, cadUtils) {
@@ -32,14 +34,24 @@ export class SelectionMenuHandler {
   }
 
   getRootEntity(item) {
+    const entities = this.service.entities || [];
     let current = item;
     while (current) {
-      if (this.service.entities.includes(current)) {
-        return current;
+      for (let i = 0; i < entities.length; i++) {
+        const entry = entities[i];
+        if (BaseEntity.unwrap(entry) === current) {
+          return current;
+        }
       }
       current = current.parent;
     }
     return null;
+  }
+
+  _isItemInList(list, item) {
+    const raw = BaseEntity.unwrap(item);
+    if (!raw) return false;
+    return (list || []).some((entry) => BaseEntity.unwrap(entry) === raw);
   }
 
   _getPaper() {
@@ -62,6 +74,82 @@ export class SelectionMenuHandler {
     const paperInst = this._getPaper();
     if (!paperInst?.project) return [];
 
+    const layerRanks = this._buildLayerPriorityMap();
+    const layerManager = this.utils.layerManager;
+
+    const isInteractiveRoot = (root) => {
+      if (!root || root.visible === false) return false;
+      if (layerManager && !layerManager.isEntityInteractive(root)) return false;
+      if (!layerManager && (root.data?.isHidden || root.data?.isLocked)) return false;
+      return true;
+    };
+
+    const compareByVisualZOrder = (a, b) => {
+      const layerA = String(a.entity.data?.layerId || DEFAULT_LAYER_ID);
+      const layerB = String(b.entity.data?.layerId || DEFAULT_LAYER_ID);
+      const rankA = layerRanks.has(layerA) ? layerRanks.get(layerA) : Number.MAX_SAFE_INTEGER;
+      const rankB = layerRanks.has(layerB) ? layerRanks.get(layerB) : Number.MAX_SAFE_INTEGER;
+
+      if (rankA !== rankB) return rankA - rankB;
+
+      if (a.entity.parent && a.entity.parent === b.entity.parent) {
+        const idxA = typeof a.entity.index === 'number' ? a.entity.index : -1;
+        const idxB = typeof b.entity.index === 'number' ? b.entity.index : -1;
+        if (idxA !== idxB) return idxB - idxA;
+      }
+      if (typeof a.entity.isAbove === 'function' && a.entity.isAbove(b.entity)) return -1;
+      if (typeof b.entity.isAbove === 'function' && b.entity.isAbove(a.entity)) return 1;
+
+      return 0;
+    };
+
+    // 1. Detección directa de rellenos sin tolerancia (prioridad por orden visual/capa)
+    const fillOptions = {
+      stroke: false,
+      fill: true,
+      pixels: false,
+      tolerance: 0,
+      match: (res) => {
+        const root = this.getRootEntity(res.item);
+        if (!isInteractiveRoot(root)) return false;
+        const fill = res.item.fillColor || root.fillColor;
+        return !!(fill && (fill.alpha ?? 1) > 0);
+      }
+    };
+
+    const rawFillHits = typeof paperInst.project.hitTestAll === 'function'
+      ? paperInst.project.hitTestAll(point, fillOptions)
+      : [paperInst.project.hitTest(point, fillOptions)].filter(Boolean);
+
+    const fillMap = new Map();
+    for (const res of rawFillHits) {
+      if (!res?.item) continue;
+      const root = this.getRootEntity(res.item);
+      if (root && !fillMap.has(root)) {
+        fillMap.set(root, { entity: root, hitResult: res });
+      }
+    }
+
+    // Respaldo geométrico exacto para CompoundPath o trazados rellenos donde hitTestAll(tolerance: 0) no devuelve fill
+    const allEntities = this.service.entities || [];
+    for (let i = 0; i < allEntities.length; i++) {
+      const root = BaseEntity.unwrap(allEntities[i]);
+      if (!root || fillMap.has(root) || !isInteractiveRoot(root)) continue;
+      if (root.data?.isPointEntity || (paperInst.Raster && root instanceof paperInst.Raster)) continue;
+
+      const fill = root.fillColor;
+      if (fill && (fill.alpha ?? 1) > 0 && typeof root.contains === 'function' && root.contains(point)) {
+        fillMap.set(root, { entity: root, hitResult: { type: 'fill', item: root, point } });
+      }
+    }
+
+    const fillCandidates = Array.from(fillMap.values());
+    if (fillCandidates.length > 0) {
+      fillCandidates.sort(compareByVisualZOrder);
+      return [fillCandidates[0]];
+    }
+
+    // 2. Comportamiento estándar con tolerancia y desambiguación para trazos sin relleno, puntos e imágenes
     const options = {
       stroke: true,
       fill: true,
@@ -69,11 +157,7 @@ export class SelectionMenuHandler {
       tolerance,
       match: (res) => {
         const root = this.getRootEntity(res.item);
-        if (!root || root.visible === false) return false;
-
-        const layerManager = this.utils.layerManager;
-        if (layerManager && !layerManager.isEntityInteractive(root)) return false;
-        if (!layerManager && (root.data?.isHidden || root.data?.isLocked)) return false;
+        if (!isInteractiveRoot(root)) return false;
 
         if (root instanceof paperInst.Raster || res.item instanceof paperInst.Raster) return true;
         if (root.data?.isPointEntity || res.item.data?.isPointEntity) return true;
@@ -102,11 +186,9 @@ export class SelectionMenuHandler {
     const candidates = Array.from(uniqueMap.values());
     if (candidates.length <= 1) return candidates;
 
-    const layerRanks = this._buildLayerPriorityMap();
-
     candidates.sort((a, b) => {
-      const layerA = String(a.entity.data?.layerId || '0');
-      const layerB = String(b.entity.data?.layerId || '0');
+      const layerA = String(a.entity.data?.layerId || DEFAULT_LAYER_ID);
+      const layerB = String(b.entity.data?.layerId || DEFAULT_LAYER_ID);
       const rankA = layerRanks.has(layerA) ? layerRanks.get(layerA) : Number.MAX_SAFE_INTEGER;
       const rankB = layerRanks.has(layerB) ? layerRanks.get(layerB) : Number.MAX_SAFE_INTEGER;
 
@@ -115,6 +197,14 @@ export class SelectionMenuHandler {
       const isPointA = Boolean(a.entity.data?.isPointEntity);
       const isPointB = Boolean(b.entity.data?.isPointEntity);
       if (isPointA !== isPointB) return isPointA ? -1 : 1;
+
+      const isFillA = a.hitResult?.type === 'fill';
+      const isFillB = b.hitResult?.type === 'fill';
+      if (isFillA !== isFillB) return isFillA ? -1 : 1;
+
+      const distA = a.hitResult?.point ? a.hitResult.point.getDistance(point) : 0;
+      const distB = b.hitResult?.point ? b.hitResult.point.getDistance(point) : 0;
+      if (Math.abs(distA - distB) > 1e-3) return distA - distB;
 
       if (a.entity.parent && a.entity.parent === b.entity.parent) {
         const idxA = typeof a.entity.index === 'number' ? a.entity.index : -1;
@@ -125,16 +215,23 @@ export class SelectionMenuHandler {
       return 0;
     });
 
+    const topCandidate = candidates[0];
+    const isDirectFillHit = topCandidate?.hitResult?.type === 'fill';
+    const topFill = topCandidate?.hitResult?.item?.fillColor || topCandidate?.entity?.fillColor;
+    if (isDirectFillHit && topFill && (topFill.alpha ?? 1) > 0) {
+      return [topCandidate];
+    }
+
     return candidates;
   }
 
   _getEntityDisplayMeta(entity) {
     const paperInst = this._getPaper();
-    const layerId = String(entity.data?.layerId || '0');
+    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.utils.layerManager?.layers?.get(layerId);
 
     const layerName = layer
-      ? ((layer.id === '0' && layer.name === '0') ? 'Capa 0' : layer.name)
+      ? ((layer.id === DEFAULT_LAYER_ID && layer.name === DEFAULT_LAYER_ID) ? 'Capa 0' : layer.name)
       : `Capa ${layerId}`;
 
     let fallbackType = 'Entidad';
@@ -174,7 +271,7 @@ export class SelectionMenuHandler {
       }
       if (hit.entity) {
         const isSelected = Boolean(
-          hit.isSelected ?? this.service.selectedEntities?.includes(hit.entity)
+          hit.isSelected ?? this._isItemInList(this.service.selectedEntities, hit.entity)
         );
         return { raw: hit, ...this._getEntityDisplayMeta(hit.entity), isSelected };
       }
@@ -209,7 +306,7 @@ export class SelectionMenuHandler {
         this.utils.hoveredCurve = null;
         this.utils.selectionRenderEngine?.renderBezierHandles?.();
       }
-      if (this.service.hoveredEntity !== hit.entity) {
+      if (BaseEntity.unwrap(this.service.hoveredEntity) !== hit.entity) {
         this.utils.clearHoverHighlight();
         this.service.hoveredEntity = hit.entity;
         this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
@@ -247,11 +344,11 @@ export class SelectionMenuHandler {
 
     if (targetItem) {
       const isEditingOrSelected =
-        this.service.editingEntities.includes(targetItem) ||
-        this.service.selectedEntities.includes(targetItem);
+        this._isItemInList(this.service.editingEntities, targetItem) ||
+        this._isItemInList(this.service.selectedEntities, targetItem);
 
       if (!isEditingOrSelected) {
-        if (this.service.hoveredEntity !== targetItem) {
+        if (BaseEntity.unwrap(this.service.hoveredEntity) !== targetItem) {
           this.utils.clearHoverHighlight();
           this.service.hoveredEntity = targetItem;
           this.utils.selectionRenderEngine?.updateEntitiesStroke?.();

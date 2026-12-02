@@ -6,6 +6,8 @@ import { BoxSelectHandler } from './BoxSelectHandler.js';
 import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { HandleSelectionHandler } from './HandleSelectionHandler.js';
 import { SegmentEditHandler } from './SegmentEditHandler.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class CommandSelectionHandler {
   constructor(cadService, cadUtils, options = {}) {
@@ -29,7 +31,7 @@ export class CommandSelectionHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.utils?.paper || this.service?.paper || null;
   }
 
   _setPrompt(text) {
@@ -45,8 +47,9 @@ export class CommandSelectionHandler {
   }
 
   _isLayerEditable(entity) {
-    if (!entity || !entity.parent) return false;
-    const layerId = String(entity.data?.layerId || '0');
+    const paperItem = BaseEntity.unwrap(entity);
+    if (!paperItem || !paperItem.parent) return false;
+    const layerId = String(paperItem.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.service.layerManager?.layers?.get(layerId);
     return !layer || (!layer.locked && layer.visible !== false);
   }
@@ -54,6 +57,16 @@ export class CommandSelectionHandler {
   _isEntityAllowed(entity) {
     if (!this._isLayerEditable(entity)) return false;
     return this.entityFilterFn ? Boolean(this.entityFilterFn(entity)) : true;
+  }
+
+  _isEntityInList(list, entity) {
+    const targetItem = BaseEntity.unwrap(entity);
+    if (!targetItem) return false;
+    return (list || []).some((entry) => BaseEntity.unwrap(entry) === targetItem);
+  }
+
+  _toDomainEntity(entity) {
+    return BaseEntity.from(entity) || entity;
   }
 
   hasValidSelection() {
@@ -125,13 +138,13 @@ export class CommandSelectionHandler {
     if (validHits.length > 1) {
       this.selectionMenuHandler.open(event.event, validHits, (chosenHit) => {
         if (chosenHit?.entity) {
-          onPicked?.(chosenHit.entity);
+          onPicked?.(this._toDomainEntity(chosenHit.entity));
         }
       });
       return true;
     }
 
-    onPicked?.(validHits[0].entity);
+    onPicked?.(this._toDomainEntity(validHits[0].entity));
     return true;
   }
 
@@ -139,8 +152,9 @@ export class CommandSelectionHandler {
     if (this.entitiesOnly) return false;
 
     const paperInst = this._getPaper();
-    const isAlreadyInEditMode = this.service.editingEntities.includes(targetItem);
-    const isEntityFullySelected = this.service.selectedEntities.includes(targetItem);
+    const rawItem = BaseEntity.unwrap(targetItem);
+    const isAlreadyInEditMode = this._isEntityInList(this.service.editingEntities, rawItem);
+    const isEntityFullySelected = this._isEntityInList(this.service.selectedEntities, rawItem);
 
     if (
       !isAlreadyInEditMode ||
@@ -181,15 +195,16 @@ export class CommandSelectionHandler {
 
   _toggleOrSelectEntity(target, isShift) {
     if (!this._isEntityAllowed(target)) return;
+    const domainTarget = this._toDomainEntity(target);
 
     if (isShift) {
-      if (this.service.selectedEntities.includes(target)) {
-        this.service.deselectEntity(target);
+      if (this._isEntityInList(this.service.selectedEntities, domainTarget)) {
+        this.service.deselectEntity(domainTarget);
       } else {
-        this.service.selectEntity(target, true);
+        this.service.selectEntity(domainTarget, true);
       }
-    } else if (!this.service.selectedEntities.includes(target)) {
-      this.service.selectEntity(target, true);
+    } else if (!this._isEntityInList(this.service.selectedEntities, domainTarget)) {
+      this.service.selectEntity(domainTarget, true);
     }
 
     this._notifySelectionChanged();
@@ -221,7 +236,7 @@ export class CommandSelectionHandler {
       const hitHandle = this.handleModule.hitTest(event.point);
       if (hitHandle) {
         const segPath = hitHandle.item?.data?.segment?.path || hitHandle.segment?.path;
-        if (!(segPath && this.service.selectedEntities.includes(segPath))) {
+        if (!(segPath && this._isEntityInList(this.service.selectedEntities, segPath))) {
           this.handleModule.onMouseDown(event, hitHandle);
           this.handleModule.reset();
           this.refreshSelectionVisuals();
@@ -243,7 +258,7 @@ export class CommandSelectionHandler {
       }
 
       if (!this.entitiesOnly) {
-        const editingHit = hits.find((h) => this.service.editingEntities.includes(h.entity));
+        const editingHit = hits.find((h) => this._isEntityInList(this.service.editingEntities, h.entity));
         if (editingHit && this._selectEditModeEdge(event.point, editingHit.entity, editingHit.hitResult, isShift)) {
           return;
         }

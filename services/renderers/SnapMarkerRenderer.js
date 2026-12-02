@@ -1,12 +1,14 @@
 /**
- * ui/SnapMarkerRenderer.js - Renderizado vectorial de marcadores OSNAP con contorno exterior configurable
+ * services/renderers/SnapMarkerRenderer.js - Renderizado vectorial de marcadores OSNAP con contorno exterior configurable
  */
 
-import { CAD_THEME } from '../config/cadTheme.js';
+import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class SnapMarkerRenderer {
-  static render(group, point, type, zoom) {
+  static render(group, point, type, zoom, paperInst = null) {
     if (!group || !point || !type || type === 'none') return;
+    const p = paperInst || group?._project?._scope || null;
+    if (!p) throw new Error('SnapMarkerRenderer.render: instancia de Paper.js requerida.');
 
     const {
       snapStrokeColor,
@@ -30,7 +32,6 @@ export class SnapMarkerRenderer {
     const bleed = 0.15 * px;
     const outset = strokeWidth * 0.5 + outlinePx * 0.5 - bleed;
     const outerRingWidth = outlinePx + 2 * bleed;
-    const openOutlineWidth = strokeWidth + 2 * outlinePx;
 
     const bgItems = [];
     const fgItems = [];
@@ -54,15 +55,15 @@ export class SnapMarkerRenderer {
       extraTipPx = outlinePx
     } = {}) => {
       const dir = to.subtract(from);
-      const ext = dir.length > 0 ? dir.normalize(extraTipPx) : new paper.Point(0, 0);
+      const ext = dir.length > 0 ? dir.normalize(extraTipPx) : new p.Point(0, 0);
 
-      const bgLine = new paper.Path.Line(from.subtract(ext), to.add(ext));
+      const bgLine = new p.Path.Line(from.subtract(ext), to.add(ext));
       bgLine.strokeColor = snapBgColor;
       bgLine.strokeWidth = fgWidth + 2 * outlinePx;
       bgLine.strokeCap = 'butt';
       bgItems.push(bgLine);
 
-      const fgLine = new paper.Path.Line(from, to);
+      const fgLine = new p.Path.Line(from, to);
       fgLine.strokeColor = snapStrokeColor;
       fgLine.strokeWidth = fgWidth;
       fgLine.strokeCap = 'butt';
@@ -70,30 +71,30 @@ export class SnapMarkerRenderer {
     };
 
     if (type === 'node') {
-      addClosedOutline(new paper.Path.Circle({ center: point, radius: size * 0.5 + outset }));
-      addClosedForeground(new paper.Path.Circle({ center: point, radius: size * 0.5 }));
-      fgItems.push(new paper.Path.Circle({
+      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5 }));
+      fgItems.push(new p.Path.Circle({
         center: point,
         radius: size * 0.15,
         fillColor: snapStrokeColor
       }));
     } else if (type === 'endpoint') {
-      addClosedOutline(new paper.Path.Rectangle({
+      addClosedOutline(new p.Path.Rectangle({
         center: point,
         size: [size + 2 * outset, size + 2 * outset]
       }));
-      addClosedForeground(new paper.Path.Rectangle({
+      addClosedForeground(new p.Path.Rectangle({
         center: point,
         size: [size, size]
       }));
     } else if (type === 'midpoint') {
       const radius = size * 0.6;
-      addClosedOutline(new paper.Path.RegularPolygon({
+      addClosedOutline(new p.Path.RegularPolygon({
         center: point,
         sides: 3,
         radius: radius + 2 * outset
       }));
-      addClosedForeground(new paper.Path.RegularPolygon({
+      addClosedForeground(new p.Path.RegularPolygon({
         center: point,
         sides: 3,
         radius
@@ -105,25 +106,25 @@ export class SnapMarkerRenderer {
       const tipExt = half * (effectiveExtensionFactor - 1) + outlinePx;
 
       addOpenLine(
-        point.subtract(new paper.Point(half, half)),
-        point.add(new paper.Point(half, half)),
+        point.subtract(new p.Point(half, half)),
+        point.add(new p.Point(half, half)),
         { fgWidth: interWidth, extraTipPx: tipExt }
       );
       addOpenLine(
-        point.subtract(new paper.Point(-half, half)),
-        point.add(new paper.Point(-half, half)),
+        point.subtract(new p.Point(-half, half)),
+        point.add(new p.Point(-half, half)),
         { fgWidth: interWidth, extraTipPx: tipExt }
       );
     } else if (type === 'grid') {
       const r = size * 0.35;
-      bgItems.push(new paper.Path.Circle({ center: point, radius: r + outlinePx, fillColor: snapBgColor }));
-      fgItems.push(new paper.Path.Circle({ center: point, radius: r, fillColor: snapStrokeColor }));
+      bgItems.push(new p.Path.Circle({ center: point, radius: r + outlinePx, fillColor: snapBgColor }));
+      fgItems.push(new p.Path.Circle({ center: point, radius: r, fillColor: snapStrokeColor }));
     } else if (type === 'center') {
-      addClosedOutline(new paper.Path.Circle({ center: point, radius: size * 0.5 + outset }));
-      addClosedForeground(new paper.Path.Circle({ center: point, radius: size * 0.5 }));
+      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5 }));
     } else if (type === 'quadrant') {
       const radius = size * 0.55;
-      const outer = new paper.Path.RegularPolygon({
+      const outer = new p.Path.RegularPolygon({
         center: point,
         sides: 4,
         radius: radius + Math.SQRT2 * outset
@@ -131,47 +132,47 @@ export class SnapMarkerRenderer {
       outer.rotate(45, point);
       addClosedOutline(outer);
 
-      const inner = new paper.Path.RegularPolygon({ center: point, sides: 4, radius });
+      const inner = new p.Path.RegularPolygon({ center: point, sides: 4, radius });
       inner.rotate(45, point);
       addClosedForeground(inner);
     } else if (type === 'perpendicular') {
       const half = size * 0.5;
-      const silhouette = new paper.Path({
+      const silhouette = new p.Path({
         segments: [
-          point.add(new paper.Point(-half - outset, -half - outlinePx)),
-          point.add(new paper.Point(-half - outset, half + outset)),
-          point.add(new paper.Point(half + outlinePx, half + outset)),
-          point.add(new paper.Point(half + outlinePx, half - outset)),
-          point.add(new paper.Point(outset, half - outset)),
-          point.add(new paper.Point(outset, -outset)),
-          point.add(new paper.Point(-half + outset, -outset)),
-          point.add(new paper.Point(-half + outset, -half - outlinePx))
+          point.add(new p.Point(-half - outset, -half - outlinePx)),
+          point.add(new p.Point(-half - outset, half + outset)),
+          point.add(new p.Point(half + outlinePx, half + outset)),
+          point.add(new p.Point(half + outlinePx, half - outset)),
+          point.add(new p.Point(outset, half - outset)),
+          point.add(new p.Point(outset, -outset)),
+          point.add(new p.Point(-half + outset, -outset)),
+          point.add(new p.Point(-half + outset, -half - outlinePx))
         ],
         closed: true
       });
       addClosedOutline(silhouette);
 
-      const innerSquareFill = new paper.Path.Rectangle({
-        from: point.add(new paper.Point(-half, 0)),
-        to: point.add(new paper.Point(0, half)),
+      const innerSquareFill = new p.Path.Rectangle({
+        from: point.add(new p.Point(-half, 0)),
+        to: point.add(new p.Point(0, half)),
         fillColor: snapFillColor,
         strokeColor: null
       });
-      const outerCorner = new paper.Path({
+      const outerCorner = new p.Path({
         segments: [
-          point.add(new paper.Point(-half, -half)),
-          point.add(new paper.Point(-half, half)),
-          point.add(new paper.Point(half, half))
+          point.add(new p.Point(-half, -half)),
+          point.add(new p.Point(-half, half)),
+          point.add(new p.Point(half, half))
         ],
         strokeColor: snapStrokeColor,
         strokeWidth,
         strokeCap: 'butt'
       });
-      const innerCorner = new paper.Path({
+      const innerCorner = new p.Path({
         segments: [
-          point.add(new paper.Point(-half, 0)),
+          point.add(new p.Point(-half, 0)),
           point,
-          point.add(new paper.Point(0, half))
+          point.add(new p.Point(0, half))
         ],
         strokeColor: snapStrokeColor,
         strokeWidth,
@@ -180,11 +181,11 @@ export class SnapMarkerRenderer {
       fgItems.push(innerSquareFill, outerCorner, innerCorner);
     } else if (type === 'tangent') {
       const radius = size * 0.45;
-      addClosedOutline(new paper.Path.Circle({ center: point, radius: radius + outset }));
-      addClosedForeground(new paper.Path.Circle({ center: point, radius }));
+      addClosedOutline(new p.Path.Circle({ center: point, radius: radius + outset }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius }));
       addOpenLine(
-        point.add(new paper.Point(-size * 0.55, -radius)),
-        point.add(new paper.Point(size * 0.55, -radius)),
+        point.add(new p.Point(-size * 0.55, -radius)),
+        point.add(new p.Point(size * 0.55, -radius)),
         { fgWidth: strokeWidth, extraTipPx: outlinePx }
       );
     } else if (type === 'nearest') {
@@ -193,25 +194,25 @@ export class SnapMarkerRenderer {
       const outerX = half + outset + diagOutset;
       const outerY = half + outset;
 
-      const outerBowtie = new paper.Path({
+      const outerBowtie = new p.Path({
         segments: [
-          point.add(new paper.Point(-outerX, -outerY)),
-          point.add(new paper.Point(outerX, -outerY)),
-          point.add(new paper.Point(diagOutset, 0)),
-          point.add(new paper.Point(outerX, outerY)),
-          point.add(new paper.Point(-outerX, outerY)),
-          point.add(new paper.Point(-diagOutset, 0))
+          point.add(new p.Point(-outerX, -outerY)),
+          point.add(new p.Point(outerX, -outerY)),
+          point.add(new p.Point(diagOutset, 0)),
+          point.add(new p.Point(outerX, outerY)),
+          point.add(new p.Point(-outerX, outerY)),
+          point.add(new p.Point(-diagOutset, 0))
         ],
         closed: true
       });
       addClosedOutline(outerBowtie);
 
-      const innerBowtie = new paper.Path({
+      const innerBowtie = new p.Path({
         segments: [
-          point.add(new paper.Point(-half, -half)),
-          point.add(new paper.Point(half, -half)),
-          point.add(new paper.Point(-half, half)),
-          point.add(new paper.Point(half, half))
+          point.add(new p.Point(-half, -half)),
+          point.add(new p.Point(half, -half)),
+          point.add(new p.Point(-half, half)),
+          point.add(new p.Point(half, half))
         ],
         closed: true
       });
