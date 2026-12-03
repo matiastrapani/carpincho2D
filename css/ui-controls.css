@@ -76,6 +76,26 @@
   box-shadow: none !important;
 }
 
+.toolbar-floating.toolbar-floating-front {
+  z-index: 130;
+}
+
+.flyout-menu.flyout-menu-front {
+  z-index: 140;
+}
+
+.console-modal-stacked {
+  z-index: 100;
+}
+
+.popover-overlay-top {
+  z-index: 99999;
+}
+
+.floating-console-stacked {
+  z-index: 150;
+}
+
 /* Menú Flyout */
 .flyout-menu {
   display: none;

@@ -465,12 +465,12 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Criterio de aceptación:** `HUDManager.js` no muta `project.activeLayer`, no contiene literales de capa ni llamadas directas a `document.getElementById('cadCanvas')`.
 
 
-# Backlog de Auditoría — Área 12: Shell UI
+# [OK] Backlog de Auditoría — Área 12: Shell UI
 **Archivos auditados:** `UIManager.js`, `ToolbarComponent.js`, `HeaderToolbarComponent.js`, `IconRenderer.js`, `icons.js`, `styles.css`, `ui-controls.css`, `index.html`.
 
 ---
 
-## [PENDIENTE] UI-01: Modularizar `UIManager.js` (641 líneas) bajo el límite de 350 líneas
+## [OK] UI-01: Modularizar `UIManager.js` (641 líneas) bajo el límite de 350 líneas
 * **Archivos afectados:** `modules/UIManager.js`, nuevos helpers `ui/controllers/ToolbarDockController.js` y `ui/controllers/SidebarLayoutController.js`.
 * **Problema detectado:** `UIManager.js` alcanza 641 líneas (`ARCHITECTURE.md §5`), mezclando bindings de comandos/herramientas con la física de docking de la barra flotante y el layout/colapsado del panel lateral.
 * **Solución requerida:** Extraer la gestión de arrastre/acople/columnas de `#verticalToolbar` a `ToolbarDockController.js` y el colapsado/redimensionamiento horizontal y vertical de `#rightSidebar` a `SidebarLayoutController.js`, manteniendo intacta la API pública de `CADUIManager`.
@@ -486,7 +486,7 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Solución requerida:** Limpiar `#btnCmdOk` o conectarlo a `consoleManager.handleExecute`, corregir `removeEventListener(..., true)` en `cleanup()`, actualizar `#cadCanvas` / `this.cadUtils.paper` y remover referencias a `window.Iconify`.
 * **Criterio de aceptación:** `cleanup()` libera el 100% de listeners globales registrados y no quedan referencias a `window.Iconify`, `#myCanvas` ni `executeCommandLine`.
 
-## [PENDIENTE] UI-03: Cerrar contenedor HTML en `ToolbarComponent.js` y limpiar código muerto en `icons.js`
+## [OK] UI-03: Cerrar contenedor HTML en `ToolbarComponent.js` y limpiar código muerto en `icons.js`
 * **Archivos afectados:** `ui/ToolbarComponent.js`, `icons/icons.js`, `css/styles.css`.
 * **Problema detectado:**
   1. `ToolbarComponent.render()` omite el `</div>` de cierre de la barra inferior de control antes de `#verticalToolbar`.
@@ -495,7 +495,7 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Solución requerida:** Añadir el `</div>` faltante en `ToolbarComponent.js`, eliminar el bloque muerto de `icons.js` y sincronizar `--cad-resizerAccent: #44aa00` en `styles.css`.
 * **Criterio de aceptación:** HTML válido en `ToolbarComponent.render()`, sin variables sin usar en `icons.js` ni valores CSS desincronizados respecto a `cadTheme.js`.
 
-## [PENDIENTE] UI-04: Eliminar confirmación nativa `window.confirm`, inline `oncontextmenu` y `z-index` hardcoded en Shell UI
+## [OK] UI-04: Eliminar confirmación nativa `window.confirm`, inline `oncontextmenu` y `z-index` hardcoded en Shell UI
 * **Archivos y métodos afectados:** `ui/UIManager.js` (`bindHeaderControls`, `bringFloatingToolbarToFront`), `ui/components/HeaderToolbarComponent.js` (`render`), `css/ui-controls.css`.
 * **Problema detectado:**
   1. `UIManager.bindHeaderControls()` invoca `window.confirm(...)` directamente al pulsar `#btnHeaderNew`, acoplando la lógica de confirmación a un diálogo bloqueante nativo en lugar de delegarlo a un modal/callback de UI o al flujo de consola.

@@ -147,6 +147,7 @@ export class CADToolbarComponent {
         <!-- Slot reservado para la Consola Fija -->
         <div id="fixedConsoleSlot" class="w-full"></div>
       </div>
+    </div>
 
 
 
@@ -655,6 +656,7 @@ export class CADToolbarComponent {
 
 
         </div>
+      </div>
     `;
   }
 }

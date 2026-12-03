@@ -417,14 +417,3 @@ export const LUCIDE_PATHS = {
   `,
   
 };
-
-const ICON_REGISTRY = {};
-
-for (const [name, paths] of Object.entries(CUSTOM_ICONS)) {
-  const key = name.startsWith('custom:') ? name : `custom:${name}`;
-  ICON_REGISTRY[key] = {
-    width: 96,
-    height: 96,
-    body: `<g fill="none" stroke="currentColor" stroke-width="5" stroke-miterlimit="79.8403">${paths}</g>`
-  };
-}

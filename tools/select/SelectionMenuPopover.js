@@ -21,9 +21,8 @@ export class SelectionMenuPopover {
     this.wasDismissedRecently = false;
 
     const menu = document.createElement('div');
-    menu.className = 'bg-[#17171c] border border-[#27272a] rounded shadow-2xl py-1 min-w-[190px] max-w-[280px] select-none text-zinc-200';
+    menu.className = 'popover-overlay-top bg-[#17171c] border border-[#27272a] rounded shadow-2xl py-1 min-w-[190px] max-w-[280px] select-none text-zinc-200';
     menu.style.position = 'fixed';
-    menu.style.zIndex = '99999';
     menu.style.fontFamily = "'Inter', sans-serif";
 
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((evtName) => {

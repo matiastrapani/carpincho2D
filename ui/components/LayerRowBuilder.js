@@ -269,7 +269,7 @@ export class LayerRowBuilder {
     let dropdown = existing;
     if (!dropdown) {
       dropdown = document.createElement('div');
-      dropdown.className = 'cad-custom-dropdown hidden bg-[#17171c] rounded-b shadow-2xl max-h-48 overflow-y-auto py-1 border border-[#27272a] border-t-0';
+      dropdown.className = 'cad-custom-dropdown popover-overlay-top hidden bg-[#17171c] rounded-b shadow-2xl max-h-48 overflow-y-auto py-1 border border-[#27272a] border-t-0';
       dropdown._triggerEl = triggerBtn;
       comboEl._strokeDropdown = dropdown;
       this._dropdowns.add(dropdown);
@@ -304,7 +304,6 @@ export class LayerRowBuilder {
       dropdown.style.top = `${rect.bottom}px`;
       dropdown.style.left = `${rect.left}px`;
       dropdown.style.width = `${rect.width}px`;
-      dropdown.style.zIndex = '99999';
     };
 
     updatePosition();

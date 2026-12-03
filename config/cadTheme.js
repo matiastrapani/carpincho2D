@@ -126,7 +126,7 @@ export const CAD_THEME = {
     bgHover: '#27272a',
     bgActiveChip: '#32323c',
     borderSubtle: '#2f2f38',
-    textBase: '#94a3b8',
+    textBase: '#bbbbbb',
     textMuted: '#aaaaaa',
     textDisabled: '#666666', //#3c3c44
     textBright: '#ffffff',

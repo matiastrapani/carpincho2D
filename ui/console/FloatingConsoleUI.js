@@ -29,7 +29,7 @@ export class FloatingConsoleUI {
 
     const modalHTML = `
       <!-- Contenedor del Modal Flotante -->
-      <div id="cmdConsoleModal" class="hidden fixed inset-0 z-[100] pointer-events-none">
+      <div id="cmdConsoleModal" class="hidden fixed inset-0 pointer-events-none">
         <div id="cmdConsoleWindow" 
              class="cad-panel w-[800px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
              style="background-color: #1e1e24 !important; box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 0.70) !important;">
@@ -230,8 +230,11 @@ export class FloatingConsoleUI {
     const modal = this.modal || document.getElementById('cmdConsoleModal');
     const win = this.window || document.getElementById('cmdConsoleWindow');
 
-    if (modal) modal.style.zIndex = '150';
-    if (win) win.style.zIndex = '150';
+    if (modal) modal.classList.add('floating-console-stacked');
+    if (win) win.classList.add('floating-console-stacked');
+
+    document.getElementById('verticalToolbar')?.classList.remove('toolbar-floating-front');
+    document.querySelectorAll('.flyout-menu').forEach((m) => m.classList.remove('flyout-menu-front'));
 
     if (typeof this.onBringToFront === 'function') {
       this.onBringToFront({ modal, win });

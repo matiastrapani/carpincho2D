@@ -42,11 +42,11 @@ export class HeaderToolbarComponent {
 
       <div class="flat-divider h-4 mx-1"></div>
 
-      <button id="btnHeaderVisibility" class="cad-button cad-button-square h-8 w-8 tooltip-bottom tooltip-align-left" oncontextmenu="return false;">
+      <button id="btnHeaderVisibility" class="cad-button cad-button-square h-8 w-8 tooltip-bottom tooltip-align-left">
         <span class="iconify text-lg translate-y-[1px]" data-icon="lucide:eye-closed"></span>
       </button>
 
-      <button id="btnHeaderLock" class="cad-button cad-button-square h-8 w-8 tooltip-bottom tooltip-align-left" oncontextmenu="return false;">
+      <button id="btnHeaderLock" class="cad-button cad-button-square h-8 w-8 tooltip-bottom tooltip-align-left">
         <span class="iconify text-lg" data-icon="lucide:lock"></span>
       </button>
     `;
