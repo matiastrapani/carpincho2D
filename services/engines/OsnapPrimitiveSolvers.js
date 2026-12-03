@@ -3,6 +3,8 @@
  * (Círculos, Puntos y Contornos de Rasters) sin dependencias globales.
  */
 
+const rasterContourCache = new WeakMap();
+
 function requirePaper(paperInst, caller) {
   if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
   return paperInst;
@@ -12,9 +14,37 @@ export function getCircleRadius(circle) {
   return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
 }
 
+function getRasterSignature(raster) {
+  const w = raster.width || 0;
+  const h = raster.height || 0;
+  const mVals = Array.isArray(raster.matrix?.values) ? raster.matrix.values.join(',') : '';
+  const b = raster.bounds;
+  const bKey = b ? `${b.x},${b.y},${b.width},${b.height}` : '';
+  return `${w}x${h}|${mVals}|${bKey}`;
+}
+
 export function buildRasterContourPath(paperInst, raster) {
   if (!raster) return null;
   const p = requirePaper(paperInst, 'buildRasterContourPath');
+  const signature = getRasterSignature(raster);
+  const cached = rasterContourCache.get(raster);
+
+  if (cached && cached.signature === signature && cached.path) {
+    return cached.path;
+  }
+
+  if (cached?.path) {
+    cached.path.remove();
+  }
+
+  const contourPath = createRasterContourPath(p, raster);
+  if (contourPath) {
+    rasterContourCache.set(raster, { signature, path: contourPath });
+  }
+  return contourPath;
+}
+
+function createRasterContourPath(p, raster) {
 
   if (raster.width && raster.height && raster.matrix) {
     const halfW = raster.width / 2;

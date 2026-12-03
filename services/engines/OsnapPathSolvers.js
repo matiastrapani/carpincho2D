@@ -28,6 +28,7 @@ export function collectPathGeometryCandidates({
   mousePoint,
   snapRadius
 }) {
+  const p = requirePaper(paperInst, 'collectPathGeometryCandidates');
   const candidates = [];
 
   if (snapFilters.endpoint) {
@@ -64,7 +65,7 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.quadrant) {
     snapTargets.forEach((path) => {
-      const quadCandidates = getCurveQuadrantCandidates(paperInst, path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);
+      const quadCandidates = getCurveQuadrantCandidates(p, path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);
       if (quadCandidates.length > 0) {
         quadCandidates.forEach((c) => {
           candidates.push(c.entity ? c : { ...c, entity: path });
@@ -138,7 +139,7 @@ export function collectIntersectionCandidates({
       const entB = intersectionTargets[j];
       if (!entA || !entB || entA === entB) continue;
       if (draggedPath && (entA === draggedPath || entB === draggedPath)) continue;
-      if (!entA.bounds.expand(1e-3).intersects(entB.bounds)) continue;
+      if (!entA.bounds || !entB.bounds || !entA.bounds.expand(1e-3).intersects(entB.bounds)) continue;
 
       const isCircleA = Boolean(entA.data?.isCircleEntity);
       const isCircleB = Boolean(entB.data?.isCircleEntity);

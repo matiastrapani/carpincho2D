@@ -45,11 +45,11 @@ export class CreateLayerCommand {
 export class SetActiveLayerCommand {
   constructor(layerManager, oldLayerId, newLayerId) {
     this.manager = layerManager;
-    this.oldLayerId = oldLayerId;
-    this.newLayerId = newLayerId;
+    this.oldLayerId = oldLayerId != null ? String(oldLayerId) : null;
+    this.newLayerId = newLayerId != null ? String(newLayerId) : null;
 
     // Guardar estados previos para deshacer con precisión
-    const targetLayer = this.manager.layers.get(newLayerId);
+    const targetLayer = this.manager.layers.get(this.newLayerId);
     this.wasVisible = targetLayer ? targetLayer.visible : true;
     this.wasLocked = targetLayer ? targetLayer.locked : false;
   }

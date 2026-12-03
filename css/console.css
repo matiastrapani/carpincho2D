@@ -87,9 +87,9 @@
 #cmdInputFloating,
 #fixedConsoleSlot input[type="text"],
 .command-input {
-  background-color: var(--cad-bg-input) !important;
-  color: #f4f4f5 !important;
-  border: none !important;
+  background-color: var(--cad-bg-input);
+  color: #f4f4f5;
+  border: none;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
@@ -97,8 +97,8 @@
 #cmdInputFloating:focus,
 #fixedConsoleSlot input[type="text"]:focus,
 .command-input:focus {
-  background-color: var(--cad-bg-input) !important;
-  color: #ffffff !important;
+  background-color: var(--cad-bg-input);
+  color: #ffffff;
 }
 
 #fixedConsoleLogArea {
@@ -107,8 +107,8 @@
 
 #fixedConsoleResizer:hover #fixedConsoleResizerVisual,
 #fixedConsoleResizer.is-dragging #fixedConsoleResizerVisual {
-  background-color: var(--cad-resizerAccent) !important;
-  height: 3px !important;
+  background-color: var(--cad-resizerAccent);
+  height: 3px;
 }
 
 #cmdConsoleLog::-webkit-scrollbar,

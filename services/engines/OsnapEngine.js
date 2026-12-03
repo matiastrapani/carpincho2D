@@ -26,7 +26,7 @@ export class OsnapEngine {
   }
 
   _getPaper() {
-    const p = this.paper || this.service._getPaper?.() || this.service.paper || this.service.utils?.paper || null;
+    const p = this.paper || this.service.paper || this.service.utils?.paper || null;
     if (!p) throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
     this.paper = p;
     return p;
@@ -197,7 +197,6 @@ export class OsnapEngine {
           }
         }
       } finally {
-        rasterContourMap.forEach((contour) => contour.remove());
         rasterContourMap.clear();
       }
 

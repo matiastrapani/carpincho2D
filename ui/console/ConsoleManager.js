@@ -20,7 +20,9 @@ export class ConsoleManager {
     this._skipNextToolEcho = false;
 
     this.fixedUI = new FixedConsoleUI(slotId);
-    this.floatingUI = new FloatingConsoleUI();
+    this.floatingUI = new FloatingConsoleUI({
+      canvasEl: this.utils?.canvasElement || null
+    });
     this.renderer = new ConsoleLogRenderer(this.fixedUI, this.floatingUI, {
       getCommandTag: () => this._getActiveCommandTag(),
       onStateChange: (nextState) => { this.state = nextState; },
@@ -68,6 +70,9 @@ export class ConsoleManager {
     this.utils = cadUtils;
     if (this.utils && typeof this.utils.setConsoleManager === 'function') {
       this.utils.setConsoleManager(this);
+    }
+    if (this.floatingUI && this.utils?.canvasElement) {
+      this.floatingUI.canvasEl = this.utils.canvasElement;
     }
   }
 
@@ -208,16 +213,10 @@ export class ConsoleManager {
   }
 
   _executeCatalogCommand(commandId, isCommandRunning) {
-    if (commandId === 'undo') {
-      this.triggerUndo();
-      this.lastCommand = CAD_CATALOG.commands.undo.displayName;
-      this.focusInput();
-      return;
-    }
-
-    if (commandId === 'redo') {
-      this.triggerRedo();
-      this.lastCommand = CAD_CATALOG.commands.redo.displayName;
+    if (commandId === 'undo' || commandId === 'redo') {
+      if (commandId === 'undo') this.triggerUndo();
+      else this.triggerRedo();
+      this.lastCommand = CAD_CATALOG.commands[commandId].displayName;
       this.focusInput();
       return;
     }
@@ -369,8 +368,11 @@ export class ConsoleManager {
 
     if (isCommandRunning) {
       this.utils.setTool('select', { reason: 'cancelled' });
-      const canvas = this.utils.canvasElement || document.getElementById('cadCanvas');
-      if (canvas) canvas.focus();
+      if (typeof this.utils.focusCanvas === 'function') {
+        this.utils.focusCanvas();
+      } else {
+        this.utils.canvasElement?.focus?.();
+      }
       return;
     }
 
@@ -380,10 +382,14 @@ export class ConsoleManager {
     this.utils.service?.deselectAllEntities?.();
     this.utils.service?.deselectAllSegments?.();
     this.utils.service?.deselectAllHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.paper?.view?.update();
+    this._refreshSelectionVisuals();
     this.setPrompt('Comando:');
+  }
+
+  _refreshSelectionVisuals() {
+    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
+    this.utils?.paper?.view?.update?.();
   }
 
   _runHistoryAction(direction) {
@@ -398,9 +404,7 @@ export class ConsoleManager {
       this.utils.currentToolMode !== 'pan';
 
     if (isCommandRunning && typeof toolHook === 'function' && toolHook.call(activeTool)) {
-      this.utils.selectionRenderEngine?.updateEntitiesStroke();
-      this.utils.selectionRenderEngine?.renderBezierHandles();
-      this.utils.paper?.view?.update();
+      this._refreshSelectionVisuals();
       this.utils.uiManager?.updateUndoRedoUI?.();
       this.focusInput();
       return true;
@@ -414,9 +418,7 @@ export class ConsoleManager {
       ? Boolean(this.utils.service?.undo())
       : Boolean(this.utils.service?.redo());
 
-    this.utils.selectionRenderEngine?.updateEntitiesStroke();
-    this.utils.selectionRenderEngine?.renderBezierHandles();
-    this.utils.paper?.view?.update();
+    this._refreshSelectionVisuals();
     return changed;
   }
 

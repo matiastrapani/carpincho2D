@@ -451,7 +451,6 @@ export class BaseTool {
     // 3. Ejecutar un único comando de historial (inserta en entities, asigna capa y actualiza Z-Order)
     const cmd = new CommandClass(this.service, entity);
     this.service.executeCommand(cmd);
-
     // 4. Sincronizar renderizado
     if (!this.utils.selectionRenderEngine) {
       throw new Error('cadUtils.selectionRenderEngine no está disponible.');

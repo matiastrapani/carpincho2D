@@ -158,6 +158,29 @@ export class SelectionManager {
     }
   }
 
+  selectAll() {
+    const entities = this.service?.entities;
+    if (!Array.isArray(entities)) return [];
+
+    this._invalidateViewportCache();
+
+    const selectable = entities.filter((ent) => {
+      const domain = this._resolveEntity(ent);
+      const paperItem = this._resolvePaperItem(domain);
+      if (!domain || !paperItem || !paperItem.visible) return false;
+      return domain.isInteractive;
+    });
+
+    this.editingEntities = [];
+    this.selectedSegments = [];
+    this.selectedHandles = [];
+    this._selectedEntities = [...selectable];
+
+    this._refreshRender({ stroke: true, handles: true, updateView: true });
+    this._notify();
+    return this._selectedEntities;
+  }
+
   deselectAllEntities() {
     this._selectedEntities = [];
     this.selectedSegments = [];

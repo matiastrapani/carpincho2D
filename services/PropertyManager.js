@@ -64,8 +64,10 @@ export class PropertyManager {
     const lm = this.utils?.layerManager;
     const activeLayer = lm ? lm.getActiveLayer() : null;
 
-    if (!item.data.layerId) {
-      item.data.layerId = activeLayer ? String(activeLayer.id) : '0';
+    if (activeLayer && (!item.data.layerId || item.data.layerId === '0')) {
+      item.data.layerId = String(activeLayer.id);
+    } else if (!item.data.layerId) {
+      item.data.layerId = '0';
     }
 
     if (defaults.color === 'BYLAYER' || !defaults.color) {

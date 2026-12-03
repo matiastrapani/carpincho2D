@@ -2,12 +2,19 @@
  * ui/console/FloatingConsoleUI.js - Modal Emergente de Consola Flotante [F2]
  * Estilo minimalista sincronizado con la barra de herramientas (#1e1e24) y sombra sutil.
  */
+import { FloatingWindowBehavior } from './FloatingWindowBehavior.js';
+
 export class FloatingConsoleUI {
-  constructor() {
+  constructor({ canvasEl = null, onBringToFront = null } = {}) {
     this.isOpen = false;
+    this.canvasEl = canvasEl;
+    this.onBringToFront = onBringToFront;
+    this._focusTimerId = null;
 
     this._onWindowResize = this._handleWindowResize.bind(this);
     this._onDocumentClick = this._handleDocumentClick.bind(this);
+    this._onCloseClick = this._handleCloseClick.bind(this);
+    this._onWrapperClick = this._handleWrapperClick.bind(this);
 
     this.render();
     this.initDOM();
@@ -75,16 +82,19 @@ export class FloatingConsoleUI {
     this.input = document.getElementById('cmdInputFloating');
   }
 
-  initEvents() {
-    this.btnClose?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.hide();
-    });
+  _handleCloseClick(e) {
+    e.stopPropagation();
+    this.hide();
+  }
 
-    this.inputWrapper?.addEventListener('click', (e) => {
-      if (e.target.closest('.cmd-option')) return;
-      this.input?.focus({ preventScroll: true });
-    });
+  _handleWrapperClick(e) {
+    if (e.target.closest('.cmd-option')) return;
+    this.input?.focus({ preventScroll: true });
+  }
+
+  initEvents() {
+    this.btnClose?.addEventListener('click', this._onCloseClick);
+    this.inputWrapper?.addEventListener('click', this._onWrapperClick);
 
     this._onBringToFrontPointerDown = (e) => {
       if (e.target.closest('#cmdConsoleWindow')) {
@@ -131,7 +141,7 @@ export class FloatingConsoleUI {
 
     const viewportW = document.documentElement.clientWidth;
     const viewportH = document.documentElement.clientHeight;
-    const canvasEl = document.getElementById('cadCanvas');
+    const canvasEl = this.canvasEl || document.getElementById('cadCanvas');
     const canvasRect = canvasEl ? canvasEl.getBoundingClientRect() : null;
 
     const areaLeft = canvasRect && canvasRect.width > 0 ? canvasRect.left : 0;
@@ -171,122 +181,20 @@ export class FloatingConsoleUI {
   }
 
   initDraggable() {
-    if (!this.header || !this.window) return;
-
-    this.header.addEventListener('pointerdown', (e) => {
-      if (e.target === this.btnClose || this.btnClose?.contains(e.target)) return;
-      if (e.button !== 0) return;
-
-      e.preventDefault();
-
-      try {
-        this.header.setPointerCapture(e.pointerId);
-      } catch (_) {}
-
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const initialLeft = this.window.offsetLeft;
-      const initialTop = this.window.offsetTop;
-
-      const onPointerMove = (moveEvt) => {
-        const viewportW = document.documentElement.clientWidth;
-        const viewportH = document.documentElement.clientHeight;
-
-        const isInside = (
-          moveEvt.clientX >= 0 &&
-          moveEvt.clientX <= viewportW &&
-          moveEvt.clientY >= 0 &&
-          moveEvt.clientY <= viewportH
-        );
-
-        if (isInside) {
-          this.window.style.left = `${initialLeft + (moveEvt.clientX - startX)}px`;
-          this.window.style.top = `${initialTop + (moveEvt.clientY - startY)}px`;
-        }
-      };
-
-      const stopDrag = (upEvt) => {
-        try {
-          this.header.releasePointerCapture(upEvt.pointerId);
-        } catch (_) {}
-        this.header.removeEventListener('pointermove', onPointerMove);
-        this.header.removeEventListener('pointerup', stopDrag);
-        this.header.removeEventListener('pointercancel', stopDrag);
-      };
-
-      this.header.addEventListener('pointermove', onPointerMove);
-      this.header.addEventListener('pointerup', stopDrag);
-      this.header.addEventListener('pointercancel', stopDrag);
+    this._windowBehavior?.destroy();
+    this._windowBehavior = new FloatingWindowBehavior({
+      windowEl: this.window,
+      headerEl: this.header,
+      ignoreTargetFn: (target) => target === this.btnClose || Boolean(this.btnClose?.contains(target)),
+      minW: 340,
+      minH: 200
     });
   }
 
   initResizers() {
-    if (!this.window) return;
-    const handles = this.window.querySelectorAll('.resize-handle');
-
-    handles.forEach((handle) => {
-      handle.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-
-        try {
-          handle.setPointerCapture(e.pointerId);
-        } catch (_) {}
-
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const startW = this.window.offsetWidth;
-        const startH = this.window.offsetHeight;
-        const startL = this.window.offsetLeft;
-        const startT = this.window.offsetTop;
-
-        const minW = 340;
-        const minH = 200;
-
-        const isN = handle.classList.contains('handle-n') || handle.classList.contains('handle-nw') || handle.classList.contains('handle-ne');
-        const isS = handle.classList.contains('handle-s') || handle.classList.contains('handle-sw') || handle.classList.contains('handle-se');
-        const isW = handle.classList.contains('handle-w') || handle.classList.contains('handle-nw') || handle.classList.contains('handle-sw');
-        const isE = handle.classList.contains('handle-e') || handle.classList.contains('handle-ne') || handle.classList.contains('handle-se');
-
-        const onPointerMove = (moveEvt) => {
-          const deltaX = moveEvt.clientX - startX;
-          const deltaY = moveEvt.clientY - startY;
-
-          let newW = startW, newH = startH, newL = startL, newT = startT;
-
-          if (isE) newW = Math.max(minW, startW + deltaX);
-          if (isS) newH = Math.max(minH, startH + deltaY);
-
-          if (isW) {
-            newW = Math.max(minW, startW - deltaX);
-            newL = startL + (startW - newW);
-          }
-          if (isN) {
-            newH = Math.max(minH, startH - deltaY);
-            newT = startT + (startH - newH);
-          }
-
-          this.window.style.width = `${newW}px`;
-          this.window.style.height = `${newH}px`;
-          this.window.style.left = `${newL}px`;
-          this.window.style.top = `${newT}px`;
-        };
-
-        const stopResize = (upEvt) => {
-          try {
-            handle.releasePointerCapture(upEvt.pointerId);
-          } catch (_) {}
-          handle.removeEventListener('pointermove', onPointerMove);
-          handle.removeEventListener('pointerup', stopResize);
-          handle.removeEventListener('pointercancel', stopResize);
-        };
-
-        handle.addEventListener('pointermove', onPointerMove);
-        handle.addEventListener('pointerup', stopResize);
-        handle.addEventListener('pointercancel', stopResize);
-      });
-    });
+    if (!this._windowBehavior) {
+      this.initDraggable();
+    }
   }
 
   clampToViewport() {
@@ -325,12 +233,10 @@ export class FloatingConsoleUI {
     if (modal) modal.style.zIndex = '150';
     if (win) win.style.zIndex = '150';
 
-    const toolbar = document.getElementById('verticalToolbar');
-    if (toolbar && toolbar.classList.contains('toolbar-floating')) {
-      toolbar.style.zIndex = '100';
-      toolbar.querySelectorAll('.flyout-menu').forEach((m) => {
-        m.style.zIndex = '110';
-      });
+    if (typeof this.onBringToFront === 'function') {
+      this.onBringToFront({ modal, win });
+    } else if (typeof document !== 'undefined') {
+      document.dispatchEvent(new CustomEvent('cad:panel-focus', { detail: { panel: 'floatingConsole', modal, win } }));
     }
   }
 
@@ -341,7 +247,11 @@ export class FloatingConsoleUI {
     this.bringToFront();
     this.centerInViewport();
     this.scrollToBottom();
-    setTimeout(() => this.input?.focus(), 50);
+    if (this._focusTimerId) clearTimeout(this._focusTimerId);
+    this._focusTimerId = setTimeout(() => {
+      this._focusTimerId = null;
+      this.input?.focus();
+    }, 50);
   }
 
   hide() {
@@ -363,7 +273,15 @@ export class FloatingConsoleUI {
   }
 
   destroy() {
+    if (this._focusTimerId) {
+      clearTimeout(this._focusTimerId);
+      this._focusTimerId = null;
+    }
+    this._windowBehavior?.destroy();
+    this._windowBehavior = null;
     this.unbindInputSync();
+    this.btnClose?.removeEventListener('click', this._onCloseClick);
+    this.inputWrapper?.removeEventListener('click', this._onWrapperClick);
     window.removeEventListener('resize', this._onWindowResize);
     document.removeEventListener('click', this._onDocumentClick);
     document.removeEventListener('pointerdown', this._onBringToFrontPointerDown, true);

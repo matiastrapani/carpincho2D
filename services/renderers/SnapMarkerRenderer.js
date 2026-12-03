@@ -7,7 +7,7 @@ import { CAD_THEME } from '../../config/cadTheme.js';
 export class SnapMarkerRenderer {
   static render(group, point, type, zoom, paperInst = null) {
     if (!group || !point || !type || type === 'none') return;
-    const p = paperInst || group?._project?._scope || null;
+    const p = paperInst || group?.project?._scope || group?._project?._scope || null;
     if (!p) throw new Error('SnapMarkerRenderer.render: instancia de Paper.js requerida.');
 
     const {
@@ -57,13 +57,13 @@ export class SnapMarkerRenderer {
       const dir = to.subtract(from);
       const ext = dir.length > 0 ? dir.normalize(extraTipPx) : new p.Point(0, 0);
 
-      const bgLine = new p.Path.Line(from.subtract(ext), to.add(ext));
+      const bgLine = new p.Path.Line({ from: from.subtract(ext), to: to.add(ext), insert: false });
       bgLine.strokeColor = snapBgColor;
       bgLine.strokeWidth = fgWidth + 2 * outlinePx;
       bgLine.strokeCap = 'butt';
       bgItems.push(bgLine);
 
-      const fgLine = new p.Path.Line(from, to);
+      const fgLine = new p.Path.Line({ from, to, insert: false });
       fgLine.strokeColor = snapStrokeColor;
       fgLine.strokeWidth = fgWidth;
       fgLine.strokeCap = 'butt';
@@ -71,33 +71,38 @@ export class SnapMarkerRenderer {
     };
 
     if (type === 'node') {
-      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset }));
-      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5 }));
+      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset, insert: false }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5, insert: false }));
       fgItems.push(new p.Path.Circle({
         center: point,
         radius: size * 0.15,
-        fillColor: snapStrokeColor
+        fillColor: snapStrokeColor,
+        insert: false
       }));
     } else if (type === 'endpoint') {
       addClosedOutline(new p.Path.Rectangle({
         center: point,
-        size: [size + 2 * outset, size + 2 * outset]
+        size: [size + 2 * outset, size + 2 * outset],
+        insert: false
       }));
       addClosedForeground(new p.Path.Rectangle({
         center: point,
-        size: [size, size]
+        size: [size, size],
+        insert: false
       }));
     } else if (type === 'midpoint') {
       const radius = size * 0.6;
       addClosedOutline(new p.Path.RegularPolygon({
         center: point,
         sides: 3,
-        radius: radius + 2 * outset
+        radius: radius + 2 * outset,
+        insert: false
       }));
       addClosedForeground(new p.Path.RegularPolygon({
         center: point,
         sides: 3,
-        radius
+        radius,
+        insert: false
       }));
     } else if (type === 'intersection') {
       const half = size * 0.5;
@@ -117,22 +122,23 @@ export class SnapMarkerRenderer {
       );
     } else if (type === 'grid') {
       const r = size * 0.35;
-      bgItems.push(new p.Path.Circle({ center: point, radius: r + outlinePx, fillColor: snapBgColor }));
-      fgItems.push(new p.Path.Circle({ center: point, radius: r, fillColor: snapStrokeColor }));
+      bgItems.push(new p.Path.Circle({ center: point, radius: r + outlinePx, fillColor: snapBgColor, insert: false }));
+      fgItems.push(new p.Path.Circle({ center: point, radius: r, fillColor: snapStrokeColor, insert: false }));
     } else if (type === 'center') {
-      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset }));
-      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5 }));
+      addClosedOutline(new p.Path.Circle({ center: point, radius: size * 0.5 + outset, insert: false }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius: size * 0.5, insert: false }));
     } else if (type === 'quadrant') {
       const radius = size * 0.55;
       const outer = new p.Path.RegularPolygon({
         center: point,
         sides: 4,
-        radius: radius + Math.SQRT2 * outset
+        radius: radius + Math.SQRT2 * outset,
+        insert: false
       });
       outer.rotate(45, point);
       addClosedOutline(outer);
 
-      const inner = new p.Path.RegularPolygon({ center: point, sides: 4, radius });
+      const inner = new p.Path.RegularPolygon({ center: point, sides: 4, radius, insert: false });
       inner.rotate(45, point);
       addClosedForeground(inner);
     } else if (type === 'perpendicular') {
@@ -148,7 +154,8 @@ export class SnapMarkerRenderer {
           point.add(new p.Point(-half + outset, -outset)),
           point.add(new p.Point(-half + outset, -half - outlinePx))
         ],
-        closed: true
+        closed: true,
+        insert: false
       });
       addClosedOutline(silhouette);
 
@@ -156,7 +163,8 @@ export class SnapMarkerRenderer {
         from: point.add(new p.Point(-half, 0)),
         to: point.add(new p.Point(0, half)),
         fillColor: snapFillColor,
-        strokeColor: null
+        strokeColor: null,
+        insert: false
       });
       const outerCorner = new p.Path({
         segments: [
@@ -166,7 +174,8 @@ export class SnapMarkerRenderer {
         ],
         strokeColor: snapStrokeColor,
         strokeWidth,
-        strokeCap: 'butt'
+        strokeCap: 'butt',
+        insert: false
       });
       const innerCorner = new p.Path({
         segments: [
@@ -176,13 +185,14 @@ export class SnapMarkerRenderer {
         ],
         strokeColor: snapStrokeColor,
         strokeWidth,
-        strokeCap: 'butt'
+        strokeCap: 'butt',
+        insert: false
       });
       fgItems.push(innerSquareFill, outerCorner, innerCorner);
     } else if (type === 'tangent') {
       const radius = size * 0.45;
-      addClosedOutline(new p.Path.Circle({ center: point, radius: radius + outset }));
-      addClosedForeground(new p.Path.Circle({ center: point, radius }));
+      addClosedOutline(new p.Path.Circle({ center: point, radius: radius + outset, insert: false }));
+      addClosedForeground(new p.Path.Circle({ center: point, radius, insert: false }));
       addOpenLine(
         point.add(new p.Point(-size * 0.55, -radius)),
         point.add(new p.Point(size * 0.55, -radius)),
@@ -203,7 +213,8 @@ export class SnapMarkerRenderer {
           point.add(new p.Point(-outerX, outerY)),
           point.add(new p.Point(-diagOutset, 0))
         ],
-        closed: true
+        closed: true,
+        insert: false
       });
       addClosedOutline(outerBowtie);
 
@@ -214,7 +225,8 @@ export class SnapMarkerRenderer {
           point.add(new p.Point(-half, half)),
           point.add(new p.Point(half, half))
         ],
-        closed: true
+        closed: true,
+        insert: false
       });
       addClosedForeground(innerBowtie);
     }

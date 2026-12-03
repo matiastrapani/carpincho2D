@@ -41,7 +41,7 @@ export class InputDispatcher {
   }
 
   _updatePaperView(cadUtils) {
-    const paperLib = cadUtils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    const paperLib = cadUtils?.paper || this.service?.paper || null;
     if (paperLib?.view) {
       paperLib.view.update();
     }
@@ -55,8 +55,8 @@ export class InputDispatcher {
 
     const activeElement = document.activeElement;
     const activeTag = activeElement ? activeElement.tagName : '';
-    const isConsoleInput = activeElement === document.getElementById('cmdInput') ||
-                           activeElement === document.getElementById('cmdInputFloating');
+    const isConsoleInput = Boolean(consoleManager?.isInputElement?.(activeElement)) ||
+      activeElement?.id === 'cmdInput' || activeElement?.id === 'cmdInputFloating';
 
     // 1. Si el usuario está escribiendo en un input del panel lateral, no interferir
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) && !isConsoleInput) {
@@ -110,29 +110,7 @@ export class InputDispatcher {
         cadUtils.setTool('select');
       }
 
-      const service = this.service;
-      if (service?.entities) {
-        const layerManager = cadUtils?.layerManager;
-        const selectableEntities = service.entities.filter((ent) => {
-          if (!ent || !ent.visible) return false;
-          const layerId = String(ent.data?.layerId || '0');
-          const layer = layerManager?.layers?.get(layerId);
-          if (layer && (layer.locked || !layer.visible)) return false;
-          return true;
-        });
-
-        service.editingEntities = [];
-        service.deselectAllSegments();
-        service.deselectAllHandles();
-        service.selectedEntities = [...selectableEntities];
-
-        if (service.selectionManager?._notifySelectionChanged) {
-          service.selectionManager._notifySelectionChanged();
-        }
-        cadUtils?.selectionRenderEngine?.updateEntitiesStroke();
-        cadUtils?.selectionRenderEngine?.renderBezierHandles();
-        this._updatePaperView(cadUtils);
-      }
+      this.service?.selectionManager?.selectAll?.();
       return;
     }
 
@@ -172,7 +150,7 @@ export class InputDispatcher {
 
     if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
       e.preventDefault();
-      cadUtils?.cadUI?.toggleSidebar?.();
+      (cadUtils?.uiManager || cadUtils?.cadUI)?.toggleSidebar?.();
       return;
     }
 
@@ -241,10 +219,6 @@ export class InputDispatcher {
     // 8. Enter y Espacio pasan por la máquina de estados de la consola
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      if (cadUtils?.currentToolMode === 'trim' && typeof activeTool?.confirmTrimBoundaries === 'function') {
-        activeTool.confirmTrimBoundaries();
-        return;
-      }
       if (consoleManager) {
         const activeInput = consoleManager.getActiveInput?.() || consoleManager.fixedUI?.input;
         const currentText = activeInput?.value || consoleManager.fixedUI?.input?.value || '';

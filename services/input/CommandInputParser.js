@@ -21,7 +21,7 @@ export class CommandInputParser {
    * @param {Object} [context.paper]
    */
   static parse(rawInput, { options = [], referencePoint = null, paper: paperInstance = null } = {}) {
-    const paperLib = paperInstance || (typeof paper !== 'undefined' ? paper : null);
+    const paperLib = paperInstance || globalThis.paper || null;
     const trimmed = rawInput !== null && rawInput !== undefined ? String(rawInput).trim() : '';
 
     // 1. Cadena vacía (Enter / Espacio) -> Aceptar valor por defecto
@@ -60,6 +60,9 @@ export class CommandInputParser {
       const rad = (angleDeg * Math.PI) / 180;
       const dx = dist * Math.cos(rad);
       const dy = -(dist * Math.sin(rad));
+      if (!paperLib?.Point) {
+        throw new Error('CommandInputParser.parse requiere una instancia válida de Paper.js para construir puntos.');
+      }
       return {
         type: 'POINT',
         mode: 'polar',
@@ -91,6 +94,9 @@ export class CommandInputParser {
 
       const paperY = rawY === 0 ? 0 : -rawY;
 
+      if (!paperLib?.Point) {
+        throw new Error('CommandInputParser.parse requiere una instancia válida de Paper.js para construir puntos.');
+      }
       if (isRelative) {
         if (!referencePoint) {
           return {

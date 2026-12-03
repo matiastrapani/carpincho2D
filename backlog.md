@@ -142,7 +142,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Registrar `_outsideClickListener` en fase de captura (`document.addEventListener('pointerdown', this._outsideClickListener, true)`) usando `queueMicrotask` (guardando un token de cancelación por si `close()` ocurre antes) y removerlo con `, true` en `close()`.
 * **Criterio de aceptación:** Hacer clic fuera del Color Picker sobre cualquier control del panel o sobre el lienzo cierra y confirma el popover de inmediato.
 
-# Backlog de Auditoría — Área 4: Osnaps
+# [OK] Backlog de Auditoría — Área 4: Osnaps
 **Archivos auditados:** `OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js`, `TangentSolver.js`, `SnapMarkerRenderer.js`.
 
 ---
@@ -153,7 +153,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Importar `{ buildRasterContourPath }` desde `./OsnapPrimitiveSolvers.js` en `OsnapGeometryMath.js`.
 * **Criterio de aceptación:** Llamar a `collectExtendedOsnapCandidates` con `rasterTargets` y `rasterContourMap = null` funciona sin errores ni dependencias no declaradas.
 
-## [PENDIENTE] OSN-02: Eliminar referencias globales a `paper` inyectando la instancia en el motor OSNAP
+## [OK] OSN-02: Eliminar referencias globales a `paper` inyectando la instancia en el motor OSNAP
 * **Archivos y métodos afectados:** `services/engines/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js`, `OsnapCurveExtrema.js`, `TangentSolver.js` y `ui/SnapMarkerRenderer.js`.
 * **Problema detectado:** Todos los módulos del motor usan el global `paper` directamente (`paper.view`, `paper.Point`, `paper.Path`, `paper.Raster`), violando `ARCHITECTURE.md §5` (aislamiento de dependencias por constructor/parámetro).
 * **Solución requerida:** Resolver `this.paper = cadService.paper || cadService.utils?.paper` en el constructor de `OsnapEngine` (validando su existencia) y pasarlo a los solvers y a `SnapMarkerRenderer.render(group, point, type, zoom, paper)`.
@@ -167,13 +167,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Exportar un helper puro `getCircleRadius(circle)` (en `OsnapGeometryMath.js` o un módulo geométrico común) y reemplazar `'hudLayer'` por la constante centralizada `CANVAS_LAYERS.HUD`.
 * **Criterio de aceptación:** Cálculo de radio de círculo unificado en una sola función y cero literales `'hudLayer'` en `OsnapEngine.js`.
 
-## [PENDIENTE] OSN-04: Evitar instanciar `paper.Path` temporales en cada `mousemove` para Rasters
+## [OK] OSN-04: Evitar instanciar `paper.Path` temporales en cada `mousemove` para Rasters
 * **Archivo y funciones afectados:** `services/engines/OsnapPrimitiveSolvers.js` (`buildRasterContourPath`, `collectPrimitiveOsnapCandidates`) y `services/engines/OsnapEngine.js` (`calculateOsnap`).
 * **Problema detectado:** En cada movimiento de ratón con imágenes en escena, `buildRasterContourPath` crea y destruye un `new paper.Path` con 4 segmentos solo para evaluar las 4 esquinas y 4 aristas rectas del rectángulo transformado del raster.
 * **Solución requerida:** Representar el contorno del raster como geometría ligera de 4 vértices/segmentos planos (o cachear el `paper.Path` por `raster.id` + `raster.matrix.values` invalidando solo cuando cambie la matriz), evitando alocaciones de Paper.js en cada frame.
 * **Criterio de aceptación:** Mover el cursor sobre imágenes no crea ni destruye objetos `paper.Path` en cada evento `mousemove`.
 
-## [PENDIENTE] OSN-05: Limpiar variable muerta en `SnapMarkerRenderer` y acotar `TangentSolver.js` (< 350 líneas)
+## [OK] OSN-05: Limpiar variable muerta en `SnapMarkerRenderer` y acotar `TangentSolver.js` (< 350 líneas)
 * **Archivos afectados:** `ui/SnapMarkerRenderer.js` (`render`) y `services/engines/TangentSolver.js`.
 * **Problema detectado:**
   1. `SnapMarkerRenderer.js` define `const openOutlineWidth = strokeWidth + 2 * outlinePx;` sin usarla.
@@ -181,17 +181,20 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Eliminar `openOutlineWidth` en `SnapMarkerRenderer.js` y extraer las funciones matemáticas puras (`shortestAngleDiff`, `getCurveOffsetAtTime`, `isTrulyCurved`, `_residual`, `_refineRoot`) a un helper `TangentMath.js` (< 120 líneas) para dejar `TangentSolver.js` alrededor de 260 líneas.
 * **Criterio de aceptación:** Sin variables sin usar en `SnapMarkerRenderer.js` y `TangentSolver.js` por debajo de 300 líneas.
 
-## [PENDIENTE] OSN-06: Romper dependencia circular entre `OsnapGeometryMath.js` y `OsnapPrimitiveSolvers.js`
+## [OK] OSN-06: Romper dependencia circular entre `OsnapGeometryMath.js` y `OsnapPrimitiveSolvers.js`
 * **Archivos afectados:** `services/engines/OsnapGeometryMath.js` y `services/engines/OsnapPrimitiveSolvers.js`.
 * **Problema detectado:** `OsnapGeometryMath.js` importa `buildRasterContourPath` desde `OsnapPrimitiveSolvers.js` y este último importa `getCircleRadius` desde `OsnapGeometryMath.js`, creando un ciclo de dependencias entre módulos ES.
 * **Solución requerida:** Mover `getCircleRadius(circle)` hacia `OsnapPrimitiveSolvers.js` (donde reside el dominio de primitivas círculos/puntos/rasters) y re-exportarlo si es necesario, eliminando el import inverso.
 * **Criterio de aceptación:** Grafo de imports unidireccional (`OsnapEngine` -> `OsnapGeometryMath` / `OsnapPathSolvers` -> `OsnapPrimitiveSolvers` -> `OsnapCurveExtrema`) sin ciclos.
 
-## [PENDIENTE] OSN-07: Validar `this.paper` en `OsnapEngine.constructor` y eliminar fallbacks `|| globalThis.paper` en solvers
+## [PARCIAL] OSN-07: Validar `this.paper` en `OsnapEngine.constructor` y eliminar fallbacks `|| globalThis.paper` en solvers
 * **Archivos afectados:** `services/engines/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js` y `TangentSolver.js`.
 * **Problema detectado:** `OsnapEngine` difiere la validación de `paper` hasta `calculateOsnap()`, y los solvers encubren parámetros `paperInst` nulos mediante `|| globalThis.paper` (`ARCHITECTURE.md §5`).
 * **Solución requerida:** Resolver y validar `this.paper = cadService.paper || cadService.utils?.paper` en el `constructor` de `OsnapEngine` (lanzando error explícito si falta) y exigir `paperInst` sin fallback a `globalThis.paper` en los solvers.
 * **Criterio de aceptación:** Ningún archivo de `services/engines/` referencia `globalThis.paper` y `OsnapEngine` falla temprano en `constructor` si no recibe `paper`.
+Qué se hizo: Se eliminaron los fallbacks a globalThis.paper en los solvers, se añadió setPaper(paperInstance) en CADService.js y se sincronizó paper en app.js al arrancar y tras initPaper().
+
+Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el arranque, la validación estricta se mantiene diferida en vez de lanzar error en el constructor de OsnapEngine.
 
 
 # Backlog de Auditoría — Área 5: Dibujo
@@ -350,7 +353,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** `TrimTool.js` tiene < 350 líneas sin acceso directo a `geometryEngine`, y ni `EditCommands.js` ni `CircleIntersectionMath.js` referencian el global `paper`.
 
 
-# Backlog de Auditoría — Área 9: Consola
+# [OK] Backlog de Auditoría — Área 9: Consola
 **Archivos auditados:** `ConsoleManager.js`, `FixedConsoleUI.js`, `FloatingConsoleUI.js`, `CommandAutocomplete.js`, `ConsoleLogRenderer.js`, `console.css`.
 
 ---
@@ -363,13 +366,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Añadir `return;` en la rama `clear` y `this.focusInput()` en la rama de importación; implementar `ConsoleLogRenderer.cleanup()` (`disconnect()` + `cancelAnimationFrame`) e invocarlo desde `ConsoleManager.cleanup()`.
 * **Criterio de aceptación:** Todos los comandos de catálogo retornan limpiamente con foco restaurado y `ConsoleManager.cleanup()` no deja observers ni timers activos.
 
-## [PENDIENTE] CON-02: Desacoplar `FloatingConsoleUI.bringToFront()` de `#verticalToolbar`
+## [OK] CON-02: Desacoplar `FloatingConsoleUI.bringToFront()` de `#verticalToolbar`
 * **Archivo y método afectado:** `ui/console/FloatingConsoleUI.js` (`bringToFront`).
 * **Problema detectado:** `FloatingConsoleUI.bringToFront()` consulta `document.getElementById('verticalToolbar')` y modifica los `z-index` internos de `.flyout-menu`, acoplando la consola flotante con la estructura DOM de `ToolbarComponent`.
 * **Solución requerida:** Gestionar la jerarquía de capas flotantes mediante tokens CSS (`--z-floating-panel`) o delegando el evento de foco de panel a `UIManager` / `document.dispatchEvent(new CustomEvent('cad:panel-focus', ...))`.
 * **Criterio de aceptación:** `FloatingConsoleUI.js` no contiene referencias a `#verticalToolbar` ni `.flyout-menu`.
 
-## [PENDIENTE] CON-03: Reducir `ConsoleManager.js` (471), `CommandAutocomplete.js` (410) y `FloatingConsoleUI.js` (396) bajo 350 líneas
+## [PARCIAL] CON-03: Reducir `ConsoleManager.js` (471), `CommandAutocomplete.js` (410) y `FloatingConsoleUI.js` (396) bajo 350 líneas
 * **Archivos afectados:** `ui/console/ConsoleManager.js`, `ui/console/CommandAutocomplete.js`, `ui/console/FloatingConsoleUI.js`.
 * **Problema detectado:** Los tres archivos superan el límite de 350 líneas definido en `ARCHITECTURE.md §5`.
 * **Solución requerida:**
@@ -378,7 +381,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
   3. Compactar el template/estilos inline y helpers de posicionamiento de `CommandAutocomplete.js` bajo ~340 líneas.
 * **Criterio de aceptación:** Ningún archivo de `ui/console/` supera las 350 líneas.
 
-## [PENDIENTE] CON-04: Guardar y remover explícitamente todos los listeners en `FloatingConsoleUI` y eliminar fallback DOM en `ConsoleManager.handleCancel()`
+## [OK] CON-04: Guardar y remover explícitamente todos los listeners en `FloatingConsoleUI` y eliminar fallback DOM en `ConsoleManager.handleCancel()`
 * **Archivos y métodos afectados:** `ui/console/FloatingConsoleUI.js` (`initEvents`, `initDraggable`, `initResizers`, `destroy`) y `ui/console/ConsoleManager.js` (`handleCancel`).
 * **Problema detectado:**
   1. En `FloatingConsoleUI`, los listeners de `btnClose` (`click`), `inputWrapper` (`click`), `header` (`pointerdown`) y `.resize-handle` (`pointerdown`) se registran con funciones anónimas y no se remueven en `destroy()` (`ARCHITECTURE.md §5`).
@@ -429,12 +432,12 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** `TangentPreviewRenderer` nunca modifica `project.activeLayer`, y `CanvasViewportManager` no contiene llamadas a `document.getElementById` ni bloques duplicados de actualización de overlays.
 
 
-# Backlog de Auditoría — Área 11: Input HUD
+# [OK] Backlog de Auditoría — Área 11: Input HUD
 **Archivos auditados:** `InputDispatcher.js`, `CommandInputParser.js`, `ShortcutResolver.js`, `HUDManager.js`, `TooltipManager.js`.
 
 ---
 
-## [PENDIENTE] INP-01: Eliminar parche de `trim`, delegar `selectAll` y verificar alias `cadUI` en `InputDispatcher.js`
+## [OK] INP-01: Eliminar parche de `trim`, delegar `selectAll` y verificar alias `cadUI` en `InputDispatcher.js`
 * **Archivo y métodos afectados:** `services/input/InputDispatcher.js` (`handleGlobalKeydown`, `_handleFunctionKeys`).
 * **Problema detectado:**
   1. `handleGlobalKeydown()` contiene una rama acoplada a `currentToolMode === 'trim'` en el manejo de `Enter` / `Espacio` que duplica el flujo estándar de `ConsoleManager.handleExecute('')` -> `TrimTool.onConfirmDefault()`.
@@ -444,13 +447,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Remover la rama `trim`, extraer `selectAll()` a `SelectionManager`, unificar la referencia a `uiManager` (o confirmar alias en `CADUtils`) y encapsular la detección de input de consola en `consoleManager.isInputElement(el)`, dejando `InputDispatcher.js` bajo 330 líneas.
 * **Criterio de aceptación:** `InputDispatcher.js` queda por debajo de 350 líneas, sin acoplamiento a herramientas concretas ni IDs DOM de consola.
 
-## [PENDIENTE] INP-02: Estandarizar instancia `paper` inyectada en `HUDManager.js` y `CommandInputParser.js`
+## [OK] INP-02: Estandarizar instancia `paper` inyectada en `HUDManager.js` y `CommandInputParser.js`
 * **Archivos afectados:** `ui/HUDManager.js` y `services/input/CommandInputParser.js`.
 * **Problema detectado:** `HUDManager.js` utiliza el global `paper` directamente en 5 métodos (`updateHUD`, `_resolveFeedbackColors`, `updateFeedbackLabels`, `renderSnapMarker`, `updateDragRubberBand`) en lugar de resolver `this.utils?.paper` (`ARCHITECTURE.md §5`).
 * **Solución requerida:** Añadir un getter privado `_getPaper()` en `HUDManager` (`return this.utils?.paper || globalThis.paper`) y utilizarlo consistentemente en todos sus métodos de proyección y dibujo.
 * **Criterio de aceptación:** Ningún método de `HUDManager.js` referencia directamente al identificador global `paper`.
 
-## [PENDIENTE] INP-03: Evitar mutación de `project.activeLayer` en `HUDManager.renderSnapMarker()` y reemplazar strings mágicos de capas
+## [OK] INP-03: Evitar mutación de `project.activeLayer` en `HUDManager.renderSnapMarker()` y reemplazar strings mágicos de capas
 * **Archivo y métodos afectados:** `ui/HUDManager.js` (`_handlePointerMove`, `_resolveFeedbackColors`, `renderSnapMarker`, `updateDragRubberBand`).
 * **Problema detectado:**
   1. `renderSnapMarker()` invoca `hudLayer.activate()` y restaura `drawLayer.activate()`, mutando `project.activeLayer` durante el renderizado auxiliar en lugar de crear `snapMarkersGroup` con `{ insert: false }` e insertarlo en `hudLayer`.

@@ -28,6 +28,7 @@ const onLoadHandler = () => {
   // 2. Inicializar Servicios CAD y vincular consola
   const paperInstance = window.paper;
   window.cadService = new CADService();
+  window.cadService.setPaper(paperInstance);
   window.cadUtils = new CADUtils('cadCanvas', window.cadService, paperInstance);
   window.cadUtils.headerToolbar = headerToolbar;
   window.cadUtils.tooltipManager = new TooltipManager(document.body);
@@ -55,6 +56,7 @@ const onLoadHandler = () => {
   // 4. Cargar entidades iniciales y refrescar visuales
   window.cadUI.init();
   window.canvasViewportManager.initPaper();
+  window.cadService.setPaper(window.paper || paperInstance);
   populateEntities(window.cadService);
 
   if (document.fonts && document.fonts.ready) {

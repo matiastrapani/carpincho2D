@@ -3,7 +3,7 @@
  * (Cercano, Perpendicular y Tangente) sin dependencias globales.
  */
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
-import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { buildRasterContourPath, getCircleRadius } from './OsnapPrimitiveSolvers.js';
 
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
@@ -300,11 +300,13 @@ export function collectExtendedOsnapCandidates({
 
   rasterTargets.forEach((raster) => {
     const cachedContour = rasterContourMap?.get(raster) || null;
-    const contour = cachedContour || (typeof getRasterContourPath === 'function' ? getRasterContourPath(raster) : null);
+    const contour = cachedContour || (typeof getRasterContourPath === 'function'
+      ? getRasterContourPath(raster)
+      : buildRasterContourPath(p, raster, rasterContourMap));
     if (!contour) return;
 
     evaluateTarget(contour, null, raster);
-    if (!cachedContour) {
+    if (!cachedContour && typeof getRasterContourPath === 'function') {
       contour.remove();
     }
   });

@@ -4,6 +4,7 @@
 
 const GEOM_EPSILON = 1e-6;
 const PARAM_MARGIN = 1e-4;
+const AXIS_TANGENT_TOL = 1e-2; // ~0.57° respecto al eje X o Y
 
 function solveAxisExtrema(p0, p1, p2, p3, outRoots) {
   const d0 = p1 - p0;
@@ -40,6 +41,32 @@ function solveAxisExtrema(p0, p1, p2, p3, outRoots) {
   if (t2 > PARAM_MARGIN && t2 < 1 - PARAM_MARGIN) outRoots.push(t2);
 }
 
+function hasHorizontalOrVerticalTangentAtEndpoint(curve, atStart) {
+  const t = atStart ? 0 : 1;
+  const tangent = curve.getTangentAtTime(t);
+  if (!tangent) return false;
+
+  const len = tangent.length;
+  if (len <= GEOM_EPSILON) return false;
+
+  const ux = tangent.x / len;
+  const uy = tangent.y / len;
+
+  // Tangente horizontal (extremo en Y) o vertical (extremo en X)
+  const isHorizontal = Math.abs(uy) <= AXIS_TANGENT_TOL && Math.abs(ux) > 1 - AXIS_TANGENT_TOL;
+  const isVertical = Math.abs(ux) <= AXIS_TANGENT_TOL && Math.abs(uy) > 1 - AXIS_TANGENT_TOL;
+  if (!isHorizontal && !isVertical) return false;
+
+  // Verificar además que sea extremo local sobre la curva (no solo un punto de inflexión)
+  const sampleT = atStart ? 1e-2 : 1 - 1e-2;
+  const edgePt = curve.getPointAtTime(t);
+  const samplePt = curve.getPointAtTime(sampleT);
+  if (!edgePt || !samplePt) return false;
+
+  if (isHorizontal) return Math.abs(samplePt.y - edgePt.y) > GEOM_EPSILON;
+  return Math.abs(samplePt.x - edgePt.x) > GEOM_EPSILON;
+}
+
 export function getCurveQuadrantCandidates(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!paperInst) throw new Error('getCurveQuadrantCandidates: instancia de Paper.js requerida.');
   const p = paperInst;
@@ -61,13 +88,16 @@ export function getCurveQuadrantCandidates(paperInst, target, mousePoint, snapRa
     solveAxisExtrema(p0.x, p1x, p2x, p3.x, roots);
     solveAxisExtrema(p0.y, p1y, p2y, p3.y, roots);
 
+    if (hasHorizontalOrVerticalTangentAtEndpoint(curve, true)) roots.push(0);
+    if (hasHorizontalOrVerticalTangentAtEndpoint(curve, false)) roots.push(1);
+
     if (roots.length === 0) return;
 
     roots.sort((u, v) => u - v);
     let lastT = -1;
 
     for (const t of roots) {
-      if (t - lastT < 1e-5) continue;
+      if (lastT >= 0 && t - lastT < 1e-5) continue;
       lastT = t;
 
       const pt = curve.getPointAtTime(t);

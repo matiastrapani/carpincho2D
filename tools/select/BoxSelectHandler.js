@@ -17,6 +17,10 @@ export class BoxSelectHandler {
     return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
+  _resolvePaperItem(rawEntity) {
+    return BaseEntity.unwrap(rawEntity);
+  }
+
   _getHudLayer() {
     const paperInst = this._getPaper();
     return this.utils?.hudLayer || paperInst?.project?.layers?.find((l) => l.name === CANVAS_LAYERS.HUD) || null;
@@ -106,7 +110,7 @@ export class BoxSelectHandler {
 
     for (let i = 0; i < entities.length; i++) {
       const rawEntity = entities[i];
-      const entity = BaseEntity.unwrap(rawEntity);
+      const entity = this._resolvePaperItem(rawEntity);
       if (!entity || !entity.bounds || entity.visible === false) continue;
 
       if (layerManager && !layerManager.isEntityInteractive(entity)) continue;
@@ -175,7 +179,7 @@ export class BoxSelectHandler {
       );
 
       this.service.editingEntities.forEach((rawEntity) => {
-        const entity = BaseEntity.unwrap(rawEntity);
+        const entity = this._resolvePaperItem(rawEntity);
         if (
           paperInst &&
           entity instanceof paperInst.Path &&

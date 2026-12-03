@@ -60,16 +60,21 @@ export class FixedConsoleUI {
     `;
   }
 
+  _queryDom(id) {
+    const scoped = this.container?.querySelector?.(`#${CSS.escape(id)}`);
+    return scoped || document.getElementById(id);
+  }
+
   initDOM() {
-    this.box = document.getElementById('fixedConsoleBox');
-    this.resizer = document.getElementById('fixedConsoleResizer');
-    this.logArea = document.getElementById('fixedConsoleLogArea');
-    this.inputWrapper = document.getElementById('fixedCommandInputWrapper');
-    this.promptEl = document.getElementById('fixedCommandPrompt');
+    this.box = this._queryDom('fixedConsoleBox');
+    this.resizer = this._queryDom('fixedConsoleResizer');
+    this.logArea = this._queryDom('fixedConsoleLogArea');
+    this.inputWrapper = this._queryDom('fixedCommandInputWrapper');
+    this.promptEl = this._queryDom('fixedCommandPrompt');
     this.prompt = this.promptEl;
-    this.btnCollapse = document.getElementById('btnCollapseFixedConsole');
-    this.inputRow = document.getElementById('fixedConsoleInputRow');
-    this.input = document.getElementById('cmdInput');
+    this.btnCollapse = this._queryDom('btnCollapseFixedConsole');
+    this.inputRow = this._queryDom('fixedConsoleInputRow');
+    this.input = this._queryDom('cmdInput');
   }
 
   initEvents() {
@@ -78,13 +83,17 @@ export class FixedConsoleUI {
     this.btnCollapse?.addEventListener('click', this._onCollapseClick);
   }
 
+  _setResizeDragState(isDragging) {
+    this.resizer?.classList.toggle('is-dragging', isDragging);
+    document.body.style.cursor = isDragging ? 'row-resize' : '';
+    document.body.style.userSelect = isDragging ? 'none' : '';
+  }
+
   _handleResizerMouseDown(e) {
     e.preventDefault();
     this.startY = e.clientY;
     this.startHeight = this.box.getBoundingClientRect().height;
-    this.resizer.classList.add('is-dragging');
-    document.body.style.cursor = 'row-resize';
-    document.body.style.userSelect = 'none';
+    this._setResizeDragState(true);
 
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('mouseup', this._onMouseUp);
@@ -165,9 +174,7 @@ export class FixedConsoleUI {
   }
 
   _handleMouseUp() {
-    this.resizer?.classList.remove('is-dragging');
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
+    this._setResizeDragState(false);
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('mouseup', this._onMouseUp);
   }

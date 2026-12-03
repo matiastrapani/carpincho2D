@@ -3,6 +3,7 @@
  */
 
 import { CAD_THEME } from '../config/cadTheme.js';
+import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { SnapMarkerRenderer } from '../services/renderers/SnapMarkerRenderer.js';
 
 export class HUDManager {
@@ -32,11 +33,15 @@ export class HUDManager {
     window.addEventListener('pointermove', this._pointerMoveHandler, { passive: true });
   }
 
+  _getPaper() {
+    return this.utils?.paper || this.utils?.service?.paper || null;
+  }
+
   _handlePointerMove(e) {
     this.currentElementUnderCursor = document.elementFromPoint(e.clientX, e.clientY);
 
-    const paperInstance = this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
-    const canvas = this.utils?.canvasElement || document.getElementById('cadCanvas');
+    const paperInstance = this._getPaper();
+    const canvas = this.utils?.canvasElement || null;
     if (paperInstance?.view && canvas && this.utils) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -48,7 +53,8 @@ export class HUDManager {
   }
 
   updateHUD(point) {
-    if (!paper || !paper.view) return;
+    const paperInstance = this._getPaper();
+    if (!paperInstance || !paperInstance.view) return;
 
     this._refreshDOMReferences();
 
@@ -107,7 +113,7 @@ export class HUDManager {
       const targetEnt = service?.editingEntities?.[0] || service?.selectedEntities?.[0] || null;
 
       if (targetEnt) {
-        const layerId = String(targetEnt.data?.layerId || '0');
+        const layerId = String(targetEnt.data?.layerId || DEFAULT_LAYER_ID);
         const layer = this.utils?.layerManager?.layers?.get(layerId);
         const isByLayer = !targetEnt.data?.color || targetEnt.data?.color === 'BYLAYER';
         rawColor = isByLayer
@@ -123,7 +129,8 @@ export class HUDManager {
       }
     }
 
-    const primaryColor = new paper.Color(rawColor || CAD_THEME.properties.defaultColor);
+    const paperInstance = this._getPaper();
+    const primaryColor = new paperInstance.Color(rawColor || CAD_THEME.properties.defaultColor);
     const secondaryColor = primaryColor.clone();
 
     if (secondaryColor.brightness < 0.45) {
@@ -148,7 +155,8 @@ export class HUDManager {
       this.dragRubberBand
     );
 
-    if (!fromPt || !toPt || !hasActivePreview || !paper?.view) {
+    const paperInstance = this._getPaper();
+    if (!fromPt || !toPt || !hasActivePreview || !paperInstance?.view) {
       if (this.feedbackEl) this.feedbackEl.style.display = 'none';
       return;
     }
@@ -179,8 +187,8 @@ export class HUDManager {
     const anchorPt = (this.utils?.lastMousePoint && Number.isFinite(this.utils.lastMousePoint.x))
       ? this.utils.lastMousePoint
       : toPt;
-    const viewPx = paper.view.projectToView(anchorPt);
-    const viewSize = paper.view.viewSize;
+    const viewPx = paperInstance.view.projectToView(anchorPt);
+    const viewSize = paperInstance.view.viewSize;
 
     const gapX = 16;
     const marginX = 10;
@@ -212,13 +220,11 @@ export class HUDManager {
   }
 
   renderSnapMarker(point, type) {
-    const hudLayer = this.utils?.hudLayer || paper.project?.layers?.['hudLayer'];
-    const drawLayer = this.utils?.drawLayer || paper.project?.layers?.['drawLayer'];
-
-    if (hudLayer) hudLayer.activate();
+    const paperInstance = this._getPaper();
+    const hudLayer = this.utils?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
 
     if (!this.snapMarkersGroup) {
-      this.snapMarkersGroup = new paper.Group();
+      this.snapMarkersGroup = new paperInstance.Group({ insert: false });
       this.snapMarkersGroup.name = 'snapMarkersGroup';
     } else {
       this.snapMarkersGroup.removeChildren();
@@ -232,15 +238,13 @@ export class HUDManager {
     this.lastSnapType = type;
 
     if (!point || !type || type === 'none') {
-      if (drawLayer) drawLayer.activate();
       return;
     }
 
-    SnapMarkerRenderer.render(this.snapMarkersGroup, point, type, paper.view.zoom);
+    SnapMarkerRenderer.render(this.snapMarkersGroup, point, type, paperInstance?.view?.zoom || 1, paperInstance);
 
     this.snapMarkersGroup.bringToFront();
     if (hudLayer) hudLayer.bringToFront();
-    if (drawLayer) drawLayer.activate();
   }
 
   refreshSnapMarkerScale() {
@@ -258,18 +262,19 @@ export class HUDManager {
   updateDragRubberBand(fromPt, toPt) {
     if (!fromPt || !toPt) return;
 
-    const hudLayer = this.utils?.hudLayer || paper.project?.layers?.['hudLayer'];
-    if (!hudLayer) return;
+    const paperInstance = this._getPaper();
+    const hudLayer = this.utils?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
+    if (!hudLayer || !paperInstance) return;
 
-    const zoom = paper.view.zoom || 1;
+    const zoom = paperInstance.view?.zoom || 1;
     const strokeWidth = (CAD_THEME.rubberBand?.strokeWidthPx ?? 1) / zoom;
     const dashArray = (CAD_THEME.rubberBand?.dashArrayPx || [6, 4]).map((v) => v / zoom);
 
     if (!this.dragRubberBand) {
-      const line = new paper.Path.Line({
+      const line = new paperInstance.Path.Line({
         from: fromPt,
         to: toPt,
-        strokeColor: CAD_THEME.selection.line.strokeColor,
+        strokeColor: CAD_THEME.rubberBand?.strokeColor ?? CAD_THEME.selection.line.strokeColor,
         strokeWidth,
         dashArray,
         data: { isAuxiliary: true },

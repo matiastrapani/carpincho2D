@@ -84,9 +84,9 @@ export class SelectionRenderEngine {
 
 
     const zoom = paperInst.view.zoom;
-    const layerManager = this.service?.layerManager || cadUtils?.layerManager;
-    const propertyManager = this.service?.propertyManager || cadUtils?.propertyManager;
-    const activePath = cadUtils?.activePath;
+    const layerManager = this.service?.layerManager || this.utils?.layerManager;
+    const propertyManager = this.service?.propertyManager || this.utils?.propertyManager;
+    const activePath = this.utils?.activePath;
 
     const entitiesToUpdate = [...(this.service?.entities || [])];
     if (activePath) entitiesToUpdate.push(activePath);

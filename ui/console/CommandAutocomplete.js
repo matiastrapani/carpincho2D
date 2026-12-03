@@ -22,6 +22,7 @@ export class CommandAutocomplete {
     this.hasUserNavigated = false;
     this.activeInput = null;
     this.isOpen = false;
+    this._blurTimeoutId = null;
 
     this.catalogEntries = this._buildCatalogEntries();
 
@@ -98,7 +99,9 @@ export class CommandAutocomplete {
   }
 
   _handleBlur() {
-    setTimeout(() => {
+    if (this._blurTimeoutId) clearTimeout(this._blurTimeoutId);
+    this._blurTimeoutId = setTimeout(() => {
+      this._blurTimeoutId = null;
       const active = document.activeElement;
       if (active !== this.fixedUI?.input && active !== this.floatingUI?.input) {
         this.close();
@@ -169,20 +172,14 @@ export class CommandAutocomplete {
         matchedAlias = query;
       } else if (entry.normName.startsWith(query)) {
         score = 2;
-      } else {
-        const prefixAlias = entry.aliases.find((a) => a.startsWith(query));
-        if (prefixAlias) {
-          score = 3;
-          matchedAlias = prefixAlias;
-        } else if (entry.normName.includes(query)) {
-          score = 4;
-        } else {
-          const partialAlias = entry.aliases.find((a) => a.includes(query));
-          if (partialAlias) {
-            score = 5;
-            matchedAlias = partialAlias;
-          }
-        }
+      } else if (entry.aliases.find((a) => a.startsWith(query))) {
+        matchedAlias = entry.aliases.find((a) => a.startsWith(query));
+        score = 3;
+      } else if (entry.normName.includes(query)) {
+        score = 4;
+      } else if (entry.aliases.find((a) => a.includes(query))) {
+        matchedAlias = entry.aliases.find((a) => a.includes(query));
+        score = 5;
       }
 
       if (score < Infinity) {
@@ -309,19 +306,11 @@ export class CommandAutocomplete {
 
     const input = e.currentTarget || this.activeInput;
 
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       e.stopPropagation();
-      this.selectedIndex = (this.selectedIndex + 1) % this.items.length;
-      this.hasUserNavigated = true;
-      this._syncActiveRow();
-      return true;
-    }
-
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      e.stopPropagation();
-      this.selectedIndex = (this.selectedIndex - 1 + this.items.length) % this.items.length;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      this.selectedIndex = (this.selectedIndex + step + this.items.length) % this.items.length;
       this.hasUserNavigated = true;
       this._syncActiveRow();
       return true;
@@ -378,6 +367,10 @@ export class CommandAutocomplete {
   }
 
   close() {
+    if (this._blurTimeoutId) {
+      clearTimeout(this._blurTimeoutId);
+      this._blurTimeoutId = null;
+    }
     this.isOpen = false;
     this.items = [];
     this.selectedIndex = -1;
@@ -393,6 +386,10 @@ export class CommandAutocomplete {
   }
 
   destroy() {
+    if (this._blurTimeoutId) {
+      clearTimeout(this._blurTimeoutId);
+      this._blurTimeoutId = null;
+    }
     this.close();
     [this.fixedUI?.input, this.floatingUI?.input].forEach((input) => {
       if (!input) return;

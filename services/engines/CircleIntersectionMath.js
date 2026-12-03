@@ -3,6 +3,17 @@
  * para entidades circulares (círculo-círculo, círculo-recta y círculo-Bézier).
  */
 
+function requirePaper(paperInst, caller) {
+  if (!paperInst) {
+    throw new Error(`${caller}: instancia de Paper.js requerida.`);
+  }
+  return paperInst;
+}
+
+function resolveCircleRadius(circle) {
+  return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
+}
+
 function isStraightCurve(curve) {
   if (!curve) return false;
   const h1 = curve.handle1;
@@ -13,11 +24,11 @@ function isStraightCurve(curve) {
 }
 
 export function intersectCircleCircle(paperInst, circleA, circleB) {
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'intersectCircleCircle');
   const c1 = circleA.position;
-  const r1 = circleA.data?.radius || (circleA.bounds.width / 2);
+  const r1 = resolveCircleRadius(circleA);
   const c2 = circleB.position;
-  const r2 = circleB.data?.radius || (circleB.bounds.width / 2);
+  const r2 = resolveCircleRadius(circleB);
 
   if (r1 <= 0 || r2 <= 0) return [];
 
@@ -151,9 +162,9 @@ function intersectCircleWithBezierCurve(p, curve, center, radius, tol) {
 export function intersectCircleWithPath(paperInst, circle, path, isDynamicCurve = null) {
   if (!circle || !path?.curves) return [];
 
-  const p = paperInst || globalThis.paper;
+  const p = requirePaper(paperInst, 'intersectCircleWithPath');
   const center = circle.position;
-  const radius = circle.data?.radius || (circle.bounds.width / 2);
+  const radius = resolveCircleRadius(circle);
   if (radius <= 0) return [];
 
   const tol = Math.max(1e-12, 1e-6 * radius);
