@@ -9,6 +9,10 @@ export class SelectKeyHandler {
     this.utils = tool.utils;
   }
 
+  _getPaper() {
+    return this.utils?.paper || this.service?.utils?.paper || null;
+  }
+
   onContextMenu() {
     const { selectionMenuHandler } = this.tool;
     if (selectionMenuHandler.isOpen()) {
@@ -26,7 +30,7 @@ export class SelectKeyHandler {
   onKeyDown(event) {
     const key = event.key || event.code;
     const targetTag = event.target?.tagName;
-    const isConsoleInput = event.target?.id === 'cmdInput' || event.target?.id === 'cmdInputFloating';
+    const isConsoleInput = Boolean(this.utils?.consoleManager?.isInputElement?.(event.target));
     const isOtherInputFocused = !isConsoleInput && (
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag) || event.target?.isContentEditable
     );
@@ -114,7 +118,7 @@ export class SelectKeyHandler {
       this.service.deselectAllEditingEntities();
     }
     this.utils.setPrompt('Comando:');
-    const paperInst = this.utils.paper || this.service?.utils?.paper || null;
+    const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
   }
 }

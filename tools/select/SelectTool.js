@@ -41,10 +41,19 @@ export class SelectTool extends BaseTool {
     this.cursorMode = 'select';
   }
 
+  _getPaper() {
+    return this.utils?.paper || this.service?.utils?.paper || null;
+  }
+
   _refreshView() {
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    const paperInst = this.utils.paper || paper;
+    const selectionManager = this.service?.selectionManager;
+    if (typeof selectionManager?._refreshRender === 'function') {
+      selectionManager._refreshRender({ stroke: true, handles: true, updateView: true });
+      return;
+    }
+    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
+    const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
   }
 
@@ -142,7 +151,7 @@ export class SelectTool extends BaseTool {
 
     const now = Date.now();
     const isShift = Boolean(event.event?.shiftKey);
-    const paperInst = this.utils.paper || paper;
+    const paperInst = this._getPaper();
     const zoom = paperInst?.view?.zoom || 1;
 
     if (this.selectionMenuHandler.isOpen() || this.selectionMenuHandler.wasDismissedRecently) {
@@ -291,7 +300,7 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    const zoom = (this.utils.paper || paper)?.view?.zoom || 1;
+    const zoom = this._getPaper()?.view?.zoom || 1;
     if (this.segmentEditHandler.handleHover(event.point, zoom)) {
       return;
     }

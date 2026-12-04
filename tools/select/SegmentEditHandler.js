@@ -19,7 +19,30 @@ export class SegmentEditHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.utils?.paper || this.service?.utils?.paper || this.service?.paper || null;
+  }
+
+  _isSegmentUsedByOtherSelectedCurve(seg, excludedCurve) {
+    if (!seg) return false;
+    const curves = seg.path?.curves;
+    const selectedSegments = this.service?.selectedSegments || [];
+    if (!Array.isArray(curves) || selectedSegments.length === 0) return false;
+
+    return curves.some((otherCurve) => {
+      if (!otherCurve || otherCurve === excludedCurve) return false;
+      const s1 = otherCurve.segment1;
+      const s2 = otherCurve.segment2;
+      if (!s1 || !s2) return false;
+      if (s1 !== seg && s2 !== seg) return false;
+      return selectedSegments.includes(s1) && selectedSegments.includes(s2);
+    });
+  }
+
+  _hasSelectedHandleOnSegment(seg) {
+    if (!seg) return false;
+    const selectedHandles = this.service?.selectedHandles || [];
+    if (!Array.isArray(selectedHandles) || selectedHandles.length === 0) return false;
+    return selectedHandles.some((h) => h && h.segment === seg);
   }
 
   _containsItem(list, item) {
@@ -87,6 +110,18 @@ export class SegmentEditHandler {
 
     const paperInst = this._getPaper();
 
+    const handlesToSelect = [];
+    const collectSegmentAndHandles = (seg) => {
+      if (!seg) return;
+      this.service.selectSegment(seg, true);
+      if (seg.handleIn && !seg.handleIn.isZero()) {
+        handlesToSelect.push({ segment: seg, type: 'handleIn' });
+      }
+      if (seg.handleOut && !seg.handleOut.isZero()) {
+        handlesToSelect.push({ segment: seg, type: 'handleOut' });
+      }
+    };
+
     this.service.editingEntities.forEach((rawEnt) => {
       const entity = BaseEntity.unwrap(rawEnt);
       if (!entity || entity.visible === false) return;
@@ -96,15 +131,19 @@ export class SegmentEditHandler {
       if (layer && (layer.locked || layer.visible === false)) return;
 
       if (paperInst && entity instanceof paperInst.Path && !entity.data?.isPointEntity) {
-        entity.segments.forEach((seg) => this.service.selectSegment(seg, true));
+        entity.segments.forEach(collectSegmentAndHandles);
       } else if (paperInst && entity instanceof paperInst.CompoundPath && entity.children) {
         entity.children.forEach((child) => {
           if (child instanceof paperInst.Path && child.segments) {
-            child.segments.forEach((seg) => this.service.selectSegment(seg, true));
+            child.segments.forEach(collectSegmentAndHandles);
           }
         });
       }
     });
+
+    if (handlesToSelect.length > 0 && typeof this.service.selectHandles === 'function') {
+      this.service.selectHandles(handlesToSelect, true);
+    }
 
     this.utils.selectionRenderEngine?.renderBezierHandles?.();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
@@ -122,26 +161,37 @@ export class SegmentEditHandler {
     const seg1 = curve.segment1;
     const seg2 = curve.segment2;
     const pairSegments = [seg1, seg2].filter(Boolean);
-
-    const isSegmentFullySelected = seg1 && seg2 &&
-      this.service.selectedSegments.includes(seg1) &&
-      this.service.selectedSegments.includes(seg2);
+    const isCurveSelected = typeof this.service.isSelectedCurve === 'function'
+      ? this.service.isSelectedCurve(curve)
+      : Boolean(
+          seg1 && seg2 &&
+          this.service.selectedSegments.includes(seg1) &&
+          this.service.selectedSegments.includes(seg2)
+        );
 
     if (isShift) {
-      pairSegments.forEach((seg) => {
-        if (isSegmentFullySelected) this.service.deselectSegment(seg);
-        else this.service.selectSegment(seg, true);
-      });
+      if (isCurveSelected) {
+        this.service.deselectCurve?.(curve);
+      } else {
+        this.service.selectCurve?.(curve, true);
+        pairSegments.forEach((seg) => {
+          this.service.selectSegment(seg, true);
+        });
+      }
       this.utils.selectionRenderEngine?.renderBezierHandles?.();
       const paperInst = this._getPaper();
       if (paperInst?.view) paperInst.view.update();
       return true;
     }
 
-    if (!isSegmentFullySelected) {
+    if (!isCurveSelected) {
       this.service.deselectAllEntities();
       this.service.deselectAllSegments();
       this.service.deselectAllHandles();
+      this.service.selectCurve?.(curve, false);
+      pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
+    }
+    else if (enableDrag) {
       pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
     }
 
@@ -171,6 +221,55 @@ export class SegmentEditHandler {
     this.utils.selectionRenderEngine?.renderBezierHandles?.();
     const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
+    return true;
+  }
+
+  selectEdgeAt(point, targetItem, hitResult, isShift, { onAfterChange = null } = {}) {
+    const paperInst = this._getPaper();
+    const rawItem = BaseEntity.unwrap(targetItem);
+    const isAlreadyInEditMode = this._containsItem(this.service.editingEntities, rawItem);
+    const isEntityFullySelected = this._containsItem(this.service.selectedEntities, rawItem);
+
+    if (
+      !isAlreadyInEditMode ||
+      isEntityFullySelected ||
+      !paperInst ||
+      !(rawItem instanceof paperInst.Path) ||
+      rawItem.data?.isPointEntity
+    ) {
+      return false;
+    }
+
+    const location = hitResult?.location || rawItem.getNearestLocation(point);
+    if (!location || !location.curve) return false;
+
+    const pairSegments = [location.curve.segment1, location.curve.segment2].filter(Boolean);
+    if (pairSegments.length === 0) return false;
+
+    const isCurveSelected = typeof this.service.isSelectedCurve === 'function'
+      ? this.service.isSelectedCurve(location.curve)
+      : pairSegments.every((seg) => this.service.selectedSegments.includes(seg));
+
+    if (isShift) {
+      if (isCurveSelected) {
+        this.service.deselectCurve?.(location.curve);
+      } else {
+        this.service.selectCurve?.(location.curve, true);
+        pairSegments.forEach((seg) => {
+          this.service.selectSegment(seg, true);
+        });
+      }
+    } else if (!isCurveSelected) {
+      this.service.deselectAllEntities();
+      this.service.deselectAllSegments();
+      this.service.deselectAllHandles();
+      this.service.selectCurve?.(location.curve, false);
+      pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
+    }
+
+    if (typeof onAfterChange === 'function') {
+      onAfterChange();
+    }
     return true;
   }
 

@@ -47,13 +47,26 @@ export class SelectionMenuPopover {
         ? 'text-[10px] font-semibold text-zinc-400 truncate shrink-0'
         : 'text-[10px] text-zinc-500 truncate shrink-0';
 
-      row.innerHTML = `
-        <span class="flex items-center gap-2 min-w-0">
-          <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background-color: ${item.color}"></span>
-          <span class="${nameClasses}">${item.name}</span>
-        </span>
-        <span class="${sublabelClasses}">${item.sublabel}</span>
-      `;
+      const leftGroup = document.createElement('span');
+      leftGroup.className = 'flex items-center gap-2 min-w-0';
+
+      const swatchEl = document.createElement('span');
+      swatchEl.className = 'w-2.5 h-2.5 rounded-sm shrink-0';
+      swatchEl.style.backgroundColor = item.color;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = nameClasses;
+      nameEl.textContent = item.name;
+
+      leftGroup.appendChild(swatchEl);
+      leftGroup.appendChild(nameEl);
+
+      const sublabelEl = document.createElement('span');
+      sublabelEl.className = sublabelClasses;
+      sublabelEl.textContent = item.sublabel;
+
+      row.appendChild(leftGroup);
+      row.appendChild(sublabelEl);
 
       let isRowHovered = false;
 

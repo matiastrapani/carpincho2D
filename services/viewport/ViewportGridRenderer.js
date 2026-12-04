@@ -1,19 +1,27 @@
 /**
- * services/renderers/GridRenderer.js - Renderizador y caché de grilla y ejes principales del viewport
+ * services/viewport/ViewportGridRenderer.js - Renderizador y caché de grilla y ejes del viewport
  */
 
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 
-export class GridRenderer {
+export class ViewportGridRenderer {
   constructor(paperInstance) {
     if (!paperInstance) {
-      throw new Error('GridRenderer requiere una instancia válida de Paper.js.');
+      throw new Error('ViewportGridRenderer requiere una instancia válida de Paper.js.');
     }
     this.paper = paperInstance;
     this.isVisible = true;
     this.gridGroup = null;
     this._cache = null;
+  }
+
+  get _gridCache() {
+    return this._cache;
+  }
+
+  set _gridCache(val) {
+    this._cache = val;
   }
 
   setVisible(visible) {

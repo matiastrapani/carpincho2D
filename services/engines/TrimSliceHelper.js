@@ -139,6 +139,9 @@ function extractOpenSlice(targetPath, startOffset, endOffset, startCut, endCut) 
     if (exactEndPt && slice.lastSegment) {
       slice.lastSegment.point = exactEndPt;
     }
+    if (slice.lastSegment) {
+      slice.lastSegment.handleOut.set(0, 0);
+    }
   }
 
   if (startCut) {
@@ -154,6 +157,9 @@ function extractOpenSlice(targetPath, startOffset, endOffset, startCut, endCut) 
     const exactStartPt = resolveExactCutPoint(startCut, targetPath);
     if (exactStartPt && keptRight.firstSegment) {
       keptRight.firstSegment.point = exactStartPt;
+    }
+    if (keptRight.firstSegment) {
+      keptRight.firstSegment.handleIn.set(0, 0);
     }
     return keptRight;
   }
@@ -182,6 +188,9 @@ function extractClosedArc(targetPath, startCut, endCut) {
     arcPath.firstSegment.point = exactStartPt.clone();
     arcPath.lastSegment.point = exactStartPt.clone();
   }
+  if (arcPath.firstSegment) {
+    arcPath.firstSegment.handleIn.set(0, 0);
+  }
 
   let keptLen = endCut.offset - startCut.offset;
   if (keptLen <= 0) keptLen += totalLen;
@@ -198,6 +207,9 @@ function extractClosedArc(targetPath, startCut, endCut) {
   const exactEndPt = resolveExactCutPoint(endCut, targetPath);
   if (exactEndPt && arcPath.lastSegment) {
     arcPath.lastSegment.point = exactEndPt.clone();
+  }
+  if (arcPath.lastSegment) {
+    arcPath.lastSegment.handleOut.set(0, 0);
   }
 
   return arcPath;

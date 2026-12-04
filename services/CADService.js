@@ -77,6 +77,9 @@ export class CADService {
   get selectedHandles() { return this.selectionManager.selectedHandles; }
   set selectedHandles(val) { this.selectionManager.selectedHandles = val; }
 
+  get selectedCurves() { return this.selectionManager.selectedCurves; }
+  set selectedCurves(val) { this.selectionManager.selectedCurves = val; }
+
   _notifyHistoryChange() {
     if (typeof this.onHistoryChange === 'function') {
       this.onHistoryChange();
@@ -219,6 +222,10 @@ export class CADService {
     return this.selectionManager.selectHandle(segment, type, addToSelection);
   }
 
+  selectHandles(handles, addToSelection = false) {
+    return this.selectionManager.selectHandles(handles, addToSelection);
+  }
+
   deselectHandle(segment, type) {
     return this.selectionManager.deselectHandle(segment, type);
   }
@@ -251,6 +258,22 @@ export class CADService {
     return this.selectionManager.deselectAllSegments();
   }
 
+  selectCurve(curve, addToSelection = false) {
+    return this.selectionManager.selectCurve(curve, addToSelection);
+  }
+
+  deselectCurve(curve) {
+    return this.selectionManager.deselectCurve(curve);
+  }
+
+  deselectAllCurves() {
+    return this.selectionManager.deselectAllCurves();
+  }
+
+  isSelectedCurve(curve) {
+    return this.selectionManager.isSelectedCurve(curve);
+  }
+
   deleteSelectedElements(renderBezierFn) {
     return this.selectionManager.deleteSelectedElements(renderBezierFn);
   }
@@ -258,6 +281,10 @@ export class CADService {
   // --- GEOMETRÍA ---
   performTrim(targetPath, clickPt, renderBezierFn) {
     return this.geometryEngine.performTrim(targetPath, clickPt, renderBezierFn);
+  }
+
+  performBoxTrim(boxBounds, isWindowSelection, renderBezierFn) {
+    return this.geometryEngine.performBoxTrim(boxBounds, isWindowSelection, renderBezierFn);
   }
 
   divideEntityByCount(entity, count, renderBezierFn, options = {}) {

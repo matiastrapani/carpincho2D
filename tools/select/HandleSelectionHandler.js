@@ -28,7 +28,6 @@ export class HandleSelectionHandler {
                           this.service.isSelectedHandle(seg, armHandleType);
       if (isShift) {
         if (isArmActive) {
-          this.service.deselectSegment(seg);
           this.service.deselectHandle(seg, armHandleType);
         } else {
           this.service.selectSegment(seg, true);

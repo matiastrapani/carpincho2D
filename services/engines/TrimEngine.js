@@ -171,12 +171,30 @@ export class TrimEngine {
     if (bIdx !== -1) {
       this.service.trimCuttingBoundaries.splice(bIdx, 1, ...normalizedNew);
     } else {
-      this.service.trimCuttingBoundaries.push(...normalizedNew);
+      normalizedNew.forEach((ent) => {
+        const item = BaseEntity.unwrap(ent);
+        const exists = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === item);
+        if (!exists) this.service.trimCuttingBoundaries.push(ent);
+      });
     }
   }
 
   _replaceSelection(newEntities) {
-    newEntities.forEach((ent) => this.service.selectEntity(BaseEntity.from(ent) || ent, true));
+    const currentSelected = Array.isArray(this.service.selectedEntities)
+      ? [...this.service.selectedEntities]
+      : [];
+    const merged = [];
+    const seen = new Set();
+
+    [...currentSelected, ...(newEntities || [])].forEach((ent) => {
+      const domain = BaseEntity.from(ent) || ent;
+      const item = BaseEntity.unwrap(domain);
+      if (!domain || !item || !item.parent || seen.has(item)) return;
+      seen.add(item);
+      merged.push(domain);
+    });
+
+    this.service.selectedEntities = merged;
     this.service.editingEntities = [];
     this.service.deselectAllSegments();
   }

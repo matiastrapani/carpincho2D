@@ -71,12 +71,9 @@ export class EditModeMenuResolver {
 
         const s1 = (curve.segment1?.index ?? 0) + 1;
         const s2 = (curve.segment2?.index ?? 0) + 1;
-        const isSelected = Boolean(
-          curve.segment1 &&
-          curve.segment2 &&
-          this.service.selectedSegments?.includes(curve.segment1) &&
-          this.service.selectedSegments?.includes(curve.segment2)
-        );
+        const isSelected = typeof this.service.isSelectedCurve === 'function'
+          ? Boolean(this.service.isSelectedCurve(curve))
+          : false;
 
         candidates.push({
           kind: 'curve',

@@ -459,6 +459,12 @@ export class ConsoleManager {
     return this.fixedUI.input || null;
   }
 
+  isInputElement(el) {
+    if (!el) return false;
+    const active = this.getActiveInput();
+    return el === this.fixedUI?.input || el === this.floatingUI?.input || el === active;
+  }
+
   focusInput() {
     const target = this.getActiveInput();
     if (target && document.activeElement !== target) {

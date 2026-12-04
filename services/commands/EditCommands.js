@@ -101,7 +101,9 @@ export class TrimCommand {
   cleanupEditState() {
     const { utils } = this._getRuntime();
 
-    this.cadService.deselectAllEditingEntities();
+    this.cadService.editingEntities = [];
+    this.cadService.deselectAllSegments();
+    this.cadService.deselectAllHandles();
 
     if (Array.isArray(this.cadService.selectedCurves)) {
       this.cadService.selectedCurves = [];

@@ -18,6 +18,7 @@ export class TrimTool extends BaseTool {
     this.cursorMode = 'pick';
     this.sessionCutCount = 0;
     this.redoCount = 0;
+    this._cutSnapshots = [];
 
     this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
       commandLabel: CAD_CATALOG.tools.trim.displayName,
@@ -104,6 +105,7 @@ export class TrimTool extends BaseTool {
     this.selectionPhase.reset();
     this.sessionCutCount = 0;
     this.redoCount = 0;
+    this._cutSnapshots = [];
     const preSelected = this._syncBoundariesFromSelection();
 
     if (preSelected.length > 0) {
@@ -139,6 +141,48 @@ export class TrimTool extends BaseTool {
     this.utils.selectionRenderEngine?.renderBezierHandles?.();
   }
 
+  _captureTrimStateSnapshot() {
+    const normalizeList = (list = []) => list
+      .map((ent) => BaseEntity.from(ent) || ent)
+      .filter(Boolean);
+
+    return {
+      selectedEntities: normalizeList(this.service.selectedEntities),
+      trimCuttingBoundaries: normalizeList(this.service.trimCuttingBoundaries)
+    };
+  }
+
+  _applyTrimStateSnapshot(snapshot) {
+    if (!snapshot) return;
+
+    const isAlive = (ent) => {
+      const item = BaseEntity.unwrap(ent);
+      if (!item || !item.parent) return false;
+      return (this.service.entities || []).some(
+        (entry) => BaseEntity.unwrap(entry) === item || entry === ent
+      );
+    };
+
+    const boundaries = (snapshot.trimCuttingBoundaries || [])
+      .filter(isAlive)
+      .map((ent) => BaseEntity.from(ent) || ent);
+    this.service.trimCuttingBoundaries = boundaries;
+
+    const selected = (snapshot.selectedEntities || [])
+      .filter(isAlive)
+      .map((ent) => BaseEntity.from(ent) || ent);
+
+    this.service.deselectAllEntities();
+    selected.forEach((ent) => this.service.selectEntity(ent, true));
+    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+  }
+
+  _recordCutBoundarySnapshots(beforeSnapshot) {
+    this._cutSnapshots = this._cutSnapshots.slice(0, this.sessionCutCount);
+    this._cutSnapshots[this.sessionCutCount - 1] = beforeSnapshot;
+    this._cutSnapshots[this.sessionCutCount] = this._captureTrimStateSnapshot();
+  }
+
   _finishTool() {
     if (this.sessionCutCount > 0) {
       this.completeTool();
@@ -166,9 +210,10 @@ export class TrimTool extends BaseTool {
 
     this.sessionCutCount = Math.max(0, this.sessionCutCount - 1);
     this.redoCount += 1;
+    this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this._resetEditOverlays();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.paper.view.update();
+    this.paper?.view?.update?.();
     this.logTagged(CAD_CATALOG.tools.trim.logs.undone);
     this._announceStep();
     this.refreshUndoRedoUI();
@@ -184,9 +229,10 @@ export class TrimTool extends BaseTool {
 
     this.redoCount = Math.max(0, this.redoCount - 1);
     this.sessionCutCount += 1;
+    this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this._resetEditOverlays();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.paper.view.update();
+    this.paper?.view?.update?.();
     this.logTagged(CAD_CATALOG.tools.trim.logs.redone);
     this._announceStep();
     this.refreshUndoRedoUI();
@@ -250,10 +296,14 @@ export class TrimTool extends BaseTool {
 
   _executeCutOnEntity(entity, clickPoint) {
     if (!entity || !clickPoint) return;
+    const beforeSnapshot = this._captureTrimStateSnapshot();
     const didCut = this.service.performTrim(entity, clickPoint, () => this._resetEditOverlays());
     if (didCut !== false) {
       this.sessionCutCount += 1;
       this.redoCount = 0;
+      this._recordCutBoundarySnapshots(beforeSnapshot);
+      this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+      this.paper?.view?.update?.();
       this._announceStep();
     }
     this.refreshUndoRedoUI();
@@ -299,17 +349,15 @@ export class TrimTool extends BaseTool {
       const boxResult = boxHandler.consumeBoxRect(event.point);
       if (boxResult) {
         const renderFn = () => this._resetEditOverlays();
-        let didCut = false;
-
-        if (typeof this.service.performBoxTrim === 'function') {
-          didCut = this.service.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn) !== false;
-        } else if (this.service.geometryEngine?.performBoxTrim) {
-          didCut = this.service.geometryEngine.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn) !== false;
-        }
+        const beforeSnapshot = this._captureTrimStateSnapshot();
+        const didCut = this.service.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn) !== false;
 
         if (didCut) {
           this.sessionCutCount += 1;
           this.redoCount = 0;
+          this._recordCutBoundarySnapshots(beforeSnapshot);
+          this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+          this.paper?.view?.update?.();
           this._announceStep();
         }
         this.refreshUndoRedoUI();
@@ -356,6 +404,7 @@ export class TrimTool extends BaseTool {
     this.service.isTrimCuttingPhase = false;
     this.sessionCutCount = 0;
     this.redoCount = 0;
+    this._cutSnapshots = [];
     this.service.deselectAllEntities();
     this._resetEditOverlays();
     this.utils.selectionRenderEngine?.updateEntitiesStroke?.();

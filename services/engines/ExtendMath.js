@@ -213,3 +213,63 @@ export function computeBezierExtensionSegment(controls, isStart, k) {
     u
   };
 }
+
+export function applyBezierExtension(paperInst, path, isStart, k, controls) {
+  const p = paperInst;
+  const totalSegs = path.segments.length;
+
+  if (!isStart) {
+    const res = extrapolateCubicBezier(
+      controls.P0, controls.P1, controls.P2, controls.P3, k
+    );
+
+    const segFixed = path.segments[totalSegs - 2];
+    const segMoving = path.segments[totalSegs - 1];
+
+    segFixed.point = new p.Point(res.p0.x, res.p0.y);
+    segFixed.handleOut = new p.Point(res.p1.x - res.p0.x, res.p1.y - res.p0.y);
+
+    segMoving.point = new p.Point(res.p3.x, res.p3.y);
+    segMoving.handleIn = new p.Point(res.p2.x - res.p3.x, res.p2.y - res.p3.y);
+  } else {
+    const res = extrapolateCubicBezier(
+      controls.P3, controls.P2, controls.P1, controls.P0, k
+    );
+
+    const segFixed = path.segments[1];
+    const segMoving = path.segments[0];
+
+    segFixed.point = new p.Point(res.p0.x, res.p0.y);
+    segFixed.handleIn = new p.Point(res.p1.x - res.p0.x, res.p1.y - res.p0.y);
+
+    segMoving.point = new p.Point(res.p3.x, res.p3.y);
+    segMoving.handleOut = new p.Point(res.p2.x - res.p3.x, res.p2.y - res.p3.y);
+  }
+}
+
+export function resolveExtendPreviewStyle(baseStyle, entity, { propertyManager, layerManager, defaultLayerId }) {
+  if (!entity) return baseStyle;
+
+  if (propertyManager) {
+    return {
+      ...baseStyle,
+      color: propertyManager.getResolvedColor(entity),
+      opacity: propertyManager.getResolvedOpacity(entity)
+    };
+  }
+
+  const layerId = String(entity.data?.layerId || defaultLayerId);
+  const layer = layerManager?.layers?.get(layerId);
+
+  const isColorByLayer = entity.data?.colorByLayer !== false;
+  const color = isColorByLayer
+    ? (layer?.color || baseStyle.color)
+    : (entity.data?.origStrokeColor || baseStyle.color);
+
+  const isOpacityByLayer = entity.data?.opacityByLayer !== false;
+  const opacity = isOpacityByLayer
+    ? (layer?.opacity !== undefined ? layer.opacity : baseStyle.opacity)
+    : (entity.data?.origOpacity !== undefined ? Number(entity.data.origOpacity) : baseStyle.opacity);
+
+  return { ...baseStyle, color, opacity };
+}

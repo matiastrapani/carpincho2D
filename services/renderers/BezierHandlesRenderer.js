@@ -75,6 +75,7 @@ export class BezierHandlesRenderer {
         if (entity.curves && !isEntitySelected) {
           this._renderSelectedChains(entity, controlHandlesGroup, {
             paperInst,
+            service,
             selectedSegmentsSet,
             cfg,
             highlightWidth
@@ -82,6 +83,7 @@ export class BezierHandlesRenderer {
 
           this._renderHoveredCurve(entity, controlHandlesGroup, {
             paperInst,
+            service,
             selectedSegmentsSet,
             hoveredCurve,
             resolvedBaseColor,
@@ -105,14 +107,17 @@ export class BezierHandlesRenderer {
     });
   }
 
-  _renderSelectedChains(entity, controlHandlesGroup, { paperInst, selectedSegmentsSet, cfg, highlightWidth }) {
+  _renderSelectedChains(entity, controlHandlesGroup, { paperInst, service, selectedSegmentsSet, cfg, highlightWidth }) {
     const selectedChains = [];
     let currentChain = [];
 
     entity.curves.forEach((curve) => {
-      const isCurveSelected =
+      const isCurveSelected = typeof service?.isSelectedCurve === 'function'
+        ? Boolean(service.isSelectedCurve(curve))
+        : (
         selectedSegmentsSet.has(curve.segment1) &&
-        selectedSegmentsSet.has(curve.segment2);
+        selectedSegmentsSet.has(curve.segment2)
+        );
 
       if (isCurveSelected) {
         if (currentChain.length === 0) {
@@ -169,13 +174,16 @@ export class BezierHandlesRenderer {
     });
   }
 
-  _renderHoveredCurve(entity, controlHandlesGroup, { paperInst, selectedSegmentsSet, hoveredCurve, resolvedBaseColor, highlightWidth }) {
+  _renderHoveredCurve(entity, controlHandlesGroup, { paperInst, service, selectedSegmentsSet, hoveredCurve, resolvedBaseColor, highlightWidth }) {
     if (!hoveredCurve || hoveredCurve.path !== entity) return;
 
     const c = hoveredCurve;
-    const isHoveredSelected =
+    const isHoveredSelected = typeof service?.isSelectedCurve === 'function'
+      ? Boolean(service.isSelectedCurve(c))
+      : (
       selectedSegmentsSet.has(c.segment1) &&
-      selectedSegmentsSet.has(c.segment2);
+      selectedSegmentsSet.has(c.segment2)
+      );
 
     if (isHoveredSelected) return;
 

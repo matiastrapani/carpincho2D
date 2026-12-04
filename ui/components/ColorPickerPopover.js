@@ -175,14 +175,14 @@ export class ColorPickerPopover {
       onAlpha: (pos) => {
         this.opacityChanged = true;
         this.a = Math.max(0, Math.min(1, pos));
-        if (alphaInput) alphaInput.value = Math.round(this.a * 100);
         this._updateUI(true);
       },
       onEnd: () => this._pushHistorySnapshot()
     });
 
-    if (this._outsideClickTimer) clearTimeout(this._outsideClickTimer);
-    this._outsideClickTimer = setTimeout(() => {
+    this._outsideClickCancelled = false;
+    queueMicrotask(() => {
+      if (this._outsideClickCancelled || this._isClosing) return;
       this._outsideClickListener = (e) => {
         if (this.anchorEl && !this.anchorEl.isConnected && this.anchorEl.id) {
           this.anchorEl = document.getElementById(this.anchorEl.id) || this.anchorEl;
@@ -191,8 +191,8 @@ export class ColorPickerPopover {
           this.close(true);
         }
       };
-      document.addEventListener('pointerdown', this._outsideClickListener);
-    }, 0);
+      document.addEventListener('pointerdown', this._outsideClickListener, true);
+    });
 
     this._escKeyDownListener = (e) => this._handleKeyDown(e);
     document.addEventListener('keydown', this._escKeyDownListener, true);
@@ -230,6 +230,11 @@ export class ColorPickerPopover {
   _updateUI(triggerLiveChange = false) {
     this.widgets?.updateHandlesAndAlpha(this.h, this.s, this.b, this.a);
     this._renderInputs();
+
+    const alphaInput = this.popoverEl?.querySelector('#cpAlphaInput');
+    if (alphaInput && document.activeElement !== alphaInput) {
+      alphaInput.value = Math.round(this.a * 100);
+    }
 
     if (triggerLiveChange && typeof this.onChange === 'function') {
       this.onChange(ColorMath.hsbToHex(this.h, this.s, this.b), this.a, {
@@ -287,11 +292,8 @@ export class ColorPickerPopover {
     this.s = snap.s;
     this.b = snap.b;
     this.a = snap.a;
-
-    const alphaInput = this.popoverEl?.querySelector('#cpAlphaInput');
-    if (alphaInput && document.activeElement !== alphaInput) {
-      alphaInput.value = Math.round(this.a * 100);
-    }
+    this.colorChanged = ColorMath.hsbToHex(this.h, this.s, this.b) !== this._initialState.hex;
+    this.opacityChanged = Math.abs(this.a - this._initialState.a) > 0.001;
 
     this.widgets?.drawSatValCanvas(this.h);
     this._updateUI(true);
@@ -311,10 +313,10 @@ export class ColorPickerPopover {
 
     this.widgets?.cleanup();
 
-    if (this._outsideClickTimer) clearTimeout(this._outsideClickTimer);
-    if (this._outsideClickListener) document.removeEventListener('pointerdown', this._outsideClickListener);
+    this._outsideClickCancelled = true;
+    if (this._outsideClickListener) document.removeEventListener('pointerdown', this._outsideClickListener, true);
     if (this._escKeyDownListener) document.removeEventListener('keydown', this._escKeyDownListener, true);
-    this._outsideClickTimer = null;
+    this._outsideClickCancelled = false;
     this._outsideClickListener = null;
     this._escKeyDownListener = null;
 

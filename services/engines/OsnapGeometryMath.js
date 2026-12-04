@@ -314,3 +314,52 @@ export function collectExtendedOsnapCandidates({
   return candidates;
 }
 
+export function lineIntersectsRect(p1, p2, rect) {
+  if (!p1 || !p2 || !rect) return false;
+  const minX = Math.min(p1.x, p2.x);
+  const maxX = Math.max(p1.x, p2.x);
+  const minY = Math.min(p1.y, p2.y);
+  const maxY = Math.max(p1.y, p2.y);
+  if (maxX < rect.left || minX > rect.right || maxY < rect.top || minY > rect.bottom) return false;
+  if (rect.contains(p1) || rect.contains(p2)) return true;
+
+  const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
+  const intersectLines = (a, b, c, d) => (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
+
+  return intersectLines(p1, p2, rect.topLeft, rect.topRight) ||
+    intersectLines(p1, p2, rect.topRight, rect.bottomRight) ||
+    intersectLines(p1, p2, rect.bottomRight, rect.bottomLeft) ||
+    intersectLines(p1, p2, rect.bottomLeft, rect.topLeft);
+}
+
+export function curveIntersectsRect(curve, boxBounds) {
+  if (!curve || !boxBounds) return false;
+  if (curve.bounds && !boxBounds.intersects(curve.bounds)) return false;
+
+  const p0 = curve.segment1.point;
+  const p1 = curve.segment2.point;
+
+  if (boxBounds.contains(p0) || boxBounds.contains(p1)) return true;
+
+  const h1 = curve.segment1.handleOut;
+  const h2 = curve.segment2.handleIn;
+
+  if (h1.isZero() && h2.isZero()) {
+    return lineIntersectsRect(p0, p1, boxBounds);
+  }
+
+  const c1 = p0.add(h1);
+  const c2 = p1.add(h2);
+  const getBezierPt = (t) => {
+    const mt = 1 - t;
+    return p0.multiply(mt * mt * mt).add(c1.multiply(3 * mt * mt * t)).add(c2.multiply(3 * mt * t * t)).add(p1.multiply(t * t * t));
+  };
+
+  let prevPt = p0;
+  for (let k = 1; k <= 4; k++) {
+    const currPt = k === 4 ? p1 : getBezierPt(k / 4);
+    if (boxBounds.contains(currPt) || lineIntersectsRect(prevPt, currPt, boxBounds)) return true;
+    prevPt = currPt;
+  }
+  return false;
+}

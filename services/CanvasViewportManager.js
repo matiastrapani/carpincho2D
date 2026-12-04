@@ -4,7 +4,8 @@
 
 import { CAD_THEME } from '../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../config/cadConstants.js';
-import { GridRenderer } from './renderers/GridRenderer.js';
+import { ViewportGridRenderer } from './viewport/ViewportGridRenderer.js';
+import { ViewportCameraAnimator } from './viewport/ViewportCameraAnimator.js';
 
 export class CanvasViewportManager {
   constructor(utils) {
@@ -14,7 +15,8 @@ export class CanvasViewportManager {
     if (!this.paper) {
       throw new Error('CanvasViewportManager requiere una instancia válida de Paper.js.');
     }
-    this.gridRenderer = new GridRenderer(this.paper);
+    this.gridRenderer = new ViewportGridRenderer(this.paper);
+    this.cameraAnimator = new ViewportCameraAnimator(this);
     this.zoomAnimationRequestId = null;
 
     // Estado para la función Toggle de Zoom Extents
@@ -277,7 +279,9 @@ export class CanvasViewportManager {
 
     const p = this.paper;
     const view = p.view;
-    const mousePosition = this._clientToProject(e.clientX, e.clientY) || view.viewToProject(new p.Point(e.clientX, e.clientY));
+    const rect = this.utils?.canvasElement?.getBoundingClientRect() || { left: 0, top: 0 };
+    const fallbackPt = () => view.viewToProject(new p.Point(e.clientX - rect.left, e.clientY - rect.top));
+    const mousePosition = this._clientToProject(e.clientX, e.clientY) || fallbackPt();
     if (typeof this.utils.hud?.updateHUD === 'function') {
       this.utils.hud.updateHUD(mousePosition);
     }
@@ -292,7 +296,7 @@ export class CanvasViewportManager {
 
       view.zoom = newZoom;
 
-      const newMousePosition = this._clientToProject(e.clientX, e.clientY) || view.viewToProject(new p.Point(e.clientX, e.clientY));
+      const newMousePosition = this._clientToProject(e.clientX, e.clientY) || fallbackPt();
       view.center = view.center.add(mousePosition.subtract(newMousePosition));
     } else {
       const panSensitivity = 1 / view.zoom;
@@ -331,185 +335,12 @@ export class CanvasViewportManager {
     this.drawGrid(true);
   }
 
-resetView(animated = true) {
-  if (this.zoomAnimationRequestId) {
-    cancelAnimationFrame(this.zoomAnimationRequestId);
-    this.zoomAnimationRequestId = null;
+  resetView(animated = true) {
+    return this.cameraAnimator.resetView(animated);
   }
-
-  const applyMatrix = (center, zoom) => {
-    const viewSize = paper.view.viewSize;
-    const viewCenterPx = new paper.Point(viewSize.width / 2, viewSize.height / 2);
-
-    paper.view.matrix = new paper.Matrix()
-      .translate(viewCenterPx)
-      .scale(zoom)
-      .translate(new paper.Point(-center.x, -center.y));
-
-    this.drawGrid(true);
-    if (typeof this.utils.selectionRenderEngine?.updatePointEntitiesScale === 'function') {
-      this.utils.selectionRenderEngine.updatePointEntitiesScale();
-    }
-    if (typeof this.utils.selectionRenderEngine?.updateEntitiesStroke === 'function') {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-    }
-    if (typeof this.utils.selectionRenderEngine?.renderBezierHandles === 'function') {
-      this.utils.selectionRenderEngine.renderBezierHandles();
-    }
-    if (typeof this.utils.hud?.updateHUD === 'function') {
-      this.utils.hud.updateHUD(this.lastMousePoint || paper.view.center);
-    }
-  };
-
-  // TOGGLE DE REGRESO: si ya hay vista guardada, volvemos a ella
-  if (this.previousViewState) {
-    const restoreCenter = {
-      x: Number(this.previousViewState.center.x),
-      y: Number(this.previousViewState.center.y)
-    };
-    const restoreZoom = Number(this.previousViewState.zoom);
-
-    this.previousViewState = null;
-
-    if (!animated) {
-      applyMatrix(restoreCenter, restoreZoom);
-      return;
-    }
-
-    this.animateViewportTo(restoreCenter, restoreZoom);
-    return;
-  }
-
-  const isValidEntity = (ent) => {
-    if (!ent) return false;
-
-    // Filtrar entidades ocultas o pertenecientes a capas ocultas
-    const isVisible = typeof ent.isVisible === 'function' ? ent.isVisible() : ent.visible !== false;
-    if (!isVisible) return false;
-
-    if (ent.data?.isPointEntity && ent.position) return true;
-    if (!ent.bounds) return false;
-
-    const b = ent.strokeBounds || ent.bounds;
-    return Math.abs(b.width) > 0 || Math.abs(b.height) > 0 || (ent.segments && ent.segments.length > 0);
-  };
-
-  const validEntities = (this.utils.service?.entities || []).filter(isValidEntity);
-  const editingEntities = (this.utils.service?.editingEntities || []).filter(isValidEntity);
-  const selectedEntities = (this.utils.service?.selectedEntities || []).filter(isValidEntity);
-
-  const currentTargets = editingEntities.length > 0
-    ? editingEntities
-    : (selectedEntities.length > 0 ? selectedEntities : validEntities);
-
-  const targetsKey = currentTargets.map(e => e.id || e._id || e.guid || e.handle).join(',');
-
-  // RESPALDO DE VISTA PREVIA
-  const currentViewBackup = {
-    center: { x: Number(paper.view.center.x), y: Number(paper.view.center.y) },
-    zoom: Number(paper.view.zoom),
-    targetsKey: targetsKey
-  };
-
-  if (currentTargets.length > 0) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
-    currentTargets.forEach((ent) => {
-      if (ent.data?.isPointEntity && ent.position) {
-        minX = Math.min(minX, ent.position.x);
-        maxX = Math.max(maxX, ent.position.x);
-        minY = Math.min(minY, ent.position.y);
-        maxY = Math.max(maxY, ent.position.y);
-        return;
-      }
-
-      const b = ent.bounds;
-      if (b && Number.isFinite(b.left) && Number.isFinite(b.right) && Number.isFinite(b.top) && Number.isFinite(b.bottom)) {
-        minX = Math.min(minX, b.left, b.right);
-        maxX = Math.max(maxX, b.left, b.right);
-        minY = Math.min(minY, b.top, b.bottom);
-        maxY = Math.max(maxY, b.top, b.bottom);
-      } else if (ent.segments) {
-        ent.segments.forEach((seg) => {
-          minX = Math.min(minX, seg.point.x);
-          maxX = Math.max(maxX, seg.point.x);
-          minY = Math.min(minY, seg.point.y);
-          maxY = Math.max(maxY, seg.point.y);
-        });
-      }
-    });
-
-    if (minX !== Infinity && minY !== Infinity) {
-      const width = Math.max(Math.abs(maxX - minX), 1);
-      const height = Math.max(Math.abs(maxY - minY), 1);
-
-      const viewSize = paper.view.viewSize;
-      const padding = 80;
-      const availWidth = Math.max(viewSize.width - padding * 2, 100);
-      const availHeight = Math.max(viewSize.height - padding * 2, 100);
-
-      const zoomX = availWidth / width;
-      const zoomY = availHeight / height;
-      const targetZoom = Math.max(0.05, Math.min(Math.min(zoomX, zoomY), 50));
-
-      const targetCenter = {
-        x: minX + width / 2,
-        y: minY + height / 2
-      };
-
-      this.previousViewState = currentViewBackup;
-
-      if (!animated) {
-        applyMatrix(targetCenter, targetZoom);
-        return;
-      }
-
-      this.animateViewportTo(targetCenter, targetZoom);
-    }
-  }
-}
 
   animateViewportTo(targetCenter, targetZoom) {
-    const p = this.paper;
-    if (!p?.view) return;
-
-    if (this.zoomAnimationRequestId) {
-      cancelAnimationFrame(this.zoomAnimationRequestId);
-      this.zoomAnimationRequestId = null;
-    }
-
-    const startCenter = p.view.center.clone();
-    const startZoom = p.view.zoom;
-    const endCenter = new p.Point(Number(targetCenter.x), Number(targetCenter.y));
-    const endZoom = Number(targetZoom);
-    const startTime = performance.now();
-    const duration = 300;
-
-    const animateStep = (time) => {
-      const elapsed = time - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const easeOut = 1 - Math.pow(1 - progress, 3);
-
-      if (progress < 1) {
-        const currentCenterX = startCenter.x + (endCenter.x - startCenter.x) * easeOut;
-        const currentCenterY = startCenter.y + (endCenter.y - startCenter.y) * easeOut;
-        p.view.center = new p.Point(currentCenterX, currentCenterY);
-        p.view.zoom = startZoom + (endZoom - startZoom) * easeOut;
-
-        this.drawGrid();
-        this._syncOverlaysAfterViewportChange(p.view.center);
-        this.zoomAnimationRequestId = requestAnimationFrame(animateStep);
-      } else {
-        p.view.center = endCenter;
-        p.view.zoom = endZoom;
-        this.zoomAnimationRequestId = null;
-        this.drawGrid(true);
-        this._syncOverlaysAfterViewportChange(p.view.center);
-        p.view.update();
-      }
-    };
-
-    this.zoomAnimationRequestId = requestAnimationFrame(animateStep);
+    return this.cameraAnimator.animateViewportTo(targetCenter, targetZoom);
   }
 
   _syncOverlaysAfterViewportChange(fallbackPoint = null, { refreshPreview = true } = {}) {
@@ -547,52 +378,7 @@ resetView(animated = true) {
   }
 
   zoomReset(animated = true) {
-    const p = this.paper;
-    this.previousViewState = null;
-    if (this.zoomAnimationRequestId) {
-      cancelAnimationFrame(this.zoomAnimationRequestId);
-      this.zoomAnimationRequestId = null;
-    }
-
-    const targetCenter = new p.Point(0, 0);
-    const targetZoom = 1.0;
-
-    if (!animated) {
-      p.view.center = targetCenter;
-      p.view.zoom = targetZoom;
-      this.drawGrid(true);
-      this._syncOverlaysAfterViewportChange(targetCenter);
-      return;
-    }
-
-    const startCenter = p.view.center.clone();
-    const startZoom = p.view.zoom;
-    const startTime = performance.now();
-    const duration = 400;
-
-    const animateZoom = (time) => {
-      const elapsed = time - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const easeOut = 1 - Math.pow(1 - progress, 3);
-
-      const currentCenterX = startCenter.x + (targetCenter.x - startCenter.x) * easeOut;
-      const currentCenterY = startCenter.y + (targetCenter.y - startCenter.y) * easeOut;
-      p.view.center = new p.Point(currentCenterX, currentCenterY);
-
-      p.view.zoom = startZoom + (targetZoom - startZoom) * easeOut;
-
-      if (progress < 1) {
-        this.drawGrid();
-        this._syncOverlaysAfterViewportChange(p.view.center);
-        this.zoomAnimationRequestId = requestAnimationFrame(animateZoom);
-      } else {
-        this.zoomAnimationRequestId = null;
-        this.drawGrid(true);
-        this._syncOverlaysAfterViewportChange(p.view.center);
-      }
-    };
-
-    this.zoomAnimationRequestId = requestAnimationFrame(animateZoom);
+    return this.cameraAnimator.zoomReset(animated);
   }
 
   _handleContextMenu(e) {

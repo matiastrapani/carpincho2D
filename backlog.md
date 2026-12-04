@@ -101,7 +101,7 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** Arrastrar opacidad en entidad única sincroniza modo `Personalizado` y `%` blanco en tiempo real, y elegir `Personalizado` con grosor `'-'` conserva `0`.
 
 
-# Backlog de Auditoría — Área 3: Color Picker
+# [OK] Backlog de Auditoría — Área 3: Color Picker
 **Archivos auditados:** `ColorPickerPopover.js`, `ColorCanvasWidgets.js`, `ColorMath.js`, `ColorPickerHistory.js`, `ColorPickerTemplate.js`.
 
 ---
@@ -130,13 +130,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Solución requerida:** Hacer que `attachModalDrag()` retorne una función de limpieza que remueva los listeners de `headerEl` y registrar dicha función en `widgets._dragCancelers` (o un `cleanup()` dedicado llamado en `ColorPickerPopover.close()`).
 * **Criterio de aceptación:** Todos los listeners registrados por `ColorCanvasWidgets` se remueven explícitamente en `ColorPickerPopover.close()`.
 
-## [PENDIENTE] COL-05: Recalcular flags `colorChanged` / `opacityChanged` al navegar historial local (`Undo`/`Redo`)
+## [OK] COL-05: Recalcular flags `colorChanged` / `opacityChanged` al navegar historial local (`Undo`/`Redo`)
 * **Archivo y métodos afectados:** `ui/components/ColorPickerPopover.js` (`_applyHistorySnapshot`, `_updateUI`).
 * **Problema detectado:** Al deshacer o rehacer pasos en el historial local (`Ctrl+Z` / `Ctrl+Y`), `_applyHistorySnapshot()` restaura `h`, `s`, `b` y `a` pero deja en `true` los flags `this.colorChanged` y `this.opacityChanged` acumulados previamente, provocando que `onChange` notifique cambios en propiedades que ya volvieron a su valor inicial.
 * **Solución requerida:** Recalcular `this.colorChanged = ColorMath.hsbToHex(this.h, this.s, this.b) !== this._initialState.hex` y `this.opacityChanged = Math.abs(this.a - this._initialState.a) > 0.001` dentro de `_applyHistorySnapshot()`, y centralizar la actualización de `#cpAlphaInput` dentro de `_updateUI()`.
 * **Criterio de aceptación:** Modificar opacidad, deshacer con `Ctrl+Z` y luego modificar solo color notifica `opacityChanged: false` en `onChange`.
 
-## [PENDIENTE] COL-06: Cerrar popover en fase de captura (`pointerdown`, `true`) ante clics exteriores con `stopPropagation`
+## [OK] COL-06: Cerrar popover en fase de captura (`pointerdown`, `true`) ante clics exteriores con `stopPropagation`
 * **Archivo y métodos afectados:** `ui/components/ColorPickerPopover.js` (`_bindEvents`, `close`).
 * **Problema detectado:** `_outsideClickListener` se registra en fase de burbujeo tras `setTimeout(..., 0)`, por lo que controles que ejecutan `e.stopPropagation()` en `pointerdown` (como inputs scrub o el lienzo) evitan el cierre automático del popover al hacer clic fuera.
 * **Solución requerida:** Registrar `_outsideClickListener` en fase de captura (`document.addEventListener('pointerdown', this._outsideClickListener, true)`) usando `queueMicrotask` (guardando un token de cancelación por si `close()` ocurre antes) y removerlo con `, true` en `close()`.
@@ -251,7 +251,7 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Criterio de aceptación:** Sin métodos de métricas duplicados ni strings mágicos de capas o IDs de DOM hardcoded en `BaseTool`, `TangentLineTool` y `EntityCommands`.
 
 
-# Backlog de Auditoría — Área 6: Selección
+# [OK] Backlog de Auditoría — Área 6: Selección
 **Archivos auditados:** `SelectionManager.js`, `TransformCommands.js`, `SelectTool.js`, `SelectKeyHandler.js`, `BoxSelectHandler.js`, `CommandSelectionHandler.js`, `SelectionMenuHandler.js`, `SelectionMenuPopover.js`.
 
 ---
@@ -270,7 +270,7 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Solución requerida:** Filtrar también `this.selectedHandles` por `h?.segment?.path !== entity` en `deselectEntity`/`deselectEntities`, y extraer un helper privado `_purgeByPredicate(keepEntityFn)` compartido por `purgeLayerSelection` y `purgeEntitiesSelection`.
 * **Criterio de aceptación:** Deseleccionar una entidad nunca deja tiradores residuales en `selectedHandles`, y `SelectionManager.js` reduce su tamaño bajo ~390 líneas sin duplicación.
 
-## [PENDIENTE] SEL-01: Eliminar boilerplate `_getPaper()` repetido y desacoplar inputs/constantes en `tools/select/*` (Selección)
+## [OK] SEL-01: Eliminar boilerplate `_getPaper()` repetido y desacoplar inputs/constantes en `tools/select/*` (Selección)
 * **Archivos afectados:** `tools/select/SelectKeyHandler.js`, `tools/select/SelectTool.js`, `tools/select/BoxSelectHandler.js`, `tools/select/CommandSelectionHandler.js`, `tools/select/SelectionMenuHandler.js`.
 * **Problema detectado:**
   1. `SelectKeyHandler.onKeyDown()` consulta IDs específicos del DOM (`cmdInput`, `cmdInputFloating`).
@@ -279,13 +279,13 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 * **Solución requerida:** Usar `this.utils.consoleManager?.isConsoleInputElement?.(event.target)` en `SelectKeyHandler`, resolver `this.utils.paper` sin fallback global implícito `typeof paper !== 'undefined'`, y reemplazar `'hudLayer'` / `'0'` por `CANVAS_LAYERS.HUD` / `DEFAULT_LAYER_ID`.
 * **Criterio de aceptación:** Ningún archivo de selección en `tools/select/` accede a IDs de DOM de consola, literales `'hudLayer'`/`'0'` ni al global `paper`.
 
-## [PENDIENTE] SEL-02: Unificar selección de tramos en modo edición (`CommandSelectionHandler` -> `SegmentEditHandler`)
+## [OK] SEL-02: Unificar selección de tramos en modo edición (`CommandSelectionHandler` -> `SegmentEditHandler`)
 * **Archivos y métodos afectados:** `tools/select/CommandSelectionHandler.js` (`_selectEditModeEdge`) y `tools/select/SegmentEditHandler.js` (`selectEdgeAt`).
 * **Problema detectado:** `CommandSelectionHandler.js` alcanza las 382 líneas (superando el límite de 350 de `ARCHITECTURE.md §5`) y duplica la lógica de detección y selección de tramos en modo edición en lugar de delegarla en `SegmentEditHandler`.
 * **Solución requerida:** Extraer `_selectEditModeEdge` desde `CommandSelectionHandler` hacia `SegmentEditHandler.selectEdgeAt` y delegar la llamada, dejando `CommandSelectionHandler.js` por debajo de 350 líneas.
 * **Criterio de aceptación:** `CommandSelectionHandler.js` tiene < 350 líneas y toda la selección de aristas en modo edición pasa por `SegmentEditHandler.selectEdgeAt`.
 
-## [PENDIENTE] SEL-03: Acotar `BoxSelectHandler.js` (< 350 líneas) y sanitizar texto en `SelectionMenuPopover.js`
+## [OK] SEL-03: Acotar `BoxSelectHandler.js` (< 350 líneas) y sanitizar texto en `SelectionMenuPopover.js`
 * **Archivos y métodos afectados:** `tools/select/BoxSelectHandler.js` (`_curveIntersectsBox`, `_lineIntersectsBox`) y `tools/select/SelectionMenuPopover.js` (`open`).
 * **Problema detectado:**
   1. `BoxSelectHandler.js` tiene 367 líneas, superando el límite de 350 líneas definido en `ARCHITECTURE.md §5`.

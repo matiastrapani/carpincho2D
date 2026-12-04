@@ -12,10 +12,11 @@ import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { BaseEntity } from '../entities/BaseEntity.js';
 import {
-  extrapolateCubicBezier,
   solveBezierFactorForArcLength,
   computeExtendInfo,
-  computeBezierExtensionSegment
+  computeBezierExtensionSegment,
+  applyBezierExtension,
+  resolveExtendPreviewStyle
 } from '../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
@@ -64,35 +65,11 @@ export class ExtendTool extends BaseTool {
 
   _resolveEntityPreviewStyle(entity) {
     const baseStyle = this.resolvePreviewStyle();
-    if (!entity) return baseStyle;
-
-    const propertyManager = this.service?.propertyManager || this.utils?.propertyManager;
-    if (propertyManager) {
-      return {
-        ...baseStyle,
-        color: propertyManager.getResolvedColor(entity),
-        opacity: propertyManager.getResolvedOpacity(entity)
-      };
-    }
-
-    const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
-
-    const isColorByLayer = entity.data?.colorByLayer !== false;
-    const color = isColorByLayer
-      ? (layer?.color || baseStyle.color)
-      : (entity.data?.origStrokeColor || baseStyle.color);
-
-    const isOpacityByLayer = entity.data?.opacityByLayer !== false;
-    const opacity = isOpacityByLayer
-      ? (layer?.opacity !== undefined ? layer.opacity : baseStyle.opacity)
-      : (entity.data?.origOpacity !== undefined ? Number(entity.data.origOpacity) : baseStyle.opacity);
-
-    return {
-      ...baseStyle,
-      color,
-      opacity
-    };
+    return resolveExtendPreviewStyle(baseStyle, entity, {
+      propertyManager: this.service?.propertyManager || this.utils?.propertyManager,
+      layerManager: this.utils.layerManager,
+      defaultLayerId: DEFAULT_LAYER_ID
+    });
   }
 
   _syncExtensionPreview(anchorPt, tipPt, bezierSeg = null) {
@@ -278,7 +255,7 @@ export class ExtendTool extends BaseTool {
       straightDir, tangentVector, dirVector, tangentSpeed, initialControls
     } = this.extendData;
 
-    this.restorePathToBackup(path, initialControls.segmentsBackup);
+    applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
 
     if (dist <= 1e-6) {
       this.utils.selectionRenderEngine?.renderBezierHandles?.();
@@ -307,7 +284,7 @@ export class ExtendTool extends BaseTool {
       const k = exactArcLength
         ? solveBezierFactorForArcLength(this.paper, initialControls, isStart, dist)
         : 1 + (dist / (tangentSpeed || 1));
-      this.applyBezierExtension(path, isStart, k, initialControls);
+      applyBezierExtension(this.paper, path, isStart, k, initialControls);
     }
 
     this.utils.selectionRenderEngine?.renderBezierHandles?.();
@@ -322,7 +299,7 @@ export class ExtendTool extends BaseTool {
       tangentSpeed, initialControls
     } = this.extendData;
 
-    this.restorePathToBackup(path, initialControls.segmentsBackup);
+    applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
 
     const anchorPt = isStart ? startPt : endPt;
     const dir = this._getActiveDirection();
@@ -509,43 +486,6 @@ export class ExtendTool extends BaseTool {
     return true;
   }
 
-  restorePathToBackup(path, backup) {
-    applyPathSegmentsSnapshot(this.paper, path, backup);
-  }
-
-  applyBezierExtension(path, isStart, k, controls) {
-    const p = this.paper;
-    const totalSegs = path.segments.length;
-
-    if (!isStart) {
-      const res = extrapolateCubicBezier(
-        controls.P0, controls.P1, controls.P2, controls.P3, k
-      );
-
-      const segFixed = path.segments[totalSegs - 2];
-      const segMoving = path.segments[totalSegs - 1];
-
-      segFixed.point = new p.Point(res.p0.x, res.p0.y);
-      segFixed.handleOut = new p.Point(res.p1.x - res.p0.x, res.p1.y - res.p0.y);
-
-      segMoving.point = new p.Point(res.p3.x, res.p3.y);
-      segMoving.handleIn = new p.Point(res.p2.x - res.p3.x, res.p2.y - res.p3.y);
-    } else {
-      const res = extrapolateCubicBezier(
-        controls.P3, controls.P2, controls.P1, controls.P0, k
-      );
-
-      const segFixed = path.segments[1];
-      const segMoving = path.segments[0];
-
-      segFixed.point = new p.Point(res.p0.x, res.p0.y);
-      segFixed.handleIn = new p.Point(res.p1.x - res.p0.x, res.p1.y - res.p0.y);
-
-      segMoving.point = new p.Point(res.p3.x, res.p3.y);
-      segMoving.handleOut = new p.Point(res.p2.x - res.p3.x, res.p2.y - res.p3.y);
-    }
-  }
-
   confirm() {
     if (!this.extendData) return;
 
@@ -647,7 +587,7 @@ export class ExtendTool extends BaseTool {
     if (!this.extendData) return;
     const { path, initialControls } = this.extendData;
 
-    this.restorePathToBackup(path, initialControls.segmentsBackup);
+    applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
     this.extendData = null;
     this.lastCursorPoint = null;
     this.service.deselectAllEntities();

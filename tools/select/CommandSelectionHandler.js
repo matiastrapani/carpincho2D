@@ -31,7 +31,7 @@ export class CommandSelectionHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.paper || null;
+    return this.utils?.paper || this.service?.utils?.paper || null;
   }
 
   _setPrompt(text) {
@@ -150,47 +150,7 @@ export class CommandSelectionHandler {
 
   _selectEditModeEdge(point, targetItem, hitResult, isShift) {
     if (this.entitiesOnly) return false;
-
-    const paperInst = this._getPaper();
-    const rawItem = BaseEntity.unwrap(targetItem);
-    const isAlreadyInEditMode = this._isEntityInList(this.service.editingEntities, rawItem);
-    const isEntityFullySelected = this._isEntityInList(this.service.selectedEntities, rawItem);
-
-    if (
-      !isAlreadyInEditMode ||
-      isEntityFullySelected ||
-      !paperInst ||
-      !(targetItem instanceof paperInst.Path) ||
-      targetItem.data?.isPointEntity
-    ) {
-      return false;
-    }
-
-    const location = hitResult?.location || targetItem.getNearestLocation(point);
-    if (!location || !location.curve) return false;
-
-    const pairSegments = [location.curve.segment1, location.curve.segment2].filter(Boolean);
-    if (pairSegments.length === 0) return false;
-
-    const isEdgeFullySelected = pairSegments.every((seg) => this.service.selectedSegments.includes(seg));
-
-    if (isShift) {
-      pairSegments.forEach((seg) => {
-        if (isEdgeFullySelected) {
-          this.service.deselectSegment(seg);
-        } else {
-          this.service.selectSegment(seg, true);
-        }
-      });
-    } else if (!isEdgeFullySelected) {
-      this.service.deselectAllEntities();
-      this.service.deselectAllSegments();
-      this.service.deselectAllHandles();
-      pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
-    }
-
-    this.refreshSelectionVisuals();
-    return true;
+    return this.segmentEditHandler.selectEdgeAt(point, targetItem, hitResult, isShift, { onAfterChange: () => this.refreshSelectionVisuals() });
   }
 
   _toggleOrSelectEntity(target, isShift) {
@@ -206,7 +166,6 @@ export class CommandSelectionHandler {
     } else if (!this._isEntityInList(this.service.selectedEntities, domainTarget)) {
       this.service.selectEntity(domainTarget, true);
     }
-
     this._notifySelectionChanged();
     this.refreshSelectionVisuals();
   }
@@ -313,17 +272,11 @@ export class CommandSelectionHandler {
       const zoom = this._getPaper()?.view?.zoom || 1;
       const isEmptyClick = startPt.getDistance(event.point) < 3 / zoom;
       const isEditMode = !this.entitiesOnly && (this.service.editingEntities || []).length > 0;
-
       this.boxSelectHandler.finishBox(event.point, isShift, { additive: !isEditMode });
-
       if (this.entityFilterFn) {
-        const invalid = (this.service.selectedEntities || []).filter((ent) => !this._isEntityAllowed(ent));
-        invalid.forEach((ent) => this.service.deselectEntity(ent));
+        (this.service.selectedEntities || []).filter((ent) => !this._isEntityAllowed(ent)).forEach((ent) => this.service.deselectEntity(ent));
       }
-
-      if (isEmptyClick && !isShift && isEditMode) {
-        this.service.deselectAllHandles();
-      }
+      if (isEmptyClick && !isShift && isEditMode) this.service.deselectAllHandles();
       this._notifySelectionChanged();
       this.refreshSelectionVisuals();
     }

@@ -55,7 +55,7 @@ export class SelectionMenuHandler {
   }
 
   _getPaper() {
-    return this.utils.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.utils?.paper || this.service?.utils?.paper || null;
   }
 
   _buildLayerPriorityMap() {

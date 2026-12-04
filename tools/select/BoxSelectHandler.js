@@ -4,6 +4,7 @@
 
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+import { curveIntersectsRect } from '../../services/engines/OsnapGeometryMath.js';
 
 export class BoxSelectHandler {
   constructor(cadService, cadUtils) {
@@ -14,7 +15,7 @@ export class BoxSelectHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.utils?.paper || this.service?.utils?.paper || null;
   }
 
   _resolvePaperItem(rawEntity) {
@@ -168,6 +169,7 @@ export class BoxSelectHandler {
 
     const boxBounds = this.selectionBoxRect.bounds;
     const isWindowSelection = endPoint.x >= startPt.x;
+    const curvesToSelect = [];
 
     // A. CUADRO EN MODO EDICIÓN DE NODOS Y TIRADORES (siempre selección convencional)
     if (hasEditingEntities) {
@@ -200,7 +202,10 @@ export class BoxSelectHandler {
 
           if (!isWindowSelection && entity.curves) {
             entity.curves.forEach((curve) => {
-              if (this._curveIntersectsBox(curve, boxBounds)) {
+              if (curveIntersectsRect(curve, boxBounds)) {
+                if (isShift) {
+                  curvesToSelect.push(curve);
+                }
                 if (curve.segment1 && !seenSegments.has(curve.segment1)) {
                   seenSegments.add(curve.segment1);
                   segmentsToSelect.push(curve.segment1);
@@ -217,6 +222,13 @@ export class BoxSelectHandler {
 
       this.service.selectionManager.selectSegments(segmentsToSelect, isShift);
       this.service.selectionManager.selectHandles(handlesToSelect, isShift);
+      if (curvesToSelect.length > 0) {
+        const selectCurveFn = this.service.selectCurve || this.service.selectionManager?.selectCurve;
+        const targetCtx = this.service.selectCurve ? this.service : this.service.selectionManager;
+        curvesToSelect.forEach((curve) => {
+          selectCurveFn?.call(targetCtx, curve, true);
+        });
+      }
     }
 
     // B. CUADRO EN MODO SELECCIÓN DE OBJETOS (aditivo/sustractivo dentro de herramientas)
@@ -316,62 +328,8 @@ export class BoxSelectHandler {
 
     const curves = path.curves || [];
     for (let i = 0; i < curves.length; i++) {
-      if (this._curveIntersectsBox(curves[i], boxBounds)) return true;
+      if (curveIntersectsRect(curves[i], boxBounds)) return true;
     }
     return false;
-  }
-
-  _curveIntersectsBox(c, boxBounds) {
-    if (!c || !boxBounds) return false;
-    if (c.bounds && !boxBounds.intersects(c.bounds)) return false;
-
-    const p0 = c.segment1.point;
-    const p1 = c.segment2.point;
-
-    if (boxBounds.contains(p0) || boxBounds.contains(p1)) return true;
-
-    const h1 = c.segment1.handleOut;
-    const h2 = c.segment2.handleIn;
-
-    if (h1.isZero() && h2.isZero()) {
-      return this._lineIntersectsBox(p0, p1, boxBounds);
-    } else {
-      const c1 = p0.add(h1);
-      const c2 = p1.add(h2);
-
-      const getBezierPt = (t) => {
-        const mt = 1 - t;
-        return p0.multiply(mt * mt * mt)
-          .add(c1.multiply(3 * mt * mt * t))
-          .add(c2.multiply(3 * mt * t * t))
-          .add(p1.multiply(t * t * t));
-      };
-
-      let prevPt = p0;
-      const steps = 4;
-      for (let k = 1; k <= steps; k++) {
-        const currPt = (k === steps) ? p1 : getBezierPt(k / steps);
-        if (boxBounds.contains(currPt) || this._lineIntersectsBox(prevPt, currPt, boxBounds)) {
-          return true;
-        }
-        prevPt = currPt;
-      }
-    }
-    return false;
-  }
-
-  _lineIntersectsBox(p1, p2, rect) {
-    const minX = Math.min(p1.x, p2.x), maxX = Math.max(p1.x, p2.x);
-    const minY = Math.min(p1.y, p2.y), maxY = Math.max(p1.y, p2.y);
-    if (maxX < rect.left || minX > rect.right || maxY < rect.top || minY > rect.bottom) return false;
-    if (rect.contains(p1) || rect.contains(p2)) return true;
-
-    const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
-    const intersectLines = (a, b, c, d) => (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
-
-    return intersectLines(p1, p2, rect.topLeft, rect.topRight) ||
-           intersectLines(p1, p2, rect.topRight, rect.bottomRight) ||
-           intersectLines(p1, p2, rect.bottomRight, rect.bottomLeft) ||
-           intersectLines(p1, p2, rect.bottomLeft, rect.topLeft);
   }
 }

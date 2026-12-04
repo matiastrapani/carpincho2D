@@ -14,6 +14,8 @@ export class SelectionManager {
     this.selectedSegments = [];
     this.editingEntities = [];
     this.selectedHandles = [];
+    this.selectedCurves = [];
+    this._explicitlyDeselectedCurves = new Set();
     this._listeners = new Set();
   }
 
@@ -184,6 +186,8 @@ export class SelectionManager {
   deselectAllEntities() {
     this._selectedEntities = [];
     this.selectedSegments = [];
+    this._explicitlyDeselectedCurves.clear();
+    this.deselectAllCurves();
     this.deselectAllHandles();
 
     this._refreshRender();
@@ -293,6 +297,30 @@ export class SelectionManager {
     this.deselectAllEntities();
   }
 
+  _getCurveSignature(curve) {
+    if (!curve) return null;
+    const s1 = curve.segment1;
+    const s2 = curve.segment2;
+    const path = s1?.path || s2?.path || curve.path || null;
+    if (!path) return null;
+    const i1 = typeof s1?.index === 'number' && s1.index >= 0 ? s1.index : -1;
+    const i2 = typeof s2?.index === 'number' && s2.index >= 0 ? s2.index : -1;
+    if (i1 !== -1 && i2 !== -1) {
+      const [a, b] = i1 < i2 ? [i1, i2] : [i2, i1];
+      return `${path.id ?? 'p'}:${a}-${b}`;
+    }
+    return null;
+  }
+
+  _clearExplicitDeselectionForSegment(segment) {
+    if (!segment || this._explicitlyDeselectedCurves.size === 0) return;
+    for (const curve of Array.from(this._explicitlyDeselectedCurves)) {
+      if (curve && (curve.segment1 === segment || curve.segment2 === segment)) {
+        this._explicitlyDeselectedCurves.delete(curve);
+      }
+    }
+  }
+
   selectSegment(segment, addToSelection = false) {
     if (!segment || !segment.path) return;
     if (!this._isLayerEditable(segment.path)) return;
@@ -305,6 +333,8 @@ export class SelectionManager {
     if (!this.selectedSegments.includes(segment)) {
       this.selectedSegments.push(segment);
     }
+
+    this._clearExplicitDeselectionForSegment(segment);
 
     this._refreshRender({ stroke: false, handles: true });
     this._notify();
@@ -328,6 +358,7 @@ export class SelectionManager {
 
       this.selectedSegments.push(segment);
       selectedSet.add(segment);
+      this._clearExplicitDeselectionForSegment(segment);
       changed = true;
     }
 
@@ -338,30 +369,202 @@ export class SelectionManager {
   }
 
   deselectSegment(segment) {
+    let changed = false;
     const index = this.selectedSegments.indexOf(segment);
     if (index !== -1) {
       this.selectedSegments.splice(index, 1);
+      changed = true;
+    }
+
+    const affectedCurves = [];
+    const seenCurves = new Set();
+    const addAffectedCurve = (curve) => {
+      if (!curve || seenCurves.has(curve)) return;
+      if (curve.segment1 === segment || curve.segment2 === segment) {
+        seenCurves.add(curve);
+        affectedCurves.push(curve);
+      }
+    };
+
+    if (segment && Array.isArray(this.selectedCurves) && this.selectedCurves.length > 0) {
+      this.selectedCurves = this.selectedCurves.filter((curve) => {
+        if (!curve) return false;
+        if (curve.segment1 === segment || curve.segment2 === segment) {
+          addAffectedCurve(curve);
+          changed = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    if (segment && Array.isArray(segment.path?.curves)) {
+      segment.path.curves.forEach(addAffectedCurve);
+    }
+
+    if (segment && this._explicitlyDeselectedCurves.size > 0) {
+      const segPath = segment.path || null;
+      const segIdx = typeof segment.index === 'number' ? segment.index : -1;
+      for (const curve of Array.from(this._explicitlyDeselectedCurves)) {
+        if (curve && (curve.segment1 === segment || curve.segment2 === segment ||
+            (segPath && curve.path === segPath && segIdx !== -1 &&
+             typeof curve._a === 'number' && typeof curve._b === 'number' &&
+             (curve._a === segIdx || curve._b === segIdx)))) {
+          this._explicitlyDeselectedCurves.delete(curve);
+          changed = true;
+        }
+      }
+    }
+
+    for (const curve of affectedCurves) {
+      const otherSeg = curve.segment1 === segment ? curve.segment2 : curve.segment1;
+      if (otherSeg && this.selectedSegments.includes(otherSeg) && !this._isSegmentStillActive(otherSeg, curve)) {
+        const otherIdx = this.selectedSegments.indexOf(otherSeg);
+        if (otherIdx !== -1) {
+          this.selectedSegments.splice(otherIdx, 1);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      this._refreshRender({ stroke: false, handles: true });
+      this._notify();
+    }
+  }
+
+  deselectAllSegments() {
+    this.selectedSegments = [];
+    this._explicitlyDeselectedCurves.clear();
+  }
+
+  isSelectedCurve(curve) {
+    if (!curve) return false;
+    if (this.selectedCurves.includes(curve)) return true;
+    if (this._explicitlyDeselectedCurves.has(curve)) return false;
+    const sig = this._getCurveSignature(curve);
+    if (sig && this._explicitlyDeselectedCurves.size > 0) {
+      for (const entry of this._explicitlyDeselectedCurves) {
+        if (entry && entry._sig === sig) return false;
+      }
+    }
+    const s1 = curve.segment1;
+    const s2 = curve.segment2;
+    return Boolean(s1 && s2 && this.selectedSegments.includes(s1) && this.selectedSegments.includes(s2));
+  }
+
+  selectCurve(curve, addToSelection = false) {
+    if (!curve) return;
+    const parentPath = curve.segment1?.path || curve.segment2?.path;
+    if (!parentPath || !this._isLayerEditable(parentPath)) return;
+
+    if (!addToSelection) {
+      this._clearSelectedEntitiesOnly(false);
+      this.selectedCurves = [];
+    }
+
+    if (!this.selectedCurves.includes(curve)) {
+      this.selectedCurves.push(curve);
+    }
+
+    this._explicitlyDeselectedCurves.delete(curve);
+    const sig = this._getCurveSignature(curve);
+    if (sig && this._explicitlyDeselectedCurves.size > 0) {
+      for (const entry of Array.from(this._explicitlyDeselectedCurves)) {
+        if (entry && entry._sig === sig) {
+          this._explicitlyDeselectedCurves.delete(entry);
+        }
+      }
     }
 
     this._refreshRender({ stroke: false, handles: true });
     this._notify();
   }
 
-  deselectAllSegments() {
-    this.selectedSegments = [];
+  _isSegmentStillActive(segment, excludedCurve) {
+    if (!segment) return false;
+    const hasSelectedHandle = this.selectedHandles.some((h) => h && h.segment === segment);
+    if (hasSelectedHandle) return true;
+
+    const curves = segment.path?.curves;
+    if (Array.isArray(curves)) {
+      return curves.some((otherCurve) => {
+        if (!otherCurve || otherCurve === excludedCurve) return false;
+        if (otherCurve.segment1 !== segment && otherCurve.segment2 !== segment) return false;
+        return this.isSelectedCurve(otherCurve);
+      });
+    }
+
+    return false;
+  }
+
+  deselectCurve(curve) {
+    if (!curve) return;
+    let changed = false;
+    const index = this.selectedCurves.indexOf(curve);
+    if (index !== -1) {
+      this.selectedCurves.splice(index, 1);
+      changed = true;
+    }
+    const sig = this._getCurveSignature(curve);
+    const s1 = curve.segment1;
+    const s2 = curve.segment2;
+    const i1 = typeof s1?.index === 'number' ? s1.index : -1;
+    const i2 = typeof s2?.index === 'number' ? s2.index : -1;
+    const [a, b] = i1 !== -1 && i2 !== -1 ? (i1 < i2 ? [i1, i2] : [i2, i1]) : [-1, -1];
+    const alreadyMarked = this._explicitlyDeselectedCurves.has(curve) ||
+      (sig && Array.from(this._explicitlyDeselectedCurves).some((e) => e && e._sig === sig));
+    if (!alreadyMarked) {
+      const record = {
+        curve,
+        path: s1?.path || s2?.path || curve.path || null,
+        _sig: sig,
+        _a: a,
+        _b: b
+      };
+      this._explicitlyDeselectedCurves.add(record);
+      changed = true;
+    }
+    [curve.segment1, curve.segment2].filter(Boolean).forEach((seg) => {
+      if (this.selectedSegments.includes(seg) && !this._isSegmentStillActive(seg, curve)) {
+        const segIdx = this.selectedSegments.indexOf(seg);
+        if (segIdx !== -1) {
+          this.selectedSegments.splice(segIdx, 1);
+          changed = true;
+        }
+      }
+    });
+    if (changed) {
+      this._refreshRender({ stroke: false, handles: true });
+      this._notify();
+    }
+  }
+
+  deselectAllCurves() {
+    this.selectedCurves = [];
+    this._explicitlyDeselectedCurves.clear();
   }
 
  _purgeByPredicate(keepEntityFn) {
     const prevTotal = this._selectedEntities.length + this.editingEntities.length +
-      this.selectedSegments.length + this.selectedHandles.length;
+      this.selectedSegments.length + this.selectedHandles.length + this.selectedCurves.length;
 
     this._selectedEntities = this._selectedEntities.filter((ent) => keepEntityFn(this._resolvePaperItem(ent)));
     this.editingEntities = this.editingEntities.filter((ent) => keepEntityFn(this._resolvePaperItem(ent)));
     this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path && keepEntityFn(seg.path));
     this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path && keepEntityFn(h.segment.path));
+    this.selectedCurves = this.selectedCurves.filter((curve) => {
+      const path = curve?.segment1?.path || curve?.segment2?.path;
+      return Boolean(path && keepEntityFn(path));
+    });
+    for (const curve of Array.from(this._explicitlyDeselectedCurves)) {
+      const path = curve?.segment1?.path || curve?.segment2?.path;
+      if (!path || !keepEntityFn(path)) {
+        this._explicitlyDeselectedCurves.delete(curve);
+      }
+    }
 
     const nextTotal = this._selectedEntities.length + this.editingEntities.length +
-      this.selectedSegments.length + this.selectedHandles.length;
+      this.selectedSegments.length + this.selectedHandles.length + this.selectedCurves.length;
 
     if (prevTotal !== nextTotal) {
       this._refreshRender();
@@ -442,6 +645,7 @@ export class SelectionManager {
     if (!append) {
       this.editingEntities = [];
       this.deselectAllSegments();
+      this.deselectAllCurves();
       this.deselectAllHandles();
     }
 
@@ -483,6 +687,7 @@ export class SelectionManager {
 
     this.editingEntities = [];
     this.deselectAllSegments();
+    this.deselectAllCurves();
     this.deselectAllHandles();
 
     const utils = this._getUtils();

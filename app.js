@@ -20,59 +20,58 @@ const onLoadHandler = () => {
   toolbar.render();
   const headerToolbar = new HeaderToolbarComponent('headerToolbarContainer');
   headerToolbar.render();
-  window.headerToolbar = headerToolbar;
-  window.consoleManager = new ConsoleManager('fixedConsoleSlot');
-  window.fixedConsoleUI = window.consoleManager.fixedUI;
-  window.floatingConsoleUI = window.consoleManager.floatingUI;
+
+  const consoleManager = new ConsoleManager('fixedConsoleSlot');
 
   // 2. Inicializar Servicios CAD y vincular consola
   const paperInstance = window.paper;
-  window.cadService = new CADService();
-  window.cadService.setPaper(paperInstance);
-  window.cadUtils = new CADUtils('cadCanvas', window.cadService, paperInstance);
-  window.cadUtils.headerToolbar = headerToolbar;
-  window.cadUtils.tooltipManager = new TooltipManager(document.body);
-  window.consoleManager.setUtils(window.cadUtils);
-  window.cadIO = window.cadUtils.ioService;
-  window.canvasViewportManager = window.cadUtils.viewportManager;
+  const cadService = new CADService();
+  cadService.setPaper(paperInstance);
+
+  const cadUtils = new CADUtils('cadCanvas', cadService, paperInstance);
+  cadUtils.headerToolbar = headerToolbar;
+  cadUtils.tooltipManager = new TooltipManager(document.body);
+  consoleManager.setUtils(cadUtils);
+
+  const canvasViewportManager = cadUtils.viewportManager;
 
   // 3. Inicializar Administradores de UI
-  window.cadUI = new CADUIManager(window.cadUtils, window.cadService);
-  window.cadUtils.uiManager = window.cadUI;
-  window.cadUtils.cadUI = window.cadUI;
-  window.cadService.onHistoryChange = () => window.cadUI.updateUndoRedoUI();
-  window.layerPanelUI = new LayerPanelUI(window.cadUtils, 'layerPanelContainer');
+  const cadUI = new CADUIManager(cadUtils, cadService);
+  cadUtils.uiManager = cadUI;
+  cadUtils.cadUI = cadUI;
+  cadService.onHistoryChange = () => cadUI.updateUndoRedoUI();
 
-  window.propertyPanelUI = new PropertyPanelUI(window.cadUtils, 'propertyPanelContainer', {
-    layerPanelUI: window.layerPanelUI,
+  const layerPanelUI = new LayerPanelUI(cadUtils, 'layerPanelContainer');
+  const propertyPanelUI = new PropertyPanelUI(cadUtils, 'propertyPanelContainer', {
+    layerPanelUI,
     paperInstance
   });
 
-  window.cadUtils.layerManager.subscribe(() => {
-    window.layerPanelUI.refresh();
-    window.propertyPanelUI.refresh();
+  cadUtils.layerManager.subscribe(() => {
+    layerPanelUI.refresh();
+    propertyPanelUI.refresh();
   });
 
   // 4. Cargar entidades iniciales y refrescar visuales
-  window.cadUI.init();
-  window.canvasViewportManager.initPaper();
-  window.cadService.setPaper(window.paper || paperInstance);
-  populateEntities(window.cadService);
+  cadUI.init();
+  canvasViewportManager.initPaper();
+  cadService.setPaper(window.paper || paperInstance);
+  populateEntities(cadService);
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
-      window.canvasViewportManager.handleCanvasResize();
+      canvasViewportManager.handleCanvasResize();
       paperInstance.view.center = new paperInstance.Point(0, 0);
       paperInstance.view.update();
     });
   }
 
-  window.layerPanelUI.refresh();
-  window.propertyPanelUI.refresh();
+  layerPanelUI.refresh();
+  propertyPanelUI.refresh();
 
-  window.cadUtils.selectionRenderEngine.renderBezierHandles();
-  window.cadUtils.setTool('select');
-  window.consoleManager.showWelcomeMessage();
+  cadUtils.selectionRenderEngine.renderBezierHandles();
+  cadUtils.setTool('select');
+  consoleManager.showWelcomeMessage();
 };
 
 window.addEventListener('load', onLoadHandler);
