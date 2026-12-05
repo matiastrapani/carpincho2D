@@ -22,11 +22,11 @@ export class OsnapEngine {
       throw new Error('OsnapEngine requiere una instancia válida de cadService.');
     }
     this.service = cadService;
-    this.paper = cadService.paper || cadService.utils?.paper || null;
+    this.paper = cadService.paper || cadService.runtime?.paper || null;
   }
 
   _getPaper() {
-    const p = this.paper || this.service.paper || this.service.utils?.paper || null;
+    const p = this.paper || this.service.paper || this.service.runtime?.paper || null;
     if (!p) throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
     this.paper = p;
     return p;
@@ -104,7 +104,7 @@ export class OsnapEngine {
             paperInst: p,
             snapFilters,
             editingEntities: this.service.editingEntities || [],
-            layerManager: this.service.utils?.layerManager || null,
+            layerManager: this.service.runtime?.layerManager || null,
             draggedPath,
             draggedSegment,
             ignoreEntities,
@@ -258,8 +258,8 @@ export class OsnapEngine {
   }
 
   _collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities = null) {
-    const gridGroup = this.service.utils?.gridGroup || null;
-    const layerManager = this.service.utils?.layerManager || null;
+    const gridGroup = this.service.runtime?.gridGroup || null;
+    const layerManager = this.service.runtime?.layerManager || null;
 
     const isValidSnapEntity = (ent) => {
       if (!ent || ent.visible === false || ent.clipMask || ent.data?.isClipMask) return false;

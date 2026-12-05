@@ -6,15 +6,15 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 import { MixedDragSession } from './MixedDragSession.js';
 
 export class HandleSelectionHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
-    this.session = new MixedDragSession(cadService, cadUtils);
+    this.runtime = cadRuntime;
+    this.session = new MixedDragSession(cadService, cadRuntime);
     this.reset();
   }
 
   reset() {
-    this.utils?.hud?.clearDragRubberBand?.();
+    this.runtime?.hud?.clearDragRubberBand?.();
     this.session?.reset();
     this.activeHandleData = null;
     this.dragTargetMeta = null;
@@ -70,14 +70,14 @@ export class HandleSelectionHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
   hitTest(point) {
-    if (!this.utils.controlHandlesGroup) return null;
+    if (!this.runtime.controlHandlesGroup) return null;
 
     const zoom = this._getPaper()?.view?.zoom || 1;
-    return this.utils.controlHandlesGroup.hitTest(point, {
+    return this.runtime.controlHandlesGroup.hitTest(point, {
       fill: true,
       stroke: true,
       segments: true,
@@ -134,8 +134,8 @@ export class HandleSelectionHandler {
       this.reset();
     }
 
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
     const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
     return true;
@@ -170,7 +170,7 @@ export class HandleSelectionHandler {
       : rawTargetPoint;
 
     this.session.applyDelta(finalPoint.subtract(startPt));
-    this.utils.selectionRenderEngine.renderBezierHandles();
+    this.runtime.selectionRenderer.renderBezierHandles();
   }
 
   onMouseUp() {

@@ -17,14 +17,14 @@ import { LayerDragDropHandler } from './components/LayerDragDropHandler.js';
 import { PropertyControls } from './components/PropertyControls.js';
 
 export class LayerPanelUI {
-  constructor(cadUtils, containerId = 'layerPanelContainer') {
-    if (!cadUtils?.service || !cadUtils?.layerManager) {
-      throw new Error('LayerPanelUI requiere cadUtils.service y cadUtils.layerManager.');
+  constructor(cadRuntime, containerId = 'layerPanelContainer') {
+    if (!cadRuntime?.service || !cadRuntime?.layerManager) {
+      throw new Error('LayerPanelUI requiere cadRuntime.service y cadRuntime.layerManager.');
     }
 
-    this.utils = cadUtils;
-    this.service = cadUtils.service;
-    this.manager = cadUtils.layerManager;
+    this.runtime = cadRuntime;
+    this.service = cadRuntime.service;
+    this.manager = cadRuntime.layerManager;
     this.container = document.getElementById(containerId);
     this._isPreviewing = false;
     this._unsubscribeManager = null;

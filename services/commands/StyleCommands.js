@@ -6,12 +6,12 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class UpdateEntityPropertyCommand {
-  constructor(cadService, entities, oldState, newState, cadUtils) {
+  constructor(cadService, entities, oldState, newState, cadRuntime) {
     this.service = cadService;
     this.entities = Array.isArray(entities) ? entities : [entities];
     this.oldState = oldState;
     this.newState = newState;
-    this.utils = cadUtils || cadService?.utils || null;
+    this.runtime = cadRuntime || cadService?.runtime || null;
   }
 
   getDescription() {
@@ -30,7 +30,7 @@ export class UpdateEntityPropertyCommand {
   _applyState(state) {
     if (!this.entities || this.entities.length === 0) return;
 
-    const layerManager = this.utils?.layerManager || this.service?.layerManager || this.service?.utils?.layerManager;
+    const layerManager = this.runtime?.layerManager || this.service?.layerManager || this.service?.runtime?.layerManager;
     let hasLayerChange = false;
 
     this.entities.forEach((entity, idx) => {
@@ -65,24 +65,24 @@ export class UpdateEntityPropertyCommand {
       layerManager.syncZOrder();
     }
 
-    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.renderBezierHandles?.();
 
-    const p = this.utils?.paper || this.service?.paper;
+    const p = this.runtime?.paper || this.service?.paper;
     p?.view?.update();
 
-    this.utils?.propertyManager?._notify?.();
-    this.utils?.propertyPanelUI?.refresh?.();
+    this.runtime?.propertyManager?._notify?.();
+    this.runtime?.propertyPanelUI?.refresh?.();
   }
 }
 
 export class UpdateDefaultSettingsCommand {
-  constructor(cadService, defaultSettingsRef, oldState, newState, cadUtils) {
+  constructor(cadService, defaultSettingsRef, oldState, newState, cadRuntime) {
     this.service = cadService;
     this.defaults = defaultSettingsRef;
     this.oldState = oldState;
     this.newState = newState;
-    this.utils = cadUtils || cadService?.utils || null;
+    this.runtime = cadRuntime || cadService?.runtime || null;
   }
 
   getDescription() {
@@ -102,27 +102,27 @@ export class UpdateDefaultSettingsCommand {
 
     Object.assign(this.defaults, state);
 
-    if (this.utils?.propertyManager) {
-      if (this.utils.activePath) {
-        this.utils.propertyManager.applyDefaultSettings(this.utils.activePath);
+    if (this.runtime?.propertyManager) {
+      if (this.runtime.activePath) {
+        this.runtime.propertyManager.applyDefaultSettings(this.runtime.activePath);
       }
-      this.utils.propertyManager._notify();
+      this.runtime.propertyManager._notify();
     }
-    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
 
-    const p = this.utils?.paper || this.service?.paper;
+    const p = this.runtime?.paper || this.service?.paper;
     p?.view?.update();
 
-    if (!this.utils?.propertyManager?._listeners?.size) {
-      this.utils?.propertyPanelUI?.refresh?.();
+    if (!this.runtime?.propertyManager?._listeners?.size) {
+      this.runtime?.propertyPanelUI?.refresh?.();
     }
   }
 }
 
 export class EntityVisibilityLockCommand {
-  constructor(cadService, entities, action, cadUtils = null) {
+  constructor(cadService, entities, action, cadRuntime = null) {
     this.service = cadService;
-    this.utils = cadUtils || cadService?.utils || null;
+    this.runtime = cadRuntime || cadService?.runtime || null;
     this.action = action;
 
     const list = Array.isArray(entities) ? entities : (entities ? [entities] : []);
@@ -167,7 +167,7 @@ export class EntityVisibilityLockCommand {
   _applySnapshots(useNext) {
     if (!this.entries.length) return;
 
-    const layerManager = this.utils?.layerManager || null;
+    const layerManager = this.runtime?.layerManager || null;
     const selectionManager = this.service?.selectionManager || null;
     const entitiesToPurge = [];
     const entitiesToSelect = [];
@@ -175,7 +175,7 @@ export class EntityVisibilityLockCommand {
     const targetItems = this.entries
       .map((entry) => BaseEntity.unwrap(entry.entity))
       .filter(Boolean);
-    this.utils?.toolManager?.activeTool?.onBeforeDocumentMutation?.(targetItems, this.action);
+    this.runtime?.toolManager?.activeTool?.onBeforeDocumentMutation?.(targetItems, this.action);
 
     this.entries.forEach(({ entity: rawEntity, prevHidden, prevLocked, nextHidden, nextLocked }) => {
       const entity = BaseEntity.unwrap(rawEntity);
@@ -217,8 +217,8 @@ export class EntityVisibilityLockCommand {
     }
 
     if (entitiesToSelect.length > 0) {
-      if (this.utils?.currentToolMode && this.utils.currentToolMode !== 'select' && typeof this.utils.setTool === 'function') {
-        this.utils.setTool('select');
+      if (this.runtime?.currentToolMode && this.runtime.currentToolMode !== 'select' && typeof this.runtime.setTool === 'function') {
+        this.runtime.setTool('select');
       }
       if (selectionManager?.selectEntities) {
         selectionManager.selectEntities(entitiesToSelect, false);
@@ -226,18 +226,18 @@ export class EntityVisibilityLockCommand {
           if (selectionManager.selectedEntities.length === 0) {
             selectionManager.selectEntities(entitiesToSelect, false);
           }
-          this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-          this.utils?.selectionRenderEngine?.renderBezierHandles?.();
-          const p = this.utils?.paper || this.service?.paper;
+          this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+          this.runtime?.selectionRenderer?.renderBezierHandles?.();
+          const p = this.runtime?.paper || this.service?.paper;
           p?.view?.update?.();
         });
       }
     }
 
-    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
-    const p = this.utils?.paper || this.service?.paper;
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.renderBezierHandles?.();
+    const p = this.runtime?.paper || this.service?.paper;
     p?.view?.update?.();
-    this.utils?.uiManager?.updateUndoRedoUI?.();
+    this.runtime?.uiManager?.updateUndoRedoUI?.();
   }
 }

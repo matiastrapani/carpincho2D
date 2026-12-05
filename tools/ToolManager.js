@@ -9,9 +9,9 @@ import {
 } from '../config/cadCatalog.js';
 
 export class ToolManager {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.tools = {};
     this.commandAliases = {};
     this.activeTool = null;
@@ -125,14 +125,14 @@ export class ToolManager {
       !isPanMode &&
       reason !== 'completed';
 
-    if (isExitingInteractiveTool && this.utils?.consoleManager) {
+    if (isExitingInteractiveTool && this.runtime?.consoleManager) {
       const cancelText = CAD_CATALOG.system?.cancelled || 'Cancelado.';
       if (typeof prevTool.logTagged === 'function') {
         prevTool.logTagged(cancelText);
       } else {
         const rawName = prevTool.commandName || this.getToolDisplayName(prevName);
         const tag = normalizeCommandKey(rawName);
-        this.utils.consoleManager.logSystem(tag ? `[${tag}] ${cancelText}` : cancelText);
+        this.runtime.consoleManager.logSystem(tag ? `[${tag}] ${cancelText}` : cancelText);
       }
     }
 
@@ -165,45 +165,45 @@ export class ToolManager {
   }
 
   onMouseDown(event) {
-    if (this.utils && event?.point) {
-      this.utils.lastMousePoint = event.point.clone();
+    if (this.runtime && event?.point) {
+      this.runtime.lastMousePoint = event.point.clone();
       if (!event.event || event.event.button === 0) {
-        this.utils.isPointerDown = true;
+        this.runtime.isPointerDown = true;
       }
     }
     if (this.activeTool) this.activeTool.onMouseDown(event);
   }
 
   onMouseDrag(event) {
-    if (this.utils && event?.point) {
-      this.utils.lastMousePoint = event.point.clone();
-      this.utils.isPointerDown = true;
+    if (this.runtime && event?.point) {
+      this.runtime.lastMousePoint = event.point.clone();
+      this.runtime.isPointerDown = true;
     }
     if (this.activeTool) this.activeTool.onMouseDrag(event);
   }
 
   onMouseMove(event) {
-    if (this.utils && event?.point) {
-      this.utils.lastMousePoint = event.point.clone();
-      this.utils.isPointerDown = false;
+    if (this.runtime && event?.point) {
+      this.runtime.lastMousePoint = event.point.clone();
+      this.runtime.isPointerDown = false;
     }
     if (this.activeTool) this.activeTool.onMouseMove(event);
   }
 
   onMouseUp(event) {
-    if (this.utils) {
-      if (event?.point) this.utils.lastMousePoint = event.point.clone();
-      this.utils.isPointerDown = false;
+    if (this.runtime) {
+      if (event?.point) this.runtime.lastMousePoint = event.point.clone();
+      this.runtime.isPointerDown = false;
     }
     if (this.activeTool) this.activeTool.onMouseUp(event);
 
     if (
-      this.utils?.consoleManager &&
+      this.runtime?.consoleManager &&
       this.activeToolName &&
       this.activeToolName !== 'select' &&
       this.activeToolName !== 'pan'
     ) {
-      this.utils.consoleManager.focusInput?.();
+      this.runtime.consoleManager.focusInput?.();
     }
   }
 }

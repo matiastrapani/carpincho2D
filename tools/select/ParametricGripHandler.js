@@ -7,17 +7,17 @@ import { MixedDragSession } from './MixedDragSession.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class ParametricGripHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
-    this.session = new MixedDragSession(cadService, cadUtils);
+    this.runtime = cadRuntime;
+    this.session = new MixedDragSession(cadService, cadRuntime);
     this.activeGripEntity = null;
     this.activeGripId = null;
     this.gripStartPoint = null;
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
   _isEntityEditableByGrips(entity) {
@@ -27,7 +27,7 @@ export class ParametricGripHandler {
   }
 
   hitTest(point) {
-    const handlesGroup = this.utils.controlHandlesGroup;
+    const handlesGroup = this.runtime.controlHandlesGroup;
     if (!handlesGroup) return null;
 
     const zoom = this._getPaper()?.view?.zoom || 1;
@@ -71,7 +71,7 @@ export class ParametricGripHandler {
 
     if (hitGrip && hitGrip.item && hitGrip.item.data) {
       if (this.service.hoveredEntity) {
-        this.utils.clearHoverHighlight();
+        this.runtime.clearHoverHighlight();
       }
       document.body.style.cursor = hitGrip.item.data.cursor || 'default';
       const newHover = {
@@ -79,12 +79,12 @@ export class ParametricGripHandler {
         gripId: hitGrip.item.data.gripId
       };
 
-      if (!this.utils.hoveredParametricGrip ||
-          this.utils.hoveredParametricGrip.entity !== newHover.entity ||
-          this.utils.hoveredParametricGrip.gripId !== newHover.gripId) {
-        this.utils.hoveredParametricGrip = newHover;
-        if (this.utils.selectionRenderEngine?.renderBezierHandles) {
-          this.utils.selectionRenderEngine.renderBezierHandles();
+      if (!this.runtime.hoveredParametricGrip ||
+          this.runtime.hoveredParametricGrip.entity !== newHover.entity ||
+          this.runtime.hoveredParametricGrip.gripId !== newHover.gripId) {
+        this.runtime.hoveredParametricGrip = newHover;
+        if (this.runtime.selectionRenderer?.renderBezierHandles) {
+          this.runtime.selectionRenderer.renderBezierHandles();
         }
         if (paperInst?.view) {
           paperInst.view.update();
@@ -93,10 +93,10 @@ export class ParametricGripHandler {
       return true;
     }
 
-    if (this.utils.hoveredParametricGrip) {
-      this.utils.hoveredParametricGrip = null;
-      if (this.utils.selectionRenderEngine?.renderBezierHandles) {
-        this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime.hoveredParametricGrip) {
+      this.runtime.hoveredParametricGrip = null;
+      if (this.runtime.selectionRenderer?.renderBezierHandles) {
+        this.runtime.selectionRenderer.renderBezierHandles();
       }
       if (paperInst?.view) {
         paperInst.view.update();
@@ -115,9 +115,9 @@ export class ParametricGripHandler {
     this.gripStartPoint = point.clone();
     this.session.begin(point, event.event || null);
 
-    this.utils.activeParametricGrip = { entity: itemData.entity, gripId: itemData.gripId };
-    if (this.utils.selectionRenderEngine?.renderBezierHandles) {
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    this.runtime.activeParametricGrip = { entity: itemData.entity, gripId: itemData.gripId };
+    if (this.runtime.selectionRenderer?.renderBezierHandles) {
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
 
     const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
@@ -144,18 +144,18 @@ export class ParametricGripHandler {
       return false;
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? event.event.shiftKey : false;
     const isCenterGrip = this.activeGripId === 'center';
 
-    const targetPt = this.utils.resolveConstrainedPoint(event.point, {
+    const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: isCenterGrip ? this.gripStartPoint : null,
       isShift: isCenterGrip ? isShift : false,
       excludeEntity: target,
       ignoreEntities: [target]
     });
 
-    this.utils.hud.updateHUD(targetPt);
+    this.runtime.hud.updateHUD(targetPt);
 
     const dragOpts = { isShiftPressed: isShift };
     if (hasDomainDrag) {
@@ -164,8 +164,8 @@ export class ParametricGripHandler {
       controller.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, dragOpts);
     }
 
-    if (this.utils.selectionRenderEngine?.renderBezierHandles) {
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime.selectionRenderer?.renderBezierHandles) {
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
     const paperInst = this._getPaper();
     if (paperInst?.view) {
@@ -201,8 +201,8 @@ export class ParametricGripHandler {
     }
 
     this.reset();
-    if (this.utils?.selectionRenderEngine?.renderBezierHandles) {
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime?.selectionRenderer?.renderBezierHandles) {
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
     return true;
   }
@@ -225,8 +225,8 @@ export class ParametricGripHandler {
     }
 
     this.reset();
-    if (this.utils?.selectionRenderEngine?.renderBezierHandles) {
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime?.selectionRenderer?.renderBezierHandles) {
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
     const paperInst = this._getPaper();
     if (paperInst?.view) {
@@ -248,9 +248,9 @@ export class ParametricGripHandler {
     this.activeGripEntity = null;
     this.activeGripId = null;
     this.gripStartPoint = null;
-    if (this.utils) {
-      this.utils.activeParametricGrip = null;
-      this.utils.hoveredParametricGrip = null;
+    if (this.runtime) {
+      this.runtime.activeParametricGrip = null;
+      this.runtime.hoveredParametricGrip = null;
     }
   }
 }

@@ -5,9 +5,9 @@
 import { getToolCatalogEntry } from '../../config/cadCatalog.js';
 
 export class SnapControlsController {
-  constructor({ cadUtils, cadService } = {}) {
-    this.cadUtils = cadUtils;
-    this.cadService = cadService;
+  constructor({ cadRuntime, cadService } = {}) {
+    this.runtime = cadRuntime;
+    this.service = cadService;
   }
 
   init() {
@@ -17,15 +17,15 @@ export class SnapControlsController {
 
   bindTogglesAndActions() {
     const btnSnap = document.getElementById('btnSnap');
-    if (btnSnap) btnSnap.addEventListener('click', () => this.cadUtils?.toggleSnapMaster?.());
+    if (btnSnap) btnSnap.addEventListener('click', () => this.runtime?.toggleSnapMaster?.());
 
     const btnGrid = document.getElementById('btnGrid');
     if (btnGrid) {
       btnGrid.addEventListener('click', () => {
-        if (typeof this.cadUtils?.toggleGrid === 'function') {
-          this.cadUtils.toggleGrid();
+        if (typeof this.runtime?.toggleGrid === 'function') {
+          this.runtime.toggleGrid();
         } else {
-          this.cadUtils?.viewportManager?.toggleGrid?.();
+          this.runtime?.viewportManager?.toggleGrid?.();
         }
       });
     }
@@ -33,8 +33,8 @@ export class SnapControlsController {
     const btnOrtho = document.getElementById('btnOrtho');
     if (btnOrtho) {
       btnOrtho.addEventListener('click', () => {
-        if (typeof this.cadUtils?.toggleOrtho === 'function') {
-          this.cadUtils.toggleOrtho();
+        if (typeof this.runtime?.toggleOrtho === 'function') {
+          this.runtime.toggleOrtho();
         }
       });
     }
@@ -42,21 +42,21 @@ export class SnapControlsController {
     const btnZoomReset = document.getElementById('btnZoomReset');
     if (btnZoomReset) {
       btnZoomReset.addEventListener('click', () => {
-        if (this.cadUtils?.viewportManager?.zoomReset) {
-          this.cadUtils.viewportManager.zoomReset();
+        if (this.runtime?.viewportManager?.zoomReset) {
+          this.runtime.viewportManager.zoomReset();
         }
       });
     }
 
     const btnExtents = document.getElementById('btnExtents');
     if (btnExtents) {
-      btnExtents.addEventListener('click', () => this.cadUtils?.viewportManager?.resetView?.());
+      btnExtents.addEventListener('click', () => this.runtime?.viewportManager?.resetView?.());
     }
 
     const btnCmdOk = document.getElementById('btnCmdOk');
     if (btnCmdOk) {
       btnCmdOk.addEventListener('click', () => {
-        const cm = this.cadUtils?.consoleManager;
+        const cm = this.runtime?.consoleManager;
         if (!cm) return;
         const activeInput = (cm.floatingUI?.isOpen && cm.floatingUI?.input)
           ? cm.floatingUI.input
@@ -83,16 +83,16 @@ export class SnapControlsController {
     filters.forEach((filter) => {
       const chip = document.getElementById(`chip${filter.charAt(0).toUpperCase() + filter.slice(1)}`);
       if (chip) {
-        chip.addEventListener('click', () => this.cadUtils?.toggleSnapFilter?.(filter));
+        chip.addEventListener('click', () => this.runtime?.toggleSnapFilter?.(filter));
       }
     });
   }
 
   syncActiveToolUI(toolName) {
     document.querySelectorAll('.cad-button').forEach((btn) => btn.classList.remove('active'));
-    this.syncOsnapUI(Boolean(this.cadService?.isSnapMasterEnabled), this.cadService?.snapFilters);
-    this.syncGridButtonState(Boolean(this.cadUtils?.isGridVisible));
-    this.syncOrthoButtonState(Boolean(this.cadService?.isOrthoEnabled));
+    this.syncOsnapUI(Boolean(this.service?.isSnapMasterEnabled), this.service?.snapFilters);
+    this.syncGridButtonState(Boolean(this.runtime?.isGridVisible));
+    this.syncOrthoButtonState(Boolean(this.service?.isOrthoEnabled));
 
     const uiMeta = getToolCatalogEntry(toolName)?.ui;
     if (uiMeta?.buttonId) {

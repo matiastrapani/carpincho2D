@@ -2,13 +2,12 @@
  * ui/components/HeaderControlsController.js
  * Controlador de acciones del header (Nuevo, Undo, Redo, Exportar SVG, Ocultar/Bloquear).
  */
-import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
 import { ConfirmModal } from './ConfirmModal.js';
 
 export class HeaderControlsController {
-  constructor({ cadUtils, cadService } = {}) {
-    this.cadUtils = cadUtils;
-    this.cadService = cadService;
+  constructor({ cadRuntime, cadService } = {}) {
+    this.runtime = cadRuntime;
+    this.service = cadService;
     this._activeFlashCleanup = null;
   }
 
@@ -18,18 +17,18 @@ export class HeaderControlsController {
   }
 
   bindHeaderControls() {
-    const paperInst = this.cadUtils?.paper;
+    const paperInst = this.runtime?.paper;
 
     // 0. Botón Nuevo Dibujo (New)
     const btnNew = document.getElementById('btnHeaderNew');
     if (btnNew) {
       btnNew.addEventListener('click', (e) => {
         e.preventDefault();
-        if (!this.cadService) return;
+        if (!this.service) return;
 
         const hasWork = Boolean(
-          this.cadService.entities?.length > 0 ||
-          this.cadService.history?.canUndo?.()
+          this.service.entities?.length > 0 ||
+          this.service.history?.canUndo?.()
         );
 
         if (hasWork) {
@@ -38,12 +37,12 @@ export class HeaderControlsController {
             message: '¿Iniciar un dibujo nuevo? Se perderán los cambios actuales.',
             confirmLabel: 'Aceptar',
             cancelLabel: 'Cancelar',
-            onConfirm: () => this.cadService.resetDocument()
+            onConfirm: () => this.service.resetDocument()
           });
           return;
         }
 
-        this.cadService.resetDocument();
+        this.service.resetDocument();
       });
     }
 
@@ -52,15 +51,15 @@ export class HeaderControlsController {
     if (btnUndo) {
       btnUndo.addEventListener('click', (e) => {
         e.preventDefault();
-        const cm = this.cadUtils?.consoleManager;
+        const cm = this.runtime?.consoleManager;
         if (cm && typeof cm.triggerUndo === 'function') {
           cm.triggerUndo();
           return;
         }
-        if (this.cadUtils && this.cadService) {
-          this.cadService.undo();
-          this.cadUtils.selectionRenderEngine?.updateEntitiesStroke();
-          this.cadUtils.selectionRenderEngine?.renderBezierHandles();
+        if (this.runtime && this.service) {
+          this.service.undo();
+          this.runtime.selectionRenderer?.updateEntitiesStroke();
+          this.runtime.selectionRenderer?.renderBezierHandles();
           paperInst?.view?.update();
           this.updateUndoRedoUI();
         }
@@ -72,15 +71,15 @@ export class HeaderControlsController {
     if (btnRedo) {
       btnRedo.addEventListener('click', (e) => {
         e.preventDefault();
-        const cm = this.cadUtils?.consoleManager;
+        const cm = this.runtime?.consoleManager;
         if (cm && typeof cm.triggerRedo === 'function') {
           cm.triggerRedo();
           return;
         }
-        if (this.cadUtils && this.cadService) {
-          this.cadService.redo();
-          this.cadUtils.selectionRenderEngine?.updateEntitiesStroke();
-          this.cadUtils.selectionRenderEngine?.renderBezierHandles();
+        if (this.runtime && this.service) {
+          this.service.redo();
+          this.runtime.selectionRenderer?.updateEntitiesStroke();
+          this.runtime.selectionRenderer?.renderBezierHandles();
           paperInst?.view?.update();
           this.updateUndoRedoUI();
         }
@@ -92,7 +91,7 @@ export class HeaderControlsController {
     if (btnExport) {
       btnExport.addEventListener('click', (e) => {
         e.preventDefault();
-        const ioService = this.cadUtils?.ioService;
+        const ioService = this.runtime?.ioService;
         if (ioService && typeof ioService.exportSVG === 'function') {
           ioService.exportSVG('sketch.svg');
         }
@@ -103,7 +102,7 @@ export class HeaderControlsController {
       if (!btnEl) return;
       btnEl.addEventListener('mousedown', (e) => {
         if (e.button !== 2 || !hasTargetsFn()) return;
-        const headerToolbar = this.cadUtils?.headerToolbar;
+        const headerToolbar = this.runtime?.headerToolbar;
         if (typeof headerToolbar?.flashButtonIcon !== 'function') return;
 
         this._activeFlashCleanup?.();
@@ -123,29 +122,25 @@ export class HeaderControlsController {
     const triggerVisibilityOrLock = (mode) => {
       const isHide = mode === 'hide';
       const commandAction = isHide ? 'hide' : 'lock';
-      const activeMode = this.cadUtils?.currentToolMode;
+      const activeMode = this.runtime?.currentToolMode;
       const isCommandRunning = Boolean(activeMode && activeMode !== 'select' && activeMode !== 'pan');
 
       if (isCommandRunning) {
-        this.cadUtils?.setTool?.('select', { reason: 'cancelled' });
-        this.cadService?.deselectAllEntities?.();
-        this.cadService?.deselectAllSegments?.();
-        this.cadService?.deselectAllHandles?.();
-        this.cadUtils?.selectionRenderEngine?.updateEntitiesStroke?.();
-        this.cadUtils?.selectionRenderEngine?.renderBezierHandles?.();
-        this.cadUtils?.setTool?.(mode);
-        return;
+        this.runtime?.setTool?.('select', { reason: 'cancelled' });
+        this.service?.deselectAllEntities?.();
+        this.service?.deselectAllSegments?.();
+        this.service?.deselectAllHandles?.();
+        this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+        this.runtime?.selectionRenderer?.renderBezierHandles?.();
       }
 
-      const targets = (this.cadService?.selectedEntities || []).filter((ent) =>
-        isHide ? !ent?.data?.isHidden : !ent?.data?.isLocked
-      );
-      if (targets.length > 0) {
-        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, commandAction, this.cadUtils);
-        this.cadService.executeCommand(cmd);
+      const cm = this.runtime?.consoleManager;
+      if (typeof cm?.executeVisibilityLockCommand === 'function') {
+        cm.executeVisibilityLockCommand(commandAction, { fromConsole: false });
+        this.runtime?.headerToolbar?.syncVisualState?.();
         return;
       }
-      this.cadUtils?.setTool?.(mode);
+      this.runtime?.setTool?.(mode);
     };
 
     // 4. Botón Ocultar selección (clic izq) / Desocultar todo (clic der)
@@ -155,7 +150,7 @@ export class HeaderControlsController {
         btnVisibility,
         'btnHeaderVisibility',
         'lucide:eye',
-        () => Boolean(this.cadUtils?.layerManager?.hasHiddenEntities?.())
+        () => Boolean(this.runtime?.layerManager?.hasHiddenEntities?.())
       );
 
       btnVisibility.addEventListener('click', (e) => {
@@ -167,10 +162,10 @@ export class HeaderControlsController {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        const targets = (this.cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isHidden));
-        if (!targets.length) return;
-        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, 'unhideAll', this.cadUtils);
-        this.cadService.executeCommand(cmd);
+        const cm = this.runtime?.consoleManager;
+        if (typeof cm?.executeVisibilityLockCommand === 'function') {
+          cm.executeVisibilityLockCommand('show', { fromConsole: false });
+        }
       });
     }
 
@@ -181,7 +176,7 @@ export class HeaderControlsController {
         btnLock,
         'btnHeaderLock',
         'lucide:lock-open',
-        () => Boolean(this.cadUtils?.layerManager?.hasLockedEntities?.())
+        () => Boolean(this.runtime?.layerManager?.hasLockedEntities?.())
       );
 
       btnLock.addEventListener('click', (e) => {
@@ -193,10 +188,10 @@ export class HeaderControlsController {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        const targets = (this.cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isLocked));
-        if (!targets.length) return;
-        const cmd = new EntityVisibilityLockCommand(this.cadService, targets, 'unlockAll', this.cadUtils);
-        this.cadService.executeCommand(cmd);
+        const cm = this.runtime?.consoleManager;
+        if (typeof cm?.executeVisibilityLockCommand === 'function') {
+          cm.executeVisibilityLockCommand('unlock', { fromConsole: false });
+        }
       });
     }
   }
@@ -204,10 +199,10 @@ export class HeaderControlsController {
   updateUndoRedoUI() {
     const btnUndo = document.getElementById('btnHeaderUndo');
     const btnRedo = document.getElementById('btnHeaderRedo');
-    const history = this.cadService?.history;
+    const history = this.service?.history;
     if (!history) return;
 
-    const activeTool = this.cadUtils?.toolManager?.activeTool;
+    const activeTool = this.runtime?.toolManager?.activeTool;
     const toolCanUndo = Boolean(activeTool?.sessionVertices?.length > 0 || activeTool?.canUndo?.());
     const toolCanRedo = Boolean(activeTool?.redoVertices?.length > 0 || activeTool?.canRedo?.());
 
@@ -222,8 +217,8 @@ export class HeaderControlsController {
     if (btnUndo) btnUndo.disabled = !canUndo;
     if (btnRedo) btnRedo.disabled = !canRedo;
 
-    const headerToolbar = this.cadUtils?.headerToolbar;
-    const layerManager = this.cadUtils?.layerManager;
+    const headerToolbar = this.runtime?.headerToolbar;
+    const layerManager = this.runtime?.layerManager;
     if (headerToolbar && layerManager) {
       headerToolbar.updateTooltips({
         hasHidden: layerManager.hasHiddenEntities(),

@@ -2,21 +2,21 @@
  * tools/point/DivisionSelectionHandler.js - Selección por clic/recuadro y marcadores de inicio para División
  */
 
-import { CAD_CATALOG, normalizeCommandKey } from '../../config/cadCatalog.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
-import { DivideCommand } from '../../services/commands/cadCommands.js';
-import { CommandInputParser } from '../../services/input/CommandInputParser.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
-import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { CAD_CATALOG, normalizeCommandKey } from '../../../config/cadCatalog.js';
+import { CommandSelectionHandler } from '../../select/CommandSelectionHandler.js';
+import { DivideCommand } from '../../../services/commands/cadCommands.js';
+import { CommandInputParser } from '../../../services/input/CommandInputParser.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
+import { DEFAULT_LAYER_ID } from '../../../config/cadConstants.js';
 import { DivisionStartPointMarker } from './DivisionStartPointMarker.js';
 
 export class DivisionSelectionHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this._activeSetStepFn = null;
 
-    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.divide?.displayName || 'DIVIDIR',
       entitiesOnly: true,
       entityFilter: (ent) => this.isEntitySelectable(ent),
@@ -33,8 +33,8 @@ export class DivisionSelectionHandler {
 
     this.targetEntities = [];
     this.startPointMarkers = new DivisionStartPointMarker({
-      service: cadService,
-      utils: cadUtils,
+      cadService: cadService,
+      cadRuntime: cadRuntime,
       getPaper: () => this._getPaper(),
       getTargets: () => this.getTargets()
     });
@@ -49,9 +49,9 @@ export class DivisionSelectionHandler {
   }
 
   _refreshSelectionView() {
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    const p = this.utils?.paper;
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    const p = this.runtime?.paper;
     if (p?.view) p.view.update();
   }
 
@@ -112,7 +112,7 @@ export class DivisionSelectionHandler {
   }
 
   _getPaper() {
-    const p = this.utils?.paper;
+    const p = this.runtime?.paper;
     if (!p) {
       throw new Error('DivisionSelectionHandler requiere una instancia válida de Paper.js.');
     }
@@ -171,7 +171,7 @@ export class DivisionSelectionHandler {
   _logTagged(msg) {
     const displayName = CAD_CATALOG.tools.divide?.displayName || 'DIVIDIR';
     const tag = `[${normalizeCommandKey(displayName)}]`;
-    this.utils.consoleManager?.logSystem(`${tag} ${msg}`);
+    this.runtime.consoleManager?.logSystem(`${tag} ${msg}`);
   }
 
   _formatDefault() {
@@ -190,8 +190,8 @@ export class DivisionSelectionHandler {
       this.service.editingEntities = [];
       this.service.deselectAllSegments();
       this.service.deselectAllHandles?.();
-      this.utils.selectionRenderEngine?.renderBezierHandles?.();
-      this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     }
   }
 
@@ -205,7 +205,7 @@ export class DivisionSelectionHandler {
       defaultValue: this._formatDefault(),
       options: this.getStepOptions()
     });
-    this.utils.consoleManager?.focusInput?.();
+    this.runtime.consoleManager?.focusInput?.();
   }
 
   repromptDivisionValue(setStepFn) {
@@ -242,7 +242,7 @@ export class DivisionSelectionHandler {
     const defaultStr = this._formatDefault();
     if (!defaultStr) return false;
 
-    this.utils.consoleManager?.logStepInput?.(defaultStr);
+    this.runtime.consoleManager?.logStepInput?.(defaultStr);
     this.handleCommandInput(defaultStr, setStepFn, exitToSelectFn);
     return true;
   }
@@ -337,10 +337,10 @@ export class DivisionSelectionHandler {
       (created || []).forEach((ptEnt) => {
         if (!ptEnt) return;
         ptEnt.data = ptEnt.data || {};
-        const ptName = this.utils.generateNextEntityName?.('Punto') || 'Punto';
+        const ptName = this.runtime.generateNextEntityName?.('Punto') || 'Punto';
         ptEnt.name = ptName;
         ptEnt.data.name = ptName;
-        this.utils.propertyManager?.applyDefaultSettings(ptEnt);
+        this.runtime.propertyManager?.applyDefaultSettings(ptEnt);
         allCreatedPoints.push(ptEnt);
       });
     });
@@ -359,13 +359,13 @@ export class DivisionSelectionHandler {
     if (!item || item.data?.isPointEntity || item.visible === false) {
       return false;
     }
-    if (typeof this.utils.layerManager?.isEntityInteractive === 'function') {
-      return this.utils.layerManager.isEntityInteractive(item);
+    if (typeof this.runtime.layerManager?.isEntityInteractive === 'function') {
+      return this.runtime.layerManager.isEntityInteractive(item);
     }
 
     // TODO(sistémico): Delegar consulta de visibilidad/bloqueo exclusivamente en LayerManager.
     const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
     if (layer && (layer.locked || layer.visible === false)) {
       return false;
     }

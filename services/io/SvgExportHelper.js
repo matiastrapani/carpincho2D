@@ -8,10 +8,10 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SvgExportHelper {
-  static buildSVGString({ paper, service, utils }) {
+  static buildSVGString({ paper, service, runtime }) {
     if (!paper?.project) return '';
 
-    const selectionManager = service?.selectionManager || utils?.selectionManager;
+    const selectionManager = service?.selectionManager || runtime?.selectionManager;
     const selectedRaw = selectionManager?.selectedEntities || service?.selectedEntities || [];
     const targetEntities = selectedRaw
       .map((raw) => BaseEntity.unwrap(raw))
@@ -21,14 +21,14 @@ export class SvgExportHelper {
     return SvgExportHelper._exportWithIsolation(
       paper,
       service,
-      utils,
+      runtime,
       isSelective ? new Set(targetEntities) : null
     );
   }
 
-  static _restoreRealEntityStyles(ent, service, utils) {
-    const layerManager = service?.layerManager || utils?.layerManager;
-    const propertyManager = service?.propertyManager || utils?.propertyManager;
+  static _restoreRealEntityStyles(ent, service, runtime) {
+    const layerManager = service?.layerManager || runtime?.layerManager;
+    const propertyManager = service?.propertyManager || runtime?.propertyManager;
     const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
     const layer = layerManager?.layers?.get(layerId);
     const layerOpacity = layer?.opacity !== undefined ? layer.opacity : 1.0;
@@ -77,8 +77,8 @@ export class SvgExportHelper {
     ent.strokeWidth = resolvedWidth === 0 ? 1 : resolvedWidth;
   }
 
-  static _exportWithIsolation(paper, service, utils, selectedSet = null) {
-    const layerManager = service?.layerManager || utils?.layerManager;
+  static _exportWithIsolation(paper, service, runtime, selectedSet = null) {
+    const layerManager = service?.layerManager || runtime?.layerManager;
     const detachedItems = [];
     const savedEntityData = [];
     const savedLayerNames = [];
@@ -93,8 +93,8 @@ export class SvgExportHelper {
         }
       });
 
-      const handlesGroup = utils?.controlHandlesGroup || utils?.selectionRenderEngine?.controlHandlesGroup;
-      [utils?.gridGroup, handlesGroup].forEach((auxGroup) => {
+      const handlesGroup = runtime?.controlHandlesGroup || runtime?.selectionRenderer?.controlHandlesGroup;
+      [runtime?.gridGroup, handlesGroup].forEach((auxGroup) => {
         if (auxGroup?.parent) {
           const parent = auxGroup.parent;
           const index = auxGroup.index;
@@ -126,7 +126,7 @@ export class SvgExportHelper {
           return;
         }
 
-        SvgExportHelper._restoreRealEntityStyles(ent, service, utils);
+        SvgExportHelper._restoreRealEntityStyles(ent, service, runtime);
         if (ent.data && Object.keys(ent.data).length > 0) {
           savedEntityData.push({ ent, data: ent.data });
           ent.data = {};
@@ -162,8 +162,8 @@ export class SvgExportHelper {
           }
         }
       }
-      utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-      utils?.selectionRenderEngine?.renderBezierHandles?.();
+      runtime?.selectionRenderer?.updateEntitiesStroke?.();
+      runtime?.selectionRenderer?.renderBezierHandles?.();
     }
   }
 

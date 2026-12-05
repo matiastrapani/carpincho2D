@@ -11,7 +11,7 @@ import { analyzeBatchSelection } from './BatchSelectionAnalyzer.js';
 
 export class PropertyColorHandler {
   constructor({
-    utils,
+    runtime,
     container = null,
     getHexColor,
     onDispatchEntity,
@@ -25,7 +25,7 @@ export class PropertyColorHandler {
       throw new Error('PropertyColorHandler requiere la función getHexColor.');
     }
 
-    this.utils = utils;
+    this.runtime = runtime;
     this.container = container;
     this.getHexColor = getHexColor;
     this.onDispatchEntity = onDispatchEntity;
@@ -172,9 +172,9 @@ export class PropertyColorHandler {
 
   openForDefaults(triggerEl) {
     const { defaultColor } = CAD_THEME.properties;
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const defaults = propManager.defaultSettings;
-    const activeLayer = this.utils.layerManager.getActiveLayer();
+    const activeLayer = this.runtime.layerManager.getActiveLayer();
 
     const resolvedColor = defaults.color === 'BYLAYER'
       ? (activeLayer ? activeLayer.color : defaultColor)
@@ -225,7 +225,7 @@ export class PropertyColorHandler {
 
   openForEntity(entity, triggerEl) {
     const { defaultColor } = CAD_THEME.properties;
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const activeLayer = this.getLayer(entity.data?.layerId || '0');
 
     const isColorByLayer = entity.data?.colorByLayer !== false;
@@ -271,8 +271,8 @@ export class PropertyColorHandler {
     }
 
     const { defaultColor } = CAD_THEME.properties;
-    const propManager = this.utils.propertyManager;
-    const activeLayer = this.utils.layerManager?.getActiveLayer() || null;
+    const propManager = this.runtime.propertyManager;
+    const activeLayer = this.runtime.layerManager?.getActiveLayer() || null;
     const defaults = propManager.defaultSettings;
 
     const {

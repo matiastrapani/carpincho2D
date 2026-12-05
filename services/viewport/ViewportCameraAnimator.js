@@ -11,8 +11,8 @@ export class ViewportCameraAnimator {
     return this.manager.paper;
   }
 
-  get utils() {
-    return this.manager.utils;
+  get runtime() {
+    return this.manager.runtime;
   }
 
   cancelAnimation() {
@@ -159,9 +159,9 @@ export class ViewportCameraAnimator {
       return Math.abs(b.width) > 0 || Math.abs(b.height) > 0 || (ent.segments && ent.segments.length > 0);
     };
 
-    const validEntities = (this.utils.service?.entities || []).filter(isValidEntity);
-    const editingEntities = (this.utils.service?.editingEntities || []).filter(isValidEntity);
-    const selectedEntities = (this.utils.service?.selectedEntities || []).filter(isValidEntity);
+    const validEntities = (this.runtime.service?.entities || []).filter(isValidEntity);
+    const editingEntities = (this.runtime.service?.editingEntities || []).filter(isValidEntity);
+    const selectedEntities = (this.runtime.service?.selectedEntities || []).filter(isValidEntity);
 
     const currentTargets = editingEntities.length > 0
       ? editingEntities

@@ -41,26 +41,26 @@ espesores y zoom, escalar bordes?
 - [x] [Área Edición] **Consola numérica en MoveTool:** Soportar entrada por consola (`onCommandInput`) en `MoveTool` para ingresar coordenadas o distancia numérica sobre el vector activo durante la fase `PICK_DEST_POINT`.
 - [ ] [Área Edición] **Implementar herramienta CopyTool:** Construir `tools/CopyTool.js` componiendo `CommandSelectionHandler` y clonado de entidades (`entity.clone()`), permitiendo múltiples copias consecutivas hasta `Enter` o `Escape` registradas mediante `Command`.
 
-- [ ] [Área Viewport / Render] **Desacoplar renderers de globales:** Inyectar explícitamente `cadService`, `CADUtils` y `paper` en `SelectionRenderEngine.js`, `BezierHandlesRenderer.js` y `ParametricGripRenderer.js` desde `CADUtils.js` (eliminando `window.CADUtils`, `window.cadService` y `paper` implícito), recibiendo `paper` en `context` y manteniendo los 3 archivos en ≤ 350 líneas.
-- [ ] [Área Viewport / Render] **Dividir estilizado en SelectionRenderEngine:** Extraer el estilizado de trazos de `updateEntitiesStroke()` (y eliminar `_getOrCreatePointsLayer()` sin uso) para mantener `SelectionRenderEngine.js` debajo de 300 líneas y desacoplar la invalidación de caché `canvasViewportManager.previousViewState = null`.
-- [ ] [Área Viewport / Render] **Centralizar redibujado de gestores:** Sacar las llamadas directas a `selectionRenderEngine` y `paper.view.update()` desde `services/LayerManager.js` y `services/PropertyManager.js` hacia un suscriptor central de renderizado.
+- [ ] [Área Viewport / Render] **Desacoplar renderers de globales:** Inyectar explícitamente `cadService`, `CADRuntime` y `paper` en `SelectionRenderer.js`, `BezierHandlesRenderer.js` y `ParametricGripRenderer.js` desde `CADRuntime.js` (eliminando `window.CADRuntime`, `window.cadService` y `paper` implícito), recibiendo `paper` en `context` y manteniendo los 3 archivos en ≤ 350 líneas.
+- [ ] [Área Viewport / Render] **Dividir estilizado en SelectionRenderer:** Extraer el estilizado de trazos de `updateEntitiesStroke()` (y eliminar `_getOrCreatePointsLayer()` sin uso) para mantener `SelectionRenderer.js` debajo de 300 líneas y desacoplar la invalidación de caché `canvasViewportManager.previousViewState = null`.
+- [ ] [Área Viewport / Render] **Centralizar redibujado de gestores:** Sacar las llamadas directas a `selectionRenderer` y `paper.view.update()` desde `services/LayerManager.js` y `services/PropertyManager.js` hacia un suscriptor central de renderizado.
 
 - [ ] [Área Propiedades / UI] **Dividir secciones de propiedades:** Extraer los bloques base (Color, Opacidad, Grosor) de `ui/components/PropertySingleView.js` (hoy en 297 líneas) para dejarlo debajo de 250 líneas y habilitar secciones componibles (`*Section.js`) antes de sumar propiedades nuevas (radio, texto, dimensiones).
 - [ ] [Área Propiedades / UI] **Muestras de color personalizadas:** (Opcional) Si a futuro se decide guardar paletas personalizadas del usuario, crear `ui/components/ColorSwatchManager.js` independiente y acoplado a `ColorPickerPopover` sin superar las 350 líneas.
 
-- [x] [Área Núcleo] **Inyectar utils al arrancar:** Confirmar en `app.js` y `CADUtils.js` que `cadService.utils` quede inyectado desde el arranque de la aplicación (sin depender de `window.CADUtils`) y limpiar métodos puente residuales en `CADUtils.js`.
-- [ ] [Área Núcleo] **Inyectar paper y capas:** Centralizar `paper` y las referencias de capas (`hudLayer`, `pointsLayer`) en `CADUtils` para eliminar los helpers repetidos `_getPaper()` / `_getHudLayer()`, y en `cadService.createPointEntity()` insertar directamente en `pointsLayer` en lugar de mutar la capa activa (`targetLayer.activate()` / `drawLayer.activate()`).
+- [x] [Área Núcleo] **Inyectar runtime al arrancar:** Confirmar en `app.js` y `CADRuntime.js` que `cadService.runtime` quede inyectado desde el arranque de la aplicación (sin depender de `window.CADRuntime`) y limpiar métodos puente residuales en `CADRuntime.js`.
+- [ ] [Área Núcleo] **Inyectar paper y capas:** Centralizar `paper` y las referencias de capas (`hudLayer`, `pointsLayer`) en `CADRuntime` para eliminar los helpers repetidos `_getPaper()` / `_getHudLayer()`, y en `cadService.createPointEntity()` insertar directamente en `pointsLayer` en lugar de mutar la capa activa (`targetLayer.activate()` / `drawLayer.activate()`).
 - [ ] [Área Núcleo] **Encapsular baja de capas:** Eliminar la manipulación directa de `cadService.entities.splice` y `.push` en `DeleteLayerCommand` (`services/commands/LayerCommands.js`), reemplazándola por métodos oficiales de baja y restauración en `CADService`.
 - [ ] [Área Motores / Tamaño] **Adelgazar GeometryEngine.js (827 líneas):** Extraer la lógica de recorte (`performTrim`, `performBoxTrim` y sus 4 helpers privados de 81–133 líneas) hacia `services/engines/TrimEngine.js` para que `GeometryEngine.js` quede por debajo de 300 líneas.
 
-- [x] [Área Consola / Núcleo] **Delegar consola a herramientas activas:** Refactorizar `CADUtils.executeCommandLine()` para delegar la entrada en `activeTool.onCommandInput(input)` y eliminar estado/métodos legados de dibujo (`finishCurrentDrawing`, `rubberBandLine`).
-- [x] [Área Servicios / Comandos] **Desacoplar globales en motores y comandos:** Eliminar referencias directas a `window.CADUtils` y `paper` global en `GeometryEngine.js` (`performTrim`, `performBoxTrim`) y `EntityCommands.js` (`AddEntityCommand`, `ImportSVGCommand`).
+- [x] [Área Consola / Núcleo] **Delegar consola a herramientas activas:** Refactorizar `CADRuntime.executeCommandLine()` para delegar la entrada en `activeTool.onCommandInput(input)` y eliminar estado/métodos legados de dibujo (`finishCurrentDrawing`, `rubberBandLine`).
+- [x] [Área Servicios / Comandos] **Desacoplar globales en motores y comandos:** Eliminar referencias directas a `window.CADRuntime` y `paper` global en `GeometryEngine.js` (`performTrim`, `performBoxTrim`) y `EntityCommands.js` (`AddEntityCommand`, `ImportSVGCommand`).
 - [x] [Área Consola / Herramientas] **Parser compartido de coordenadas en BaseTool:** Implementar `_parsePointInput(rawInput, basePoint)` en `BaseTool` para resolver coordenadas absolutas (`x,y`), relativas (`@x,y`), polares (`@d<a`) y distancia escalar, y migrar `onCommandInput` / `onConfirmDefault` en las herramientas de creación.
 
 
 - [ ] [Área Núcleo] **Clases de entidades (Etapa 1 — Base, Punto y Círculo):** Crear `entities/BaseEntity.js`, `PointEntity.js` y `CircleEntity.js` por composición sobre `paper.Item` (`paperItem.data.entity = this`), encapsulando centro, radio e invariantes sin alterar aún `CADService.entities`.
 - [ ] [Área Núcleo] **Clases de entidades (Etapa 2 — Lineales y Curvas):** Crear `LineEntity.js`, `PolylineEntity.js`, `SplineEntity.js` y `BezierEntity.js` encapsulando manipulación de vértices, cierre, suavizado y manijas Bézier.
-- [ ] [Área Núcleo] **Clases de entidades (Etapa 3 — Corte en motores y servicio):** Migrar `OsnapEngine`, `GeometryEngine` y `SelectionRenderEngine` para consumir los métodos de las clases de entidad y almacenar directamente instancias de clase en `CADService.entities`.
+- [ ] [Área Núcleo] **Clases de entidades (Etapa 3 — Corte en motores y servicio):** Migrar `OsnapEngine`, `GeometryEngine` y `SelectionRenderer` para consumir los métodos de las clases de entidad y almacenar directamente instancias de clase en `CADService.entities`.
 - [x] [Área Consola / UI] **Predictivo de comandos en consola:** Crear `ui/console/CommandAutocomplete.js` (≤ 200 líneas) leyendo dinámicamente `CAD_CATALOG` (`displayName` y `aliases`) únicamente cuando `ConsoleManager.state === 'IDLE'`, con navegación por `ArrowUp`/`ArrowDown`, autocompletado sin ejecutar con `Tab` o `ArrowRight` (al final del texto), ejecución con `Enter`, cierre aislado con `Escape` y soporte dual para consola fija y flotante.
 
 
@@ -82,11 +82,11 @@ espesores y zoom, escalar bordes?
 no permitir la seleccion de imagen como elemento en trim/extend
   [x] menu de superposicion de entidades en seleccion de herramientas trim/extend
 resolver que hacer con la opacidad en capa
-cambiar la ventana de aviso al crear nuevo documento
+  [x] cambiar la ventana de aviso al crear nuevo documento
 implementar clases para las entidades
 mejorar el nombre de las entidades agregando para separar el tag #
   [x] seleccion de handles con selection box
 
 grilla zoom max y min y unidades de grilla
 unidades de medida mm, cm, m, etc.
-no permitir ocultar al estar usando extend
+  [x] no permitir ocultar al estar usando extend

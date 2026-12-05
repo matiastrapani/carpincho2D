@@ -5,9 +5,9 @@
 import { CAD_THEME } from '../config/cadTheme.js';
 
 export class PropertyManager {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this._listeners = new Set();
 
     this.defaultSettings = {
@@ -61,7 +61,7 @@ export class PropertyManager {
     if (!item.data) item.data = {};
 
     const defaults = this.defaultSettings || {};
-    const lm = this.utils?.layerManager;
+    const lm = this.runtime?.layerManager;
     const activeLayer = lm ? lm.getActiveLayer() : null;
 
     if (activeLayer && (!item.data.layerId || item.data.layerId === '0')) {
@@ -108,8 +108,8 @@ export class PropertyManager {
       return this.defaultSettings.color;
     }
 
-    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
-    const layer = this.utils.layerManager?.layers?.get(String(layerId));
+    const layerId = item?.data?.layerId || this.runtime.layerManager?.activeLayerId || '0';
+    const layer = this.runtime.layerManager?.layers?.get(String(layerId));
     return layer ? layer.color : CAD_THEME.properties.customFallbackColor;
   }
 
@@ -130,8 +130,8 @@ export class PropertyManager {
       return Number.isNaN(rawDefault) ? 1 : rawDefault;
     }
 
-    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
-    const layer = this.utils.layerManager?.layers?.get(String(layerId));
+    const layerId = item?.data?.layerId || this.runtime.layerManager?.activeLayerId || '0';
+    const layer = this.runtime.layerManager?.layers?.get(String(layerId));
     return layer?.opacity !== undefined ? Number(layer.opacity) : 1;
   }
 
@@ -145,8 +145,8 @@ export class PropertyManager {
       return parseFloat(this.defaultSettings.strokeWidth);
     }
 
-    const layerId = item?.data?.layerId || this.utils.layerManager?.activeLayerId || '0';
-    const layer = this.utils.layerManager?.layers?.get(String(layerId));
+    const layerId = item?.data?.layerId || this.runtime.layerManager?.activeLayerId || '0';
+    const layer = this.runtime.layerManager?.layers?.get(String(layerId));
     const layerWidth = layer?.strokeWidth;
 
     return layerWidth !== undefined ? layerWidth : 0;
@@ -232,8 +232,8 @@ export class PropertyManager {
   }
 
   syncActivePath() {
-    if (this.utils?.activePath) {
-      this.applyDefaultSettings(this.utils.activePath);
+    if (this.runtime?.activePath) {
+      this.applyDefaultSettings(this.runtime.activePath);
     }
     this._notify({ reason: 'syncActivePath', render: true });
   }

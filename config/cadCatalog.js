@@ -381,6 +381,40 @@ export const CAD_CATALOG = {
       logs: {
         done: 'Lienzo limpiado.'
       }
+    },
+    hide: {
+      id: 'hide',
+      displayName: 'Ocultar',
+      aliases: ['OCULTAR', 'HIDE', 'OC'],
+      logs: {
+        done: (count) => (count === 1 ? '1 entidad oculta.' : `${count} entidades ocultas.`)
+      }
+    },
+    show: {
+      id: 'show',
+      displayName: 'Mostrar',
+      aliases: ['MOSTRAR', 'SHOW', 'DESOCULTAR', 'MOS'],
+      logs: {
+        empty: 'No hay nada para mostrar.',
+        done: (count) => (count === 1 ? '1 entidad mostrada.' : `${count} entidades mostradas.`)
+      }
+    },
+    lock: {
+      id: 'lock',
+      displayName: 'Bloquear',
+      aliases: ['BLOQUEAR', 'LOCK', 'BLQ'],
+      logs: {
+        done: (count) => (count === 1 ? '1 entidad bloqueada.' : `${count} entidades bloqueadas.`)
+      }
+    },
+    unlock: {
+      id: 'unlock',
+      displayName: 'Desbloquear',
+      aliases: ['DESBLOQUEAR', 'UNLOCK', 'DESBLQ'],
+      logs: {
+        empty: 'No hay nada para desbloquear.',
+        done: (count) => (count === 1 ? '1 entidad desbloqueada.' : `${count} entidades desbloqueadas.`)
+      }
     }
   },
   system: {

@@ -19,13 +19,13 @@ export class CADService {
     this.selectionManager = new SelectionManager(this);
     this.entityFactory = new EntityFactory({
       getPaper: () => this._getPaper(),
-      getLayerManager: () => this.layerManager || this.utils?.layerManager
+      getLayerManager: () => this.layerManager || this.runtime?.layerManager
     });
     this.entityRegistry = new EntityRegistryManager(this);
 
     this.entities = [];
     this.hoveredEntity = null;
-    this.utils = null;
+    this.runtime = null;
     this.onHistoryChange = null;
     this._suppressedExitSnapPoint = null;
     this._suppressTransactionLog = false;
@@ -58,9 +58,9 @@ export class CADService {
   }
 
   _getPaper() {
-    const paperInstance = this.paper || this.utils?.paper;
+    const paperInstance = this.paper || this.runtime?.paper;
     if (!paperInstance) {
-      throw new Error('CADService requiere una instancia válida de Paper.js inyectada en this.paper o this.utils.paper.');
+      throw new Error('CADService requiere una instancia válida de Paper.js inyectada en this.paper o this.runtime.paper.');
     }
     return paperInstance;
   }
@@ -83,8 +83,8 @@ export class CADService {
   _notifyHistoryChange() {
     if (typeof this.onHistoryChange === 'function') {
       this.onHistoryChange();
-    } else if (this.utils?.uiManager?.updateUndoRedoUI) {
-      this.utils.uiManager.updateUndoRedoUI();
+    } else if (this.runtime?.uiManager?.updateUndoRedoUI) {
+      this.runtime.uiManager.updateUndoRedoUI();
     }
   }
 
@@ -94,7 +94,7 @@ export class CADService {
   }
 
   undo(options = {}) {
-    const cm = this.utils?.consoleManager;
+    const cm = this.runtime?.consoleManager;
     const silent = Boolean(options?.silentLog);
 
     this._suppressTransactionLog = silent;
@@ -113,7 +113,7 @@ export class CADService {
   }
 
   redo(options = {}) {
-    const cm = this.utils?.consoleManager;
+    const cm = this.runtime?.consoleManager;
     const silent = Boolean(options?.silentLog);
 
     this._suppressTransactionLog = silent;
@@ -139,7 +139,7 @@ export class CADService {
     }
 
     if (this._suppressTransactionLog || !command) return;
-    const cm = this.utils?.consoleManager;
+    const cm = this.runtime?.consoleManager;
     if (!cm) return;
 
     const info = this._describeCommand(command);
@@ -314,7 +314,7 @@ export class CADService {
     if (renderBezierFn) {
       renderBezierFn();
     } else {
-      const renderEngine = this.selectionRenderEngine || this.utils?.selectionRenderEngine;
+      const renderEngine = this.selectionRenderer || this.runtime?.selectionRenderer;
       renderEngine?.updateEntitiesStroke?.();
       renderEngine?.renderBezierHandles?.();
       this._getPaper()?.view?.update();

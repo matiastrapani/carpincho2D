@@ -1,7 +1,7 @@
 /**
- * ui/ToolbarComponent.js - Componente de UI (OSNAP, HUD, Toolbar Vertical y Slots)
+ * ui/toolbar/ToolbarComponent.js - Componente de UI (OSNAP, HUD, Toolbar Vertical y Slots)
  */
-export class CADToolbarComponent {
+export class ToolbarComponent {
   constructor(containerId = 'fixedConsoleContainer') {
     this.container = document.getElementById(containerId);
   }

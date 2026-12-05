@@ -7,9 +7,9 @@ import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class SelectionManager {
-  constructor(cadService, cadUtils = null) {
+  constructor(cadService, cadRuntime = null) {
     this.service = cadService;
-    this._utils = cadUtils;
+    this._runtime = cadRuntime;
     this._selectedEntities = [];
     this.selectedSegments = [];
     this.editingEntities = [];
@@ -20,7 +20,7 @@ export class SelectionManager {
   }
 
   _invalidateViewportCache() {
-    const viewportManager = this._getUtils()?.viewportManager;
+    const viewportManager = this._getRuntime()?.viewportManager;
     if (viewportManager) {
       viewportManager.previousViewState = null;
     }
@@ -44,20 +44,20 @@ export class SelectionManager {
     this._notify();
   }
 
-  _getUtils() {
-    return this._utils || this.service?.utils || null;
+  _getRuntime() {
+    return this._runtime || this.service?.runtime || null;
   }
 
   _getLayerManager() {
-    return this._getUtils()?.layerManager || null;
+    return this._getRuntime()?.layerManager || null;
   }
 
   _getRenderEngine() {
-    return this.service?.selectionRenderEngine || this._getUtils()?.selectionRenderEngine || null;
+    return this.service?.selectionRenderer || this._getRuntime()?.selectionRenderer || null;
   }
 
   _getPaper() {
-    return this._getUtils()?.paper || this.service?.utils?.paper || null;
+    return this._getRuntime()?.paper || this.service?.runtime?.paper || null;
   }
 
   _resolveDomain(entityOrItem) {
@@ -665,7 +665,7 @@ export class SelectionManager {
     this._refreshRender({ updateView: true });
     this._notify();
 
-    const cm = this._getUtils()?.consoleManager;
+    const cm = this._getRuntime()?.consoleManager;
     if (cm && newlyAdded.length > 0) {
       const summary = newlyAdded
         .map((target) => target.getEditModeSummary())
@@ -690,10 +690,10 @@ export class SelectionManager {
     this.deselectAllCurves();
     this.deselectAllHandles();
 
-    const utils = this._getUtils();
-    if (utils) {
-      utils.hoveredHandle = null;
-      utils.hoveredCurve = null;
+    const runtime = this._getRuntime();
+    if (runtime) {
+      runtime.hoveredHandle = null;
+      runtime.hoveredCurve = null;
     }
 
     this._refreshRender({ updateView: true });
@@ -702,7 +702,7 @@ export class SelectionManager {
     const suffix = exitedNames.length === 1
       ? ` (${exitedNames[0]})`
       : ` (${exitedNames.length} entidades)`;
-    utils?.consoleManager?.logSystem(CAD_CATALOG.system.editModeEnded({ suffix }), { grouped: false });
+    runtime?.consoleManager?.logSystem(CAD_CATALOG.system.editModeEnded({ suffix }), { grouped: false });
 
     return true;
   }

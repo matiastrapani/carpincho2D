@@ -9,17 +9,17 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SegmentEditHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
-    this.session = new MixedDragSession(cadService, cadUtils);
+    this.runtime = cadRuntime;
+    this.session = new MixedDragSession(cadService, cadRuntime);
     this.lastClickTime = 0;
     this.lastClickEntity = null;
     this.reset();
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || this.service?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || this.service?.paper || null;
   }
 
   _isSegmentUsedByOtherSelectedCurve(seg, excludedCurve) {
@@ -52,7 +52,7 @@ export class SegmentEditHandler {
   }
 
   reset() {
-    this.utils?.hud?.clearDragRubberBand?.();
+    this.runtime?.hud?.clearDragRubberBand?.();
     this.session?.reset();
     this.dragAnchorSegment = null;
     this.pivotPoint = null;
@@ -127,7 +127,7 @@ export class SegmentEditHandler {
       if (!entity || entity.visible === false) return;
 
       const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
-      const layer = this.utils.layerManager?.layers?.get(layerId);
+      const layer = this.runtime.layerManager?.layers?.get(layerId);
       if (layer && (layer.locked || layer.visible === false)) return;
 
       if (paperInst && entity instanceof paperInst.Path && !entity.data?.isPointEntity) {
@@ -145,8 +145,8 @@ export class SegmentEditHandler {
       this.service.selectHandles(handlesToSelect, true);
     }
 
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     if (paperInst?.view) paperInst.view.update();
     return true;
   }
@@ -178,7 +178,7 @@ export class SegmentEditHandler {
           this.service.selectSegment(seg, true);
         });
       }
-      this.utils.selectionRenderEngine?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
       const paperInst = this._getPaper();
       if (paperInst?.view) paperInst.view.update();
       return true;
@@ -217,8 +217,8 @@ export class SegmentEditHandler {
       this.reset();
     }
 
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
     const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
     return true;
@@ -316,14 +316,14 @@ export class SegmentEditHandler {
       const rawTargetPivot = startPt.add(event.point.subtract(startMousePt));
       const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift);
       globalDelta = currentPivotPos.subtract(startPt);
-      this.utils.renderPivotMarker(currentPivotPos);
+      this.runtime.renderPivotMarker(currentPivotPos);
     } else {
-      const targetMousePt = this.utils.applyOrthoConstraint(startMousePt, event.point, isShift);
+      const targetMousePt = this.runtime.applyOrthoConstraint(startMousePt, event.point, isShift);
       globalDelta = targetMousePt.subtract(startMousePt);
     }
 
     this.session.applyDelta(globalDelta);
-    this.utils.selectionRenderEngine.renderBezierHandles();
+    this.runtime.selectionRenderer.renderBezierHandles();
     return true;
   }
 
@@ -354,7 +354,7 @@ export class SegmentEditHandler {
   handleHover(point, zoom) {
     if (this.service.editingEntities.length === 0) return false;
 
-    const hitHandle = this.utils.controlHandlesGroup ? this.utils.controlHandlesGroup.hitTest(point, {
+    const hitHandle = this.runtime.controlHandlesGroup ? this.runtime.controlHandlesGroup.hitTest(point, {
       fill: true, stroke: true, segments: true, tolerance: 8 / zoom,
       match: (res) => {
         if (!res.item?.data?.segment) return false;
@@ -364,12 +364,12 @@ export class SegmentEditHandler {
     }) : null;
 
     if (hitHandle?.item?.data) {
-      if (this.service.hoveredEntity) this.utils.clearHoverHighlight();
+      if (this.service.hoveredEntity) this.runtime.clearHoverHighlight();
       const handleData = hitHandle.item.data;
-      if (this.utils.hoveredHandle !== handleData) {
-        this.utils.hoveredHandle = handleData;
-        this.utils.hoveredCurve = null;
-        this.utils.selectionRenderEngine.renderBezierHandles();
+      if (this.runtime.hoveredHandle !== handleData) {
+        this.runtime.hoveredHandle = handleData;
+        this.runtime.hoveredCurve = null;
+        this.runtime.selectionRenderer.renderBezierHandles();
       }
       return true;
     }
@@ -396,19 +396,19 @@ export class SegmentEditHandler {
     }
 
     if (hitCurve) {
-      if (this.service.hoveredEntity) this.utils.clearHoverHighlight();
-      if (this.utils.hoveredCurve !== hitCurve || this.utils.hoveredHandle) {
-        this.utils.hoveredHandle = null;
-        this.utils.hoveredCurve = hitCurve;
-        this.utils.selectionRenderEngine.renderBezierHandles();
+      if (this.service.hoveredEntity) this.runtime.clearHoverHighlight();
+      if (this.runtime.hoveredCurve !== hitCurve || this.runtime.hoveredHandle) {
+        this.runtime.hoveredHandle = null;
+        this.runtime.hoveredCurve = hitCurve;
+        this.runtime.selectionRenderer.renderBezierHandles();
       }
       return true;
     }
 
-    if (this.utils.hoveredHandle || this.utils.hoveredCurve) {
-      this.utils.hoveredHandle = null;
-      this.utils.hoveredCurve = null;
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime.hoveredHandle || this.runtime.hoveredCurve) {
+      this.runtime.hoveredHandle = null;
+      this.runtime.hoveredCurve = null;
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
     return false;
   }

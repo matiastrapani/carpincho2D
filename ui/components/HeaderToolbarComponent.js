@@ -7,6 +7,7 @@ export class HeaderToolbarComponent {
     this.containerId = containerId;
     this.hasHiddenEntities = false;
     this.hasLockedEntities = false;
+    this.activeSelectionMode = null; // 'hide' | 'lock' | null
   }
 
   render() {
@@ -54,13 +55,34 @@ export class HeaderToolbarComponent {
     this.updateTooltips();
   }
 
+  setActiveSelectionMode(mode = null) {
+    this.activeSelectionMode = mode === 'hide' || mode === 'lock' ? mode : null;
+    this.syncVisualState();
+  }
+
+  syncVisualState() {
+    const isVisibilityLit = this.hasHiddenEntities || this.activeSelectionMode === 'hide';
+    const isLockLit = this.hasLockedEntities || this.activeSelectionMode === 'lock';
+
+    const btnVisibility = document.getElementById('btnHeaderVisibility');
+    if (btnVisibility) {
+      btnVisibility.classList.toggle('header-action-lit', isVisibilityLit);
+      btnVisibility.classList.remove('active');
+    }
+
+    const btnLock = document.getElementById('btnHeaderLock');
+    if (btnLock) {
+      btnLock.classList.toggle('header-action-lit', isLockLit);
+      btnLock.classList.remove('active');
+    }
+  }
+
   updateTooltips({ hasHidden = this.hasHiddenEntities, hasLocked = this.hasLockedEntities } = {}) {
     this.hasHiddenEntities = Boolean(hasHidden);
     this.hasLockedEntities = Boolean(hasLocked);
 
     const btnVisibility = document.getElementById('btnHeaderVisibility');
     if (btnVisibility) {
-      btnVisibility.classList.toggle('text-zinc-200', this.hasHiddenEntities);
 
       const secondLine = this.hasHiddenEntities
         ? `{icon:lucide:mouse-right} Desocultar todo`
@@ -74,7 +96,6 @@ export class HeaderToolbarComponent {
 
     const btnLock = document.getElementById('btnHeaderLock');
     if (btnLock) {
-      btnLock.classList.toggle('text-zinc-200', this.hasLockedEntities);
 
       const secondLine = this.hasLockedEntities
         ? `{icon:lucide:mouse-right} Desbloquear todo`
@@ -85,6 +106,8 @@ export class HeaderToolbarComponent {
         `{icon:lucide:mouse-left} Bloquear selección\n${secondLine}`
       );
     }
+
+    this.syncVisualState();
   }
 
   flashButtonIcon(btnId, activeIconName, minDurationMs = 220) {

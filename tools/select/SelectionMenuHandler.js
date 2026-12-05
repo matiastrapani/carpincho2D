@@ -7,13 +7,13 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SelectionMenuHandler {
-  constructor(cadService, cadUtils) {
-    if (!cadService || !cadUtils) {
-      throw new Error('SelectionMenuHandler requiere cadService y cadUtils.');
+  constructor(cadService, cadRuntime) {
+    if (!cadService || !cadRuntime) {
+      throw new Error('SelectionMenuHandler requiere cadService y cadRuntime.');
     }
 
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.popover = new SelectionMenuPopover();
     this.activeHits = [];
     this.onSelectCallback = null;
@@ -55,12 +55,12 @@ export class SelectionMenuHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   _buildLayerPriorityMap() {
     const rankMap = new Map();
-    const layers = this.utils.layerManager?.layers;
+    const layers = this.runtime.layerManager?.layers;
     if (!layers) return rankMap;
 
     let idx = 0;
@@ -75,7 +75,7 @@ export class SelectionMenuHandler {
     if (!paperInst?.project) return [];
 
     const layerRanks = this._buildLayerPriorityMap();
-    const layerManager = this.utils.layerManager;
+    const layerManager = this.runtime.layerManager;
 
     const isInteractiveRoot = (root) => {
       if (!root || root.visible === false) return false;
@@ -228,7 +228,7 @@ export class SelectionMenuHandler {
   _getEntityDisplayMeta(entity) {
     const paperInst = this._getPaper();
     const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
 
     const layerName = layer
       ? ((layer.id === DEFAULT_LAYER_ID && layer.name === DEFAULT_LAYER_ID) ? 'Capa 0' : layer.name)
@@ -244,7 +244,7 @@ export class SelectionMenuHandler {
     }
 
     const name = entity.data?.name || entity.name || fallbackType;
-    const color = this.utils.propertyManager?.getResolvedColor(entity)
+    const color = this.runtime.propertyManager?.getResolvedColor(entity)
       || layer?.color
       || entity.strokeColor?.toCSS?.(true)
       || '#e4e4e7';
@@ -291,8 +291,8 @@ export class SelectionMenuHandler {
 
     if (typeof hit.onPreview === 'function') {
       if (this.service.hoveredEntity) {
-        this.utils.clearHoverHighlight();
-        this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+        this.runtime.clearHoverHighlight();
+        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       }
       hit.onPreview();
       const paperInst = this._getPaper();
@@ -301,15 +301,15 @@ export class SelectionMenuHandler {
     }
 
     if (hit.entity) {
-      if (this.utils.hoveredHandle || this.utils.hoveredCurve) {
-        this.utils.hoveredHandle = null;
-        this.utils.hoveredCurve = null;
-        this.utils.selectionRenderEngine?.renderBezierHandles?.();
+      if (this.runtime.hoveredHandle || this.runtime.hoveredCurve) {
+        this.runtime.hoveredHandle = null;
+        this.runtime.hoveredCurve = null;
+        this.runtime.selectionRenderer?.renderBezierHandles?.();
       }
       if (BaseEntity.unwrap(this.service.hoveredEntity) !== hit.entity) {
-        this.utils.clearHoverHighlight();
+        this.runtime.clearHoverHighlight();
         this.service.hoveredEntity = hit.entity;
-        this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
         const paperInst = this._getPaper();
         if (paperInst?.view) paperInst.view.update();
       }
@@ -320,15 +320,15 @@ export class SelectionMenuHandler {
     let needsViewUpdate = false;
 
     if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
-      this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+      this.runtime.clearHoverHighlight();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       needsViewUpdate = true;
     }
 
-    if (this.utils.hoveredHandle || this.utils.hoveredCurve) {
-      this.utils.hoveredHandle = null;
-      this.utils.hoveredCurve = null;
-      this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    if (this.runtime.hoveredHandle || this.runtime.hoveredCurve) {
+      this.runtime.hoveredHandle = null;
+      this.runtime.hoveredCurve = null;
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
       needsViewUpdate = true;
     }
 
@@ -349,15 +349,15 @@ export class SelectionMenuHandler {
 
       if (!isEditingOrSelected) {
         if (BaseEntity.unwrap(this.service.hoveredEntity) !== targetItem) {
-          this.utils.clearHoverHighlight();
+          this.runtime.clearHoverHighlight();
           this.service.hoveredEntity = targetItem;
-          this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+          this.runtime.selectionRenderer?.updateEntitiesStroke?.();
         }
       } else if (this.service.hoveredEntity) {
-        this.utils.clearHoverHighlight();
+        this.runtime.clearHoverHighlight();
       }
     } else if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
     }
   }
 

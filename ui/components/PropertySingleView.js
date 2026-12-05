@@ -8,7 +8,7 @@ import { PropertyControls } from './PropertyControls.js';
 
 export class PropertySingleView {
   constructor({
-    utils,
+    runtime,
     paper = null,
     colorHandler,
     onDispatchCommand,
@@ -20,7 +20,7 @@ export class PropertySingleView {
     getOpacityTextColorClass,
     getWidthTextColorClass
   }) {
-    this.utils = utils;
+    this.runtime = runtime;
     this.paper = paper;
     this.colorHandler = colorHandler;
     this.onDispatchCommand = onDispatchCommand;
@@ -44,8 +44,8 @@ export class PropertySingleView {
 
   render(container, entity) {
     const { strokeWidthPresets } = CAD_THEME.properties;
-    const layerManager = this.utils.layerManager;
-    const propManager = this.utils.propertyManager;
+    const layerManager = this.runtime.layerManager;
+    const propManager = this.runtime.propertyManager;
     const layers = layerManager ? Array.from(layerManager.layers.values()) : [];
     const currentLayerId = entity.data?.layerId || '0';
     const entityName = entity.name || entity.data?.name || '';
@@ -163,7 +163,7 @@ export class PropertySingleView {
 
   _attachEvents(container, entity) {
     const { defaultColor, customFallbackColor } = CAD_THEME.properties;
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
 
     const nameInput = container.querySelector('#propNameInput');
     const layerSelect = container.querySelector('#propLayerSelect');

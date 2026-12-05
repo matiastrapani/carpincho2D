@@ -6,9 +6,9 @@ import { MixedDragSnapshot, isPointEntityItem } from './MixedDragSnapshot.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class MixedDragSession {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.snapshot = new MixedDragSnapshot(cadService, () => this._getPaper());
     this.reset();
   }
@@ -26,7 +26,7 @@ export class MixedDragSession {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
   isPointEntity(ent) {
@@ -115,7 +115,7 @@ export class MixedDragSession {
     if (!startPt || !rawTargetPt) return rawTargetPt;
 
     const paperInst = this._getPaper();
-    const constrainedTarget = this.utils.applyOrthoConstraint(startPt, rawTargetPt, isShift);
+    const constrainedTarget = this.runtime.applyOrthoConstraint(startPt, rawTargetPt, isShift);
     const effectiveOrtho = Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift);
     const isHorizontal =
       Math.abs(rawTargetPt.x - startPt.x) > Math.abs(rawTargetPt.y - startPt.y);
@@ -144,14 +144,14 @@ export class MixedDragSession {
     let finalPoint = constrainedTarget;
     if (osnap && osnap.type) {
       finalPoint = osnap.type === 'grid' ? projectOrthoGrid(osnap.point) : osnap.point;
-      this.utils.hud.renderSnapMarker(finalPoint, osnap.type);
+      this.runtime.hud.renderSnapMarker(finalPoint, osnap.type);
     } else {
-      this.utils.hud.renderSnapMarker(null, null);
+      this.runtime.hud.renderSnapMarker(null, null);
     }
 
     if (updateHud) {
-      this.utils.hud.updateHUD(finalPoint);
-      this.utils.hud.updateDragRubberBand(startPt, finalPoint);
+      this.runtime.hud.updateHUD(finalPoint);
+      this.runtime.hud.updateDragRubberBand(startPt, finalPoint);
     }
 
     return finalPoint;
@@ -166,7 +166,7 @@ export class MixedDragSession {
   }
 
   commitMoveCommand({ skipTargetLog = false, targetSummary = null, dragMeta = null } = {}) {
-    const cm = this.utils?.consoleManager;
+    const cm = this.runtime?.consoleManager;
     const useCompactBlock = Boolean(cm && !cm.hasActiveCommandGroup?.());
     if (useCompactBlock) {
       cm.beginCompactBlock();

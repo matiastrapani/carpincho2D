@@ -1,18 +1,18 @@
 /**
- * tools/TangentLineTool.js - Herramienta dedicada para líneas tangentes con origen dinámico
+ * tools/create/TangentLineTool.js - Herramienta dedicada para líneas tangentes con origen dinámico
  */
 
-import { BaseTool } from './BaseTool.js';
-import { AddLineCommand } from '../services/commands/cadCommands.js';
-import { TangentSolver } from '../services/engines/TangentSolver.js';
-import { TangentPreviewRenderer } from '../services/renderers/TangentPreviewRenderer.js';
-import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
+import { BaseTool } from '../BaseTool.js';
+import { AddLineCommand } from '../../services/commands/cadCommands.js';
+import { TangentSolver } from '../../services/engines/TangentSolver.js';
+import { TangentPreviewRenderer } from '../../services/renderers/TangentPreviewRenderer.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TangentLineTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('line_tangent', { defaultPromptKey: 'pick' });
     this.cursorMode = 'pick';
     this.step = 'pick'; // 'pick' | 'track'
@@ -23,7 +23,7 @@ export class TangentLineTool extends BaseTool {
     this.activeSolutionIndex = 0;
     this.lastSolutionCount = 0;
 
-    this.selectionHandler = new CommandSelectionHandler(cadService, cadUtils, {
+    this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.line_tangent.displayName,
       entitiesOnly: true
     });
@@ -35,8 +35,8 @@ export class TangentLineTool extends BaseTool {
   }
 
   onActivate() {
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.lastCommand = this.utils.consoleManager.formatCommandName(
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.lastCommand = this.runtime.consoleManager.formatCommandName(
         CAD_CATALOG.tools.line_tangent.displayName
       );
     }
@@ -87,7 +87,7 @@ export class TangentLineTool extends BaseTool {
     if (this.hoveredCurveEntity === entity) return;
     this.hoveredCurveEntity = entity;
     this.service.hoveredEntity = entity || null;
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
   _hidePreviewLine() {
@@ -96,7 +96,7 @@ export class TangentLineTool extends BaseTool {
       this.previewLine.remove();
       this.previewLine = null;
     }
-    this.utils.hud.updateFeedbackLabels(null, null);
+    this.runtime.hud.updateFeedbackLabels(null, null);
   }
 
   _resolveTangentPair(rawPt, isShift = false, { cycleNext = false } = {}) {
@@ -114,7 +114,7 @@ export class TangentLineTool extends BaseTool {
     let lastSolved = null;
 
     for (let i = 0; i < 3; i++) {
-      endPt = this.utils.resolveConstrainedPoint(rawPt, snapOpts(startPt));
+      endPt = this.runtime.resolveConstrainedPoint(rawPt, snapOpts(startPt));
       const converged = prevEndPt && endPt.getDistance(prevEndPt) < 1e-6;
       const isFinalPass = i === 2 || converged;
 
@@ -160,7 +160,7 @@ export class TangentLineTool extends BaseTool {
       this._announceStep();
     }
 
-    this.utils.hud.updateHUD(pair.endPt);
+    this.runtime.hud.updateHUD(pair.endPt);
     this.previewRenderer.syncTangentMarker(pair.startPt);
 
     if (pair.valid) {
@@ -171,29 +171,29 @@ export class TangentLineTool extends BaseTool {
         this.resolvePreviewStyle({ valid: true }),
         this.previewLine
       );
-      this.utils.hud.updateFeedbackLabels(pair.startPt, pair.endPt);
+      this.runtime.hud.updateFeedbackLabels(pair.startPt, pair.endPt);
     } else {
       this.previewRenderer.clearAlternatives();
       this.previewLine = this.syncLineGuide(this.previewLine, pair.startPt, pair.endPt, { valid: false });
       this.previewLine.bringToFront();
       this.getHudLayer().bringToFront();
-      this.utils.hud.updateFeedbackLabels(null, null);
+      this.runtime.hud.updateFeedbackLabels(null, null);
     }
   }
 
   _refreshPreviewFromMouse() {
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
 
     if (this.step === 'pick') {
       if (this.selectionHandler.isMenuOpen()) return;
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this._hidePreviewLine();
       if (cursorPt) {
         const tol = 14 / (this.paper.view?.zoom || 1);
-        const hit = TangentSolver.pickCurvedTargetAt(this.service, cursorPt, tol, this.utils.layerManager);
+        const hit = TangentSolver.pickCurvedTargetAt(this.service, cursorPt, tol, this.runtime.layerManager);
         this._setHoveredCurve(hit?.entity || null);
         this.previewRenderer.syncTangentMarker(hit?.point || null);
-        this.utils.hud.updateHUD(hit?.point || cursorPt);
+        this.runtime.hud.updateHUD(hit?.point || cursorPt);
       } else {
         this._setHoveredCurve(null);
         this.previewRenderer.clearTangentMarker();
@@ -203,15 +203,15 @@ export class TangentLineTool extends BaseTool {
     }
 
     if (this.step === 'track' && this.tangentTracker && cursorPt) {
-      this.utils.hud.clear();
-      const pair = this._resolveTangentPair(cursorPt, Boolean(this.utils.isShiftPressed));
+      this.runtime.hud.clear();
+      const pair = this._resolveTangentPair(cursorPt, Boolean(this.runtime.isShiftPressed));
       this._renderTrackPair(pair);
       this.paper.view.update();
       return;
     }
 
     this.clearPreviews();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
   }
 
@@ -224,11 +224,11 @@ export class TangentLineTool extends BaseTool {
       if (vec.length >= 0.001) return vec;
     }
 
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const constrained = this.utils.resolveConstrainedPoint(cursorPt, {
+      const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: origin,
-        isShift: Boolean(this.utils.isShiftPressed)
+        isShift: Boolean(this.runtime.isShiftPressed)
       });
       const vec = constrained.subtract(origin);
       if (vec.length >= 0.001) return vec;
@@ -238,7 +238,7 @@ export class TangentLineTool extends BaseTool {
   }
 
   _consolidateLine(startPt, endPt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     const logs = CAD_CATALOG.tools.line_tangent.logs;
 
     if (!startPt || !endPt || startPt.getDistance(endPt) < 0.001) {
@@ -270,11 +270,11 @@ export class TangentLineTool extends BaseTool {
 
   cycleSolution() {
     if (this.step !== 'track' || this.lastSolutionCount <= 1) return false;
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (!cursorPt) return false;
 
-    this.utils.hud.clear();
-    const pair = this._resolveTangentPair(cursorPt, Boolean(this.utils.isShiftPressed), { cycleNext: true });
+    this.runtime.hud.clear();
+    const pair = this._resolveTangentPair(cursorPt, Boolean(this.runtime.isShiftPressed), { cycleNext: true });
     this._renderTrackPair(pair);
     this.paper.view.update();
     return true;
@@ -323,7 +323,7 @@ export class TangentLineTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
@@ -342,7 +342,7 @@ export class TangentLineTool extends BaseTool {
             { ...this.service, entities: [ent] },
             clickPt,
             tol,
-            this.utils.layerManager
+            this.runtime.layerManager
           );
           return matchesTarget(hit, ent);
         },
@@ -351,14 +351,14 @@ export class TangentLineTool extends BaseTool {
             { ...this.service, entities: [chosenEntity] },
             clickPt,
             tol,
-            this.utils.layerManager
+            this.runtime.layerManager
           );
           this._activatePickedCurve(hit);
         }
       });
 
       if (!resolvedByMenu) {
-        const hit = TangentSolver.pickCurvedTargetAt(this.service, clickPt, tol, this.utils.layerManager);
+        const hit = TangentSolver.pickCurvedTargetAt(this.service, clickPt, tol, this.runtime.layerManager);
         this._activatePickedCurve(hit);
       }
       return;
@@ -376,21 +376,21 @@ export class TangentLineTool extends BaseTool {
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     if (this.step === 'pick') {
       if (this.selectionHandler.isMenuOpen()) return;
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       const tol = 14 / (this.paper.view?.zoom || 1);
-      const hit = TangentSolver.pickCurvedTargetAt(this.service, event.point, tol, this.utils.layerManager);
+      const hit = TangentSolver.pickCurvedTargetAt(this.service, event.point, tol, this.runtime.layerManager);
       this._setHoveredCurve(hit?.entity || null);
       this.previewRenderer.syncTangentMarker(hit?.point || null);
-      this.utils.hud.updateHUD(hit?.point || event.point);
+      this.runtime.hud.updateHUD(hit?.point || event.point);
       return;
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
     const pair = this._resolveTangentPair(event.point, isShift);
     this._renderTrackPair(pair);
@@ -455,7 +455,7 @@ export class TangentLineTool extends BaseTool {
     this.lastCursorPoint = null;
     this.activeSolutionIndex = 0;
     this.lastSolutionCount = 0;
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
     this.refreshUndoRedoUI();
@@ -465,8 +465,8 @@ export class TangentLineTool extends BaseTool {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

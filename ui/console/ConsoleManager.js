@@ -11,17 +11,19 @@ import {
   resolveCatalogEntry,
   normalizeCommandKey
 } from '../../config/cadCatalog.js';
+import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
 
 export class ConsoleManager {
-  constructor(slotId = 'fixedConsoleSlot', cadUtils = null) {
-    this.utils = cadUtils;
+  constructor(slotId = 'fixedConsoleSlot', cadRuntime = null) {
+    this.runtime = cadRuntime;
     this.state = 'IDLE'; // 'IDLE' | 'COMMAND_ACTIVE'
     this.lastCommand = null;
+    this.lastVisibilityLockCommand = null;
     this._skipNextToolEcho = false;
 
     this.fixedUI = new FixedConsoleUI(slotId);
     this.floatingUI = new FloatingConsoleUI({
-      canvasEl: this.utils?.canvasElement || null
+      canvasEl: this.runtime?.canvasElement || null
     });
     this.renderer = new ConsoleLogRenderer(this.fixedUI, this.floatingUI, {
       getCommandTag: () => this._getActiveCommandTag(),
@@ -34,8 +36,8 @@ export class ConsoleManager {
       floatingUI: this.floatingUI,
       canShow: () =>
         this.state === 'IDLE' ||
-        this.utils?.currentToolMode === 'select' ||
-        this.utils?.currentToolMode === 'pan',
+        this.runtime?.currentToolMode === 'select' ||
+        this.runtime?.currentToolMode === 'pan',
       onExecute: (commandText) => {
         this._clearInputs();
         this.handleExecute(commandText);
@@ -66,13 +68,13 @@ export class ConsoleManager {
     this.renderer.currentPromptHtml = val;
   }
 
-  setUtils(cadUtils) {
-    this.utils = cadUtils;
-    if (this.utils && typeof this.utils.setConsoleManager === 'function') {
-      this.utils.setConsoleManager(this);
+  setRuntime(cadRuntime) {
+    this.runtime = cadRuntime;
+    if (this.runtime && typeof this.runtime.setConsoleManager === 'function') {
+      this.runtime.setConsoleManager(this);
     }
-    if (this.floatingUI && this.utils?.canvasElement) {
-      this.floatingUI.canvasEl = this.utils.canvasElement;
+    if (this.floatingUI && this.runtime?.canvasElement) {
+      this.floatingUI.canvasEl = this.runtime.canvasElement;
     }
   }
 
@@ -100,11 +102,11 @@ export class ConsoleManager {
   }
 
   _getActiveCommandTag() {
-    const toolManager = this.utils?.toolManager;
+    const toolManager = this.runtime?.toolManager;
     const activeTool = toolManager?.activeTool;
     const rawName =
       activeTool?.commandName ||
-      toolManager?.getToolDisplayName?.(this.utils?.currentToolMode) ||
+      toolManager?.getToolDisplayName?.(this.runtime?.currentToolMode) ||
       '';
     const clean = normalizeCommandKey(rawName);
     return clean ? `[${clean}]` : '';
@@ -139,16 +141,16 @@ export class ConsoleManager {
   // --- EJECUCIÓN Y DESPACHO DE COMANDOS ---
   handleExecute(cmdText) {
     const trimmed = (cmdText || '').trim();
-    if (!this.utils) {
-      throw new Error('ConsoleManager: falta referencia obligatoria a cadUtils.');
+    if (!this.runtime) {
+      throw new Error('ConsoleManager: falta referencia obligatoria a cadRuntime.');
     }
 
-    const toolManager = this.utils.toolManager;
+    const toolManager = this.runtime.toolManager;
     const activeTool = toolManager?.activeTool;
     const isCommandRunning =
       this.state === 'COMMAND_ACTIVE' &&
-      this.utils.currentToolMode !== 'select' &&
-      this.utils.currentToolMode !== 'pan';
+      this.runtime.currentToolMode !== 'select' &&
+      this.runtime.currentToolMode !== 'pan';
 
     if (!trimmed) {
       if (isCommandRunning) {
@@ -159,11 +161,11 @@ export class ConsoleManager {
         }
         this.focusInput();
       } else if (
-        this.utils.currentToolMode === 'select' &&
-        this.utils.lastActiveToolMode &&
-        toolManager?.tools?.[this.utils.lastActiveToolMode]
+        this.runtime.currentToolMode === 'select' &&
+        this.runtime.lastActiveToolMode &&
+        toolManager?.tools?.[this.runtime.lastActiveToolMode]
       ) {
-        const lastTool = this.utils.lastActiveToolMode;
+        const lastTool = this.runtime.lastActiveToolMode;
         const rawDisplayName = toolManager.getToolDisplayName?.(lastTool) || lastTool;
         this._switchToToolFromConsole(lastTool, rawDisplayName);
       } else if (this.lastCommand) {
@@ -227,7 +229,7 @@ export class ConsoleManager {
         this.endCommandGroup();
       }
       this.logUser(clearLabel, 'Comando: ', { grouped: false });
-      this.utils.clearCanvas();
+      this.runtime.clearCanvas();
       this.logSystem(`[LIMPIAR] ${CAD_CATALOG.commands.clear.logs.done}`, { grouped: false });
       this.lastCommand = clearLabel;
       this.focusInput();
@@ -247,7 +249,7 @@ export class ConsoleManager {
             ? 'image/*'
             : '.svg,image/*';
 
-      const ioService = this.utils.ioService;
+      const ioService = this.runtime.ioService;
       ioService?.promptFileImport?.({ accept, source: 'console' });
       this.focusInput();
       return;
@@ -258,15 +260,75 @@ export class ConsoleManager {
       this.beginCompactBlock();
       this.logUser(exportLabel, 'Comando: ', { grouped: true });
       this.lastCommand = exportLabel;
-      const ioService = this.utils.ioService;
+      const ioService = this.runtime.ioService;
       ioService?.exportSVG?.();
       this.focusInput();
       return;
     }
+
+    if (['hide', 'show', 'lock', 'unlock'].includes(commandId)) {
+      this.executeVisibilityLockCommand(commandId, { fromConsole: true });
+      this.focusInput();
+    }
+  }
+
+  executeVisibilityLockCommand(action, { fromConsole = false } = {}) {
+    const normalizedAction = ['hide', 'show', 'lock', 'unlock'].includes(action) ? action : null;
+    if (!normalizedAction || !this.runtime) return false;
+
+    const cadService = this.runtime.service;
+    const entry = CAD_CATALOG.commands[normalizedAction];
+    const displayLabel = entry?.displayName || normalizedAction;
+    const tag = normalizeCommandKey(displayLabel);
+
+    this.lastVisibilityLockCommand = normalizedAction;
+    this.lastCommand = displayLabel;
+
+    if (fromConsole) {
+      this.endCommandGroup();
+      this.logUser(displayLabel, 'Comando: ', { grouped: false });
+    }
+
+    if (normalizedAction === 'show') {
+      const targets = (cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isHidden));
+      if (!targets.length) {
+        this.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
+        return true;
+      }
+      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, 'unhideAll', this.runtime));
+      return true;
+    }
+
+    if (normalizedAction === 'unlock') {
+      const targets = (cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isLocked));
+      if (!targets.length) {
+        this.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
+        return true;
+      }
+      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, 'unlockAll', this.runtime));
+      return true;
+    }
+
+    const isHide = normalizedAction === 'hide';
+    const targets = (cadService?.selectedEntities || []).filter((ent) => {
+      if (!ent?.data) return false;
+      if (isHide ? ent.data.isHidden : ent.data.isLocked) return false;
+      return typeof this.runtime.layerManager?.isEntityInteractive === 'function'
+        ? this.runtime.layerManager.isEntityInteractive(ent)
+        : true;
+    });
+
+    if (targets.length > 0) {
+      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, normalizedAction, this.runtime));
+      return true;
+    }
+
+    this.runtime.setTool?.(normalizedAction);
+    return true;
   }
 
   _switchToToolFromConsole(targetTool, rawText) {
-    const toolManager = this.utils.toolManager;
+    const toolManager = this.runtime.toolManager;
     const rawDisplayName = toolManager?.getToolDisplayName?.(targetTool) || rawText;
     const displayLabel = this.formatCommandName(rawDisplayName);
 
@@ -276,7 +338,7 @@ export class ConsoleManager {
     this.lastCommand = displayLabel;
     this._skipNextToolEcho = true;
     try {
-      this.utils.setTool(targetTool);
+      this.runtime.setTool(targetTool);
     } finally {
       this._skipNextToolEcho = false;
     }
@@ -309,12 +371,12 @@ export class ConsoleManager {
       this.handleCancel();
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && sourceInput.value === '') {
       e.preventDefault();
-      if (this.utils?.currentToolMode !== 'select') return;
+      if (this.runtime?.currentToolMode !== 'select') return;
 
-      if (this.utils?.deleteSelectedHandleOrSegment) {
-        this.utils.deleteSelectedHandleOrSegment();
-      } else if (this.utils?.service?.deleteSelectedElements) {
-        this.utils.service.deleteSelectedElements();
+      if (this.runtime?.deleteSelectedHandleOrSegment) {
+        this.runtime.deleteSelectedHandleOrSegment();
+      } else if (this.runtime?.service?.deleteSelectedElements) {
+        this.runtime.service.deleteSelectedElements();
       }
     }
   }
@@ -337,7 +399,7 @@ export class ConsoleManager {
   _handleConsoleContextMenu(e) {
     const hasActiveTool =
       this.state === 'COMMAND_ACTIVE' ||
-      (this.utils?.currentToolMode && this.utils.currentToolMode !== 'select');
+      (this.runtime?.currentToolMode && this.runtime.currentToolMode !== 'select');
 
     if (hasActiveTool) {
       e.preventDefault();
@@ -357,21 +419,21 @@ export class ConsoleManager {
   }
 
   handleCancel() {
-    if (!this.utils) return;
+    if (!this.runtime) return;
     this.autocomplete?.close();
     this._clearInputs();
 
-    const activeTool = this.utils.toolManager?.activeTool;
+    const activeTool = this.runtime.toolManager?.activeTool;
     const isCommandRunning =
       this.state === 'COMMAND_ACTIVE' ||
-      (this.utils.currentToolMode && this.utils.currentToolMode !== 'select');
+      (this.runtime.currentToolMode && this.runtime.currentToolMode !== 'select');
 
     if (isCommandRunning) {
-      this.utils.setTool('select', { reason: 'cancelled' });
-      if (typeof this.utils.focusCanvas === 'function') {
-        this.utils.focusCanvas();
+      this.runtime.setTool('select', { reason: 'cancelled' });
+      if (typeof this.runtime.focusCanvas === 'function') {
+        this.runtime.focusCanvas();
       } else {
-        this.utils.canvasElement?.focus?.();
+        this.runtime.canvasElement?.focus?.();
       }
       return;
     }
@@ -379,33 +441,33 @@ export class ConsoleManager {
     if (typeof activeTool?.cancel === 'function') {
       activeTool.cancel();
     }
-    this.utils.service?.deselectAllEntities?.();
-    this.utils.service?.deselectAllSegments?.();
-    this.utils.service?.deselectAllHandles?.();
+    this.runtime.service?.deselectAllEntities?.();
+    this.runtime.service?.deselectAllSegments?.();
+    this.runtime.service?.deselectAllHandles?.();
     this._refreshSelectionVisuals();
     this.setPrompt('Comando:');
   }
 
   _refreshSelectionVisuals() {
-    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils?.paper?.view?.update?.();
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.renderBezierHandles?.();
+    this.runtime?.paper?.view?.update?.();
   }
 
   _runHistoryAction(direction) {
-    if (!this.utils) return false;
+    if (!this.runtime) return false;
 
     const isUndo = direction === 'undo';
-    const activeTool = this.utils.toolManager?.activeTool;
+    const activeTool = this.runtime.toolManager?.activeTool;
     const toolHook = isUndo ? activeTool?.onUndo : activeTool?.onRedo;
     const isCommandRunning =
       this.state === 'COMMAND_ACTIVE' &&
-      this.utils.currentToolMode !== 'select' &&
-      this.utils.currentToolMode !== 'pan';
+      this.runtime.currentToolMode !== 'select' &&
+      this.runtime.currentToolMode !== 'pan';
 
     if (isCommandRunning && typeof toolHook === 'function' && toolHook.call(activeTool)) {
       this._refreshSelectionVisuals();
-      this.utils.uiManager?.updateUndoRedoUI?.();
+      this.runtime.uiManager?.updateUndoRedoUI?.();
       this.focusInput();
       return true;
     }
@@ -415,8 +477,8 @@ export class ConsoleManager {
     }
 
     const changed = isUndo
-      ? Boolean(this.utils.service?.undo())
-      : Boolean(this.utils.service?.redo());
+      ? Boolean(this.runtime.service?.undo())
+      : Boolean(this.runtime.service?.redo());
 
     this._refreshSelectionVisuals();
     return changed;

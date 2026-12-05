@@ -6,29 +6,29 @@ import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class PointLayerRenderer {
-  constructor(cadService, cadUtils = null, paperInst = null) {
-    this._cadService = cadService;
-    this._cadUtils = cadUtils;
-    this._paper = paperInst || cadUtils?.paper || cadService?.utils?.paper || null;
+  constructor(cadService, cadRuntime = null, paperInst = null) {
+    this._service = cadService;
+    this._runtime = cadRuntime;
+    this._paper = paperInst || cadRuntime?.paper || cadService?.runtime?.paper || null;
   }
 
   get service() {
-    return this._cadService;
+    return this._service;
   }
 
-  get utils() {
-    return this._cadUtils || this.service?.utils || null;
+  get runtime() {
+    return this._runtime || this.service?.runtime || null;
   }
 
   _getPaper() {
-    return this._paper || this.utils?.paper || null;
+    return this._paper || this.runtime?.paper || null;
   }
 
   ensurePointsLayer() {
     const paperInst = this._getPaper();
     if (!paperInst || !paperInst.project) return null;
 
-    const viewportManager = this.utils?.viewportManager;
+    const viewportManager = this.runtime?.viewportManager;
 
     let pointsLayer = viewportManager?.pointsLayer
       || paperInst.project.layers.find((l) => l.name === CANVAS_LAYERS.POINTS);

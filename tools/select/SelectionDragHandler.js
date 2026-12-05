@@ -6,10 +6,10 @@
 import { MixedDragSession } from './MixedDragSession.js';
 
 export class SelectionDragHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
-    this.session = new MixedDragSession(cadService, cadUtils);
+    this.runtime = cadRuntime;
+    this.session = new MixedDragSession(cadService, cadRuntime);
     this.reset();
   }
 
@@ -34,7 +34,7 @@ export class SelectionDragHandler {
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
   prepareDrag(targetItem, point, nativeEvent = null) {
@@ -97,9 +97,9 @@ export class SelectionDragHandler {
     const globalDelta = finalTargetPivot.subtract(pivotPoint);
     this.session.applyDelta(globalDelta);
 
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
     if (!this.isPivotFromPoint) {
-      this.utils.renderPivotMarker?.(finalTargetPivot);
+      this.runtime.renderPivotMarker?.(finalTargetPivot);
     }
 
     return true;

@@ -1,27 +1,27 @@
 /**
- * tools/ExtendTool.js - Extensión paramétrica para líneas y curvas Bézier.
+ * tools/modify/ExtendTool.js - Extensión paramétrica para líneas y curvas Bézier.
  * Soporta modos 'smooth' (M) y 'line' (M), entrada numérica de distancia por consola
  * con memoria de valor por defecto y registro en historial mediante ExtendCommand.
  */
 
-import { BaseTool } from './BaseTool.js';
-import { ExtendCommand } from '../services/commands/cadCommands.js';
-import { applyPathSegmentsSnapshot } from '../services/commands/EditCommands.js';
-import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
-import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
+import { BaseTool } from '../BaseTool.js';
+import { ExtendCommand } from '../../services/commands/cadCommands.js';
+import { applyPathSegmentsSnapshot } from '../../services/commands/EditCommands.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import {
   solveBezierFactorForArcLength,
   computeExtendInfo,
   computeBezierExtensionSegment,
   applyBezierExtension,
   resolveExtendPreviewStyle
-} from '../services/engines/ExtendMath.js';
+} from '../../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('extend', { defaultPromptKey: 'pick' });
     this.extendData = null;
     this.previewLine = null;
@@ -33,7 +33,7 @@ export class ExtendTool extends BaseTool {
     this.mode = 'smooth';
     this.cursorMode = 'pick';
 
-    this.selectionHandler = new CommandSelectionHandler(cadService, cadUtils, {
+    this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.extend.displayName,
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntityEditable(ent)
@@ -66,8 +66,8 @@ export class ExtendTool extends BaseTool {
   _resolveEntityPreviewStyle(entity) {
     const baseStyle = this.resolvePreviewStyle();
     return resolveExtendPreviewStyle(baseStyle, entity, {
-      propertyManager: this.service?.propertyManager || this.utils?.propertyManager,
-      layerManager: this.utils.layerManager,
+      propertyManager: this.service?.propertyManager || this.runtime?.propertyManager,
+      layerManager: this.runtime.layerManager,
       defaultLayerId: DEFAULT_LAYER_ID
     });
   }
@@ -131,8 +131,8 @@ export class ExtendTool extends BaseTool {
       this.completeTool();
       return;
     }
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return;
     }
     this.exitToSelect();
@@ -192,11 +192,11 @@ export class ExtendTool extends BaseTool {
     );
     if (!inService) return false;
     if (paperItem.data?.isCircleEntity || paperItem.data?.isPointEntity) return false;
-    if (this.utils.layerManager?.isEntityInteractive) {
-      return this.utils.layerManager.isEntityInteractive(paperItem);
+    if (this.runtime.layerManager?.isEntityInteractive) {
+      return this.runtime.layerManager.isEntityInteractive(paperItem);
     }
     const layerId = String(paperItem.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
     return !(layer && (layer.locked || layer.visible === false));
   }
 
@@ -209,7 +209,7 @@ export class ExtendTool extends BaseTool {
     this.extendData = extendInfo;
     const domainEntity = BaseEntity.from(pathItem) || entity;
     this.service.selectEntity(domainEntity, false);
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.refreshCursorMode();
     this._announceStep();
     this.paper.view.update();
@@ -221,7 +221,7 @@ export class ExtendTool extends BaseTool {
 
     if (event?.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     if (this.extendData) {
@@ -258,8 +258,8 @@ export class ExtendTool extends BaseTool {
     applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
 
     if (dist <= 1e-6) {
-      this.utils.selectionRenderEngine?.renderBezierHandles?.();
-      this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       return;
     }
 
@@ -287,8 +287,8 @@ export class ExtendTool extends BaseTool {
       applyBezierExtension(this.paper, path, isStart, k, initialControls);
     }
 
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
   _previewExtendTo(rawPoint) {
@@ -311,8 +311,8 @@ export class ExtendTool extends BaseTool {
     if (projDist <= 1e-6) {
       this.pendingExtendDistance = 0;
       this.clearPreviews();
-      this.utils.hud.clear();
-      this.utils.hud.updateHUD(anchorPt);
+      this.runtime.hud.clear();
+      this.runtime.hud.updateHUD(anchorPt);
       this.paper.view.update();
       return;
     }
@@ -329,9 +329,9 @@ export class ExtendTool extends BaseTool {
     const { length: previewLength, color: previewColor } = this._syncExtensionPreview(anchorPt, tipPt, bezierSeg);
     this.pendingExtendDistance = previewLength;
 
-    this.utils.hud.clear();
-    this.utils.hud.updateHUD(tipPt);
-    this.utils.hud.updateFeedbackLabels(anchorPt, tipPt, {
+    this.runtime.hud.clear();
+    this.runtime.hud.updateHUD(tipPt);
+    this.runtime.hud.updateFeedbackLabels(anchorPt, tipPt, {
       force: true,
       primaryLabel: 'L',
       primaryValue: previewLength,
@@ -343,12 +343,12 @@ export class ExtendTool extends BaseTool {
   onMouseMove(event) {
     if (!event?.point) return;
     this.lastCursorPoint = event.point.clone();
-    this.utils.lastMousePoint = event.point.clone();
+    this.runtime.lastMousePoint = event.point.clone();
 
     if (!this.extendData) {
       if (this.selectionHandler.isMenuOpen()) return;
-      this.utils.hud.clear();
-      this.utils.hud.updateHUD(event.point);
+      this.runtime.hud.clear();
+      this.runtime.hud.updateHUD(event.point);
       const zoom = this.paper?.view?.zoom || 1;
       this.selectionHandler.selectionMenuHandler.handleHover(event.point, zoom);
       return;
@@ -361,7 +361,7 @@ export class ExtendTool extends BaseTool {
     if (!this.extendData) return;
 
     if (!(this.pendingExtendDistance > 1e-6) && this.lastExtendDistance > 0) {
-      this.utils.consoleManager?.logStepInput?.(this._formatDefaultDistance());
+      this.runtime.consoleManager?.logStepInput?.(this._formatDefaultDistance());
       this._applyExtensionDistance(this.lastExtendDistance, { exactArcLength: true });
       this.confirm();
       return;
@@ -516,9 +516,9 @@ export class ExtendTool extends BaseTool {
     this.pendingExtendDistance = null;
     this.lastCursorPoint = null;
     this.service.deselectAllEntities();
-    this.utils.hud.clear();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.hud.clear();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper.view.update();
     this.refreshUndoRedoUI();
     this.refreshCursorMode();
@@ -540,8 +540,8 @@ export class ExtendTool extends BaseTool {
 
     this.extensionCount = Math.max(0, this.extensionCount - 1);
     this.redoCount += 1;
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper.view.update();
     this.logTagged(logs.undone);
     this.refreshUndoRedoUI();
@@ -558,8 +558,8 @@ export class ExtendTool extends BaseTool {
 
     this.redoCount = Math.max(0, this.redoCount - 1);
     this.extensionCount += 1;
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper.view.update();
     this.logTagged(CAD_CATALOG.tools.extend.logs.redone);
     this.refreshUndoRedoUI();
@@ -591,9 +591,9 @@ export class ExtendTool extends BaseTool {
     this.extendData = null;
     this.lastCursorPoint = null;
     this.service.deselectAllEntities();
-    this.utils.hud.clear();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.hud.clear();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper.view.update();
     this.refreshCursorMode();
   }

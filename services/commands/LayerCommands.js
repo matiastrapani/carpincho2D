@@ -89,7 +89,7 @@ export class DeleteLayerCommand {
     this.layerId = String(layerId);
     // Si targetLayerId es null/vacío, significa eliminar el contenido
     this.targetLayerId = targetLayerId ? String(targetLayerId) : null;
-    this.cadService = cadService;
+    this.service = cadService;
 
     this.oldEntries = _cloneLayerEntries(this.manager.layers.entries());
     const currentLayer = this.manager.layers.get(this.layerId);
@@ -104,16 +104,16 @@ export class DeleteLayerCommand {
   }
 
   _refreshView() {
-    this.manager.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-    const paperInst = this.manager.utils?.paper;
+    this.manager.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    const paperInst = this.manager.runtime?.paper;
     paperInst?.view?.update();
   }
 
   execute() {
     this.affectedEntities = [];
 
-    if (this.cadService && Array.isArray(this.cadService.entities)) {
-      const matching = this.cadService.entities.filter(
+    if (this.service && Array.isArray(this.service.entities)) {
+      const matching = this.service.entities.filter(
         (ent) => ent.data && String(ent.data.layerId) === this.layerId
       );
 
@@ -122,7 +122,7 @@ export class DeleteLayerCommand {
         if (this.targetLayerId) {
           this.manager.assignEntityToLayer(ent, this.targetLayerId);
         } else {
-          this.cadService.removeEntity(ent);
+          this.service.removeEntity(ent);
         }
       });
     }
@@ -148,8 +148,8 @@ export class DeleteLayerCommand {
     this.affectedEntities.forEach((ent) => {
       if (this.targetLayerId) {
         this.manager.assignEntityToLayer(ent, this.layerId);
-      } else if (this.cadService) {
-        this.cadService.restoreEntity(ent, this.layerId);
+      } else if (this.service) {
+        this.service.restoreEntity(ent, this.layerId);
       }
     });
 

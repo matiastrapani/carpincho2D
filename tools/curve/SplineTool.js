@@ -1,13 +1,13 @@
 /**
- * tools/SplineTool.js - Herramienta para dibujado de Curvas Suaves (Splines)
+ * tools/curve/SplineTool.js - Herramienta para dibujado de Curvas Suaves (Splines)
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class SplineTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('spline', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
@@ -22,7 +22,7 @@ export class SplineTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) return [];
     const { undo, close, finish } = CAD_CATALOG.tools.spline.options;
 
@@ -34,7 +34,7 @@ export class SplineTool extends BaseTool {
 
   _announceStep() {
     const { prompts } = CAD_CATALOG.tools.spline;
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) {
       this.setStep(prompts.start);
       return;
@@ -43,11 +43,11 @@ export class SplineTool extends BaseTool {
   }
 
   _resolveNextPoint(rawPoint, isShift) {
-    const activePath = this.utils.activePath;
+    const activePath = this.runtime.activePath;
     const fromPoint = activePath?.lastSegment ? activePath.lastSegment.point : null;
     const disableFromPoint = Boolean(activePath && activePath.segments.length >= 2);
 
-    return this.utils.resolveConstrainedPoint(rawPoint, {
+    return this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint,
       isShift,
       excludeEntity: activePath,
@@ -56,7 +56,7 @@ export class SplineTool extends BaseTool {
   }
 
   _recomputeSpline({ closed = false } = {}) {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path) return;
     path.closed = Boolean(closed);
     path.segments.forEach((seg) => {
@@ -69,20 +69,20 @@ export class SplineTool extends BaseTool {
   }
 
   _refreshPreviewFromMouse(shiftOverride = null) {
-    const path = this.utils.activePath;
-    const cursorPt = this.utils.lastMousePoint || this.lastCursorPoint;
-    const isShift = shiftOverride !== null ? shiftOverride : Boolean(this.utils.isShiftPressed);
-    this.utils.hud.clear();
+    const path = this.runtime.activePath;
+    const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
+    const isShift = shiftOverride !== null ? shiftOverride : Boolean(this.runtime.isShiftPressed);
+    this.runtime.hud.clear();
 
     if (path && path.segments.length > 0 && cursorPt) {
       const lastPt = path.lastSegment.point;
       const pt = this._resolveNextPoint(cursorPt, isShift);
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.previewLine = this.syncLineGuide(this.previewLine, lastPt, pt);
-      this.utils.hud.updateFeedbackLabels(lastPt, pt);
+      this.runtime.hud.updateFeedbackLabels(lastPt, pt);
     } else {
       if (cursorPt) {
-        this.utils.hud.updateHUD(this._resolveNextPoint(cursorPt, isShift));
+        this.runtime.hud.updateHUD(this._resolveNextPoint(cursorPt, isShift));
       }
       if (this.previewLine) {
         this.previewLine.remove();
@@ -93,7 +93,7 @@ export class SplineTool extends BaseTool {
   }
 
   _getCursorDirection() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path?.lastSegment) return null;
     const lastPt = path.lastSegment.point;
 
@@ -102,9 +102,9 @@ export class SplineTool extends BaseTool {
       if (vec.length >= 0.001) return vec;
     }
 
-    const cursorPt = this.utils.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const pt = this._resolveNextPoint(cursorPt, Boolean(this.utils.isShiftPressed));
+      const pt = this._resolveNextPoint(cursorPt, Boolean(this.runtime.isShiftPressed));
       const vec = pt.subtract(lastPt);
       if (vec.length >= 0.001) return vec;
     }
@@ -112,8 +112,8 @@ export class SplineTool extends BaseTool {
   }
 
   _addVertex(pt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
-    const path = this.utils.activePath;
+    const cm = this.runtime.consoleManager;
+    const path = this.runtime.activePath;
     const { logs } = CAD_CATALOG.tools.spline;
 
     if (!path) {
@@ -135,14 +135,14 @@ export class SplineTool extends BaseTool {
     path.add(pt);
     this._recomputeSpline({ closed: false });
     this.redoVertices = [];
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this._announceStep();
     this._refreshPreviewFromMouse();
     this.refreshUndoRedoUI();
   }
 
   onUndo() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path?.segments?.length) return false;
 
     const { logs } = CAD_CATALOG.tools.spline;
@@ -151,16 +151,16 @@ export class SplineTool extends BaseTool {
       const removedPt = path.firstSegment.point.clone();
       this.redoVertices.push(removedPt.clone());
       path.remove();
-      this.utils.activePath = null;
+      this.runtime.activePath = null;
       this.clearPreviews();
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.logTagged(logs.undoStart({ coords: this.formatCoords(removedPt) }));
     } else {
       const undonePt = path.lastSegment.point.clone();
       this.redoVertices.push(undonePt);
       path.removeSegment(path.segments.length - 1);
       this._recomputeSpline({ closed: false });
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
+      this.runtime.selectionRenderer.updateEntitiesStroke();
       this.logTagged(logs.undoVertex({ coords: this.formatCoords(path.lastSegment.point) }));
     }
 
@@ -178,7 +178,7 @@ export class SplineTool extends BaseTool {
 
     const { logs } = CAD_CATALOG.tools.spline;
     const restoredPt = this.redoVertices.pop();
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
 
     if (!path?.segments?.length) {
       this._beginActivePath(restoredPt, null, { isSpline: true });
@@ -186,7 +186,7 @@ export class SplineTool extends BaseTool {
     } else {
       path.add(restoredPt);
       this._recomputeSpline({ closed: false });
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
+      this.runtime.selectionRenderer.updateEntitiesStroke();
       this.logTagged(logs.redoVertex({ coords: this.formatCoords(restoredPt) }));
     }
 
@@ -201,7 +201,7 @@ export class SplineTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     const isShift = Boolean(event.event?.shiftKey);
@@ -212,7 +212,7 @@ export class SplineTool extends BaseTool {
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
     this._refreshPreviewFromMouse(Boolean(event.event?.shiftKey));
   }
@@ -228,13 +228,13 @@ export class SplineTool extends BaseTool {
     this.clearPreviews();
     this.redoVertices = [];
     const { logs } = CAD_CATALOG.tools.spline;
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
 
     if (path && path.segments && path.segments.length >= 2 && path.length >= 0.001) {
       if (closed) {
         this._recomputeSpline({ closed: true });
       }
-      this.utils.activePath = null;
+      this.runtime.activePath = null;
       this.commitNewEntity(path, 'Spline');
       this.logTagged(logs.created({
         name: path.name || 'Spline',
@@ -242,25 +242,25 @@ export class SplineTool extends BaseTool {
         totalLength: path.length.toFixed(2),
         closed
       }));
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.paper.view.update();
       this.completeTool();
       return;
     }
 
-    this.utils.activePath = null;
+    this.runtime.activePath = null;
     if (path) path.remove();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
     this.exitToSelect();
   }
 
   onConfirmDefault() {
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return;
     }
-    if (!this.utils.activePath) {
+    if (!this.runtime.activePath) {
       this.exitToSelect();
     }
   }
@@ -269,7 +269,7 @@ export class SplineTool extends BaseTool {
     const { options, logs } = CAD_CATALOG.tools.spline;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
-      referencePoint: this.utils.activePath?.lastSegment?.point || null,
+      referencePoint: this.runtime.activePath?.lastSegment?.point || null,
       direction: () => this._getCursorDirection(),
       logs
     });
@@ -292,7 +292,7 @@ export class SplineTool extends BaseTool {
 
   onKeyDown(event) {
     const key = event.key || event.code;
-    if ((key === 'Enter' || key === 'NumpadEnter') && (this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((key === 'Enter' || key === 'NumpadEnter') && (this.runtime.activePath?.segments?.length || 0) >= 2) {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       this._finishActivePath();
       return true;
@@ -303,24 +303,24 @@ export class SplineTool extends BaseTool {
   cancel() {
     this.clearPreviews();
     this.redoVertices = [];
-    if (this.utils.activePath) {
-      this.utils.activePath.remove();
-      this.utils.activePath = null;
+    if (this.runtime.activePath) {
+      this.runtime.activePath.remove();
+      this.runtime.activePath = null;
     }
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
   }
 
   onContextMenu(event) {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

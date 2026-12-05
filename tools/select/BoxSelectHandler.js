@@ -7,15 +7,15 @@ import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 import { curveIntersectsRect } from '../../services/engines/OsnapGeometryMath.js';
 
 export class BoxSelectHandler {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.selectionStartPoint = null;
     this.selectionBoxRect = null;
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   _resolvePaperItem(rawEntity) {
@@ -24,7 +24,7 @@ export class BoxSelectHandler {
 
   _getHudLayer() {
     const paperInst = this._getPaper();
-    return this.utils?.hudLayer || paperInst?.project?.layers?.find((l) => l.name === CANVAS_LAYERS.HUD) || null;
+    return this.runtime?.hudLayer || paperInst?.project?.layers?.find((l) => l.name === CANVAS_LAYERS.HUD) || null;
   }
 
   _createBoxRect(fromPt, toPt, isWindowSelection = true) {
@@ -105,7 +105,7 @@ export class BoxSelectHandler {
 
   getEntitiesInBox(boxBounds, isWindowSelection, filterFn = null) {
     const paperInst = this._getPaper();
-    const layerManager = this.utils?.layerManager;
+    const layerManager = this.runtime?.layerManager;
     const entities = this.service.entities || [];
     const matched = [];
 

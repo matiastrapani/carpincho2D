@@ -7,7 +7,7 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class AddEntityCommand {
   constructor(cadService, entity) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.entities = Array.isArray(entity) ? entity.filter(Boolean) : (entity ? [entity] : []);
   }
 
@@ -19,23 +19,23 @@ export class AddEntityCommand {
     return this.entities[0];
   }
 
-  _getPaper(utils) {
-    return this.cadService._getPaper ? this.cadService._getPaper() : utils?.paper;
+  _getPaper(runtime) {
+    return this.service._getPaper ? this.service._getPaper() : runtime?.paper;
   }
 
   execute() {
     if (this.entities.length === 0) return;
 
-    const utils = this.cadService.utils;
-    const layerManager = utils?.layerManager;
-    const p = this._getPaper(utils);
+    const runtime = this.service.runtime;
+    const layerManager = runtime?.layerManager;
+    const p = this._getPaper(runtime);
 
     this.entities.forEach((rawEnt) => {
       const paperItem = BaseEntity.unwrap(rawEnt);
       if (!paperItem) return;
 
-      this.cadService.registerEntity(rawEnt);
-      this.cadService.restoreEntity(rawEnt);
+      this.service.registerEntity(rawEnt);
+      this.service.restoreEntity(rawEnt);
 
       if ((p?.Raster && paperItem instanceof p.Raster) || paperItem.className === 'Raster') {
         paperItem.sendToBack();
@@ -44,9 +44,9 @@ export class AddEntityCommand {
 
     layerManager?.syncZOrder();
 
-    if (utils?.selectionRenderEngine) {
-      utils.selectionRenderEngine.updateEntitiesStroke();
-      utils.selectionRenderEngine.renderBezierHandles();
+    if (runtime?.selectionRenderer) {
+      runtime.selectionRenderer.updateEntitiesStroke();
+      runtime.selectionRenderer.renderBezierHandles();
     }
     p?.view?.update();
   }
@@ -54,16 +54,16 @@ export class AddEntityCommand {
   undo() {
     if (this.entities.length === 0) return;
 
-    const utils = this.cadService.utils;
-    const p = this._getPaper(utils);
+    const runtime = this.service.runtime;
+    const p = this._getPaper(runtime);
 
     this.entities.forEach((rawEnt) => {
-      this.cadService.removeEntity(rawEnt, { dispose: false });
+      this.service.removeEntity(rawEnt, { dispose: false });
     });
 
-    if (utils?.selectionRenderEngine) {
-      utils.selectionRenderEngine.updateEntitiesStroke();
-      utils.selectionRenderEngine.renderBezierHandles();
+    if (runtime?.selectionRenderer) {
+      runtime.selectionRenderer.updateEntitiesStroke();
+      runtime.selectionRenderer.renderBezierHandles();
     }
     p?.view?.update();
   }
@@ -77,17 +77,17 @@ export class AddLineCommand extends AddEntityCommand {
 }
 
 export class AddPointCommand extends AddEntityCommand {
-  constructor(service, pointEntity) {
-    super(service, pointEntity);
-    this.service = service;
+  constructor(cadService, pointEntity) {
+    super(cadService, pointEntity);
+    this.service = cadService;
     this.pointEntity = pointEntity;
   }
 }
 
 export class ImportSVGCommand {
-  constructor(service, cadUtils, importedEntities, createdLayers) {
-    this.service = service;
-    this.utils = cadUtils;
+  constructor(cadService, cadRuntime, importedEntities, createdLayers) {
+    this.service = cadService;
+    this.runtime = cadRuntime;
     this.entities = importedEntities || [];
     this.createdLayers = createdLayers || [];
   }
@@ -99,11 +99,11 @@ export class ImportSVGCommand {
   }
 
   _getPaper() {
-    return this.service._getPaper ? this.service._getPaper() : this.utils?.paper;
+    return this.service._getPaper ? this.service._getPaper() : this.runtime?.paper;
   }
 
   execute() {
-    const layerManager = this.utils?.layerManager;
+    const layerManager = this.runtime?.layerManager;
     const p = this._getPaper();
 
     if (layerManager && this.createdLayers.length > 0) {
@@ -123,17 +123,17 @@ export class ImportSVGCommand {
 
     layerManager?.syncZOrder();
     layerManager?._notify?.();
-    this.utils?.layerPanelUI?.refresh?.();
+    this.runtime?.layerPanelUI?.refresh?.();
 
-    if (this.utils) {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime) {
+      this.runtime.selectionRenderer.updateEntitiesStroke();
+      this.runtime.selectionRenderer.renderBezierHandles();
       p?.view?.update();
     }
   }
 
   undo() {
-    const layerManager = this.utils?.layerManager;
+    const layerManager = this.runtime?.layerManager;
     const p = this._getPaper();
 
     this.entities.forEach((rawEnt) => {
@@ -156,11 +156,11 @@ export class ImportSVGCommand {
 
     layerManager?.syncZOrder();
     layerManager?._notify?.();
-    this.utils?.layerPanelUI?.refresh?.();
+    this.runtime?.layerPanelUI?.refresh?.();
 
-    if (this.utils?.selectionRenderEngine) {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (this.runtime?.selectionRenderer) {
+      this.runtime.selectionRenderer.updateEntitiesStroke();
+      this.runtime.selectionRenderer.renderBezierHandles();
       p?.view?.update();
     }
   }

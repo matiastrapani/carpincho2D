@@ -1,20 +1,20 @@
 /**
  * services/io/IOService.js - Exportación e Importación de archivos (Imágenes y SVG)
  */
-import { ImageController } from '../../controllers/ImageController.js';
+import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
-export class CADIOService {
-  constructor(cadService, cadUtils) {
-    if (!cadService || !cadUtils) {
-      throw new Error('CADIOService requiere cadService y cadUtils.');
+export class IOService {
+  constructor(cadService, cadRuntime) {
+    if (!cadService || !cadRuntime) {
+      throw new Error('IOService requiere cadService y cadRuntime.');
     }
 
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
 
     this._attachedCanvas = null;
     this._preventDefaultHandler = (e) => { e.preventDefault(); e.stopPropagation(); };
@@ -24,9 +24,9 @@ export class CADIOService {
   }
 
   _getPaper() {
-    const paperInst = this.utils?.paper || this.service?.paper;
+    const paperInst = this.runtime?.paper || this.service?.paper;
     if (!paperInst) {
-      throw new Error('CADIOService requiere una instancia válida de Paper.js.');
+      throw new Error('IOService requiere una instancia válida de Paper.js.');
     }
     return paperInst;
   }
@@ -39,7 +39,7 @@ export class CADIOService {
   }
 
   _logImport(message, { commandTitle = null } = {}) {
-    const cm = this.utils?.consoleManager;
+    const cm = this.runtime?.consoleManager;
     if (!cm) return;
 
     if (commandTitle) {
@@ -56,7 +56,7 @@ export class CADIOService {
   }
 
   _syncUndoRedoUI() {
-    this.utils?.cadUI?.updateUndoRedoUI?.();
+    this.runtime?.cadUI?.updateUndoRedoUI?.();
   }
 
   // --- SELECTOR Y LECTURA UNIFICADA DE ARCHIVOS ---
@@ -84,7 +84,7 @@ export class CADIOService {
     const cleanupInput = (cancelled = false) => {
       if (input.parentNode) input.remove();
       if (cancelled && source === 'console') {
-        const cm = this.utils?.consoleManager;
+        const cm = this.runtime?.consoleManager;
         if (cm?.hasActiveCompactBlock?.()) {
           cm.logSystem('[IMPORTAR] Cancelado.', { grouped: true });
           cm.endCompactBlock?.();
@@ -163,30 +163,30 @@ export class CADIOService {
     });
 
     raster.on('load', () => {
-      const utils = this.utils;
+      const cadRuntime = this.runtime;
       const cadService = this.service;
-      const layerManager = cadService.layerManager || utils.layerManager || null;
+      const layerManager = cadService.layerManager || cadRuntime.layerManager || null;
 
       if (!raster.data) raster.data = {};
       raster.data.isImageEntity = true;
       raster.position = dropPosition ? dropPosition.clone() : p.view.center.clone();
 
-      const imageName = utils.generateNextEntityName ? utils.generateNextEntityName('Imagen') : 'Imagen';
+      const imageName = cadRuntime.generateNextEntityName ? cadRuntime.generateNextEntityName('Imagen') : 'Imagen';
       raster.name = imageName;
       raster.data.name = imageName;
 
-      utils.propertyManager?.applyDefaultSettings(raster);
+      cadRuntime.propertyManager?.applyDefaultSettings(raster);
       layerManager?.assignEntityToLayer?.(raster);
 
       raster.data.baseOpacity = raster.opacity;
-      raster.data.controller = new ImageController(raster, layerManager);
+      raster.data.controller = new ImageGripHelper(raster, layerManager);
       const imageEntity = cadService.entityFactory?.wrapPaperItem?.(raster) || raster;
 
       cadService.executeCommand(new AddEntityCommand(cadService, imageEntity));
       layerManager?.syncZOrder?.();
       cadService.selectEntity(imageEntity, false);
-      utils.selectionRenderEngine?.updateEntitiesStroke?.();
-      utils.selectionRenderEngine?.renderBezierHandles?.();
+      cadRuntime.selectionRenderer?.updateEntitiesStroke?.();
+      cadRuntime.selectionRenderer?.renderBezierHandles?.();
       this._syncUndoRedoUI();
 
       const width = Math.round(raster.size?.width || raster.bounds?.width || 0);
@@ -204,10 +204,10 @@ export class CADIOService {
   importSVGToCanvas(svgString, dropPosition = null, options = {}) {
     const { fileName = '', source = 'ui' } = options;
     const p = this._getPaper();
-    const utils = this.utils;
+    const cadRuntime = this.runtime;
     const cadService = this.service;
 
-    const layerManager = cadService.layerManager || utils.layerManager;
+    const layerManager = cadService.layerManager || cadRuntime.layerManager;
     const activeLayerId = String(layerManager?.activeLayerId || DEFAULT_LAYER_ID);
 
     const commandTitle = source !== 'console' ? 'Importar SVG' : null;
@@ -242,7 +242,7 @@ export class CADIOService {
           ent.visible = true;
           ent.data = ent.data || {};
 
-          const entityName = utils.generateNextEntityName ? utils.generateNextEntityName('Curva') : 'Curva';
+          const entityName = cadRuntime.generateNextEntityName ? cadRuntime.generateNextEntityName('Curva') : 'Curva';
           ent.name = entityName;
           ent.data.name = entityName;
 
@@ -291,7 +291,7 @@ export class CADIOService {
           if (layerManager?.assignEntityToLayer) {
             layerManager.assignEntityToLayer(ent, activeLayerId);
           } else {
-            utils.drawLayer?.addChild?.(ent);
+            cadRuntime.drawLayer?.addChild?.(ent);
           }
 
           if (!cadService.registerEntity?.(ent)) {
@@ -339,7 +339,7 @@ export class CADIOService {
             }
           });
         }
-        cadService.executeCommand?.(new ImportSVGCommand(cadService, utils, importedEntities, []));
+        cadService.executeCommand?.(new ImportSVGCommand(cadService, cadRuntime, importedEntities, []));
 
         if (cadService.selectionManager?.selectEntities) {
           cadService.selectionManager.selectEntities(importedEntities, false);
@@ -348,8 +348,8 @@ export class CADIOService {
           importedEntities.forEach((ent, idx) => cadService.selectEntity?.(ent, idx > 0));
         }
 
-        utils.selectionRenderEngine?.updateEntitiesStroke?.();
-        utils.selectionRenderEngine?.renderBezierHandles?.();
+        cadRuntime.selectionRenderer?.updateEntitiesStroke?.();
+        cadRuntime.selectionRenderer?.renderBezierHandles?.();
         p.view?.update();
         this._syncUndoRedoUI();
 
@@ -364,7 +364,7 @@ export class CADIOService {
   }
 
   setupDragAndDrop(canvasElement) {
-    const canvas = canvasElement || this.utils?.canvasElement;
+    const canvas = canvasElement || this.runtime?.canvasElement;
     if (!canvas) return;
 
     if (this._attachedCanvas) {
@@ -397,7 +397,7 @@ export class CADIOService {
     const svgString = SvgExportHelper.buildSVGString({
       paper: p,
       service: this.service,
-      utils: this.utils
+      runtime: this.runtime
     });
 
     p.view?.update();
@@ -408,7 +408,7 @@ export class CADIOService {
     const scopeLabel = hasSelection ? ' (selección)' : '';
     const actionLabel = result.method === 'picker' ? 'guardado correctamente' : 'descargado';
 
-    this.utils?.consoleManager?.logSystem(
+    this.runtime?.consoleManager?.logSystem(
       `[EXPORTAR] Archivo "${result.fileName}"${scopeLabel} ${actionLabel}.`,
       { grouped: false }
     );

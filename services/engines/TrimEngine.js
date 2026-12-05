@@ -26,7 +26,7 @@ export class TrimEngine {
   }
 
   _getLayerManager() {
-    return this.service.layerManager || this.service.utils?.layerManager || null;
+    return this.service.layerManager || this.service.runtime?.layerManager || null;
   }
 
   performTrim(targetPath, clickPt, renderBezierFn) {
@@ -67,7 +67,7 @@ export class TrimEngine {
       this._replaceSelection(remainingDomains);
     }
 
-    this.service.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
     if (renderBezierFn) renderBezierFn();
   }
 
@@ -133,7 +133,7 @@ export class TrimEngine {
       this._replaceSelection(selectionReplacements);
     }
 
-    this.service.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
     if (renderBezierFn) renderBezierFn();
   }
 
@@ -145,8 +145,8 @@ export class TrimEngine {
     delete origData.radius;
 
     const fallbackColor = CAD_THEME.properties.customFallbackColor;
-    const resolvedOrigColor = this.service.utils?.propertyManager
-      ? this.service.utils.propertyManager.getResolvedColor(targetPath)
+    const resolvedOrigColor = this.service.runtime?.propertyManager
+      ? this.service.runtime.propertyManager.getResolvedColor(targetPath)
       : (origData.origStrokeColor || targetPath.strokeColor || fallbackColor);
     const origStrokeWidth = origData.origStrokeWidth || targetPath.strokeWidth || 2;
     const layerId = String(origData.layerId || DEFAULT_LAYER_ID);

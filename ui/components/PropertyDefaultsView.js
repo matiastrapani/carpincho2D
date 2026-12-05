@@ -8,7 +8,7 @@ import { PropertyControls } from './PropertyControls.js';
 
 export class PropertyDefaultsView {
   constructor({
-    utils,
+    runtime,
     service,
     colorHandler,
     onDispatchDefaultCommand,
@@ -21,7 +21,7 @@ export class PropertyDefaultsView {
     getWidthTextColorClass,
     SetActiveLayerCommandClass
   }) {
-    this.utils = utils;
+    this.runtime = runtime;
     this.service = service;
     this.colorHandler = colorHandler;
     this.onDispatchDefaultCommand = onDispatchDefaultCommand;
@@ -46,8 +46,8 @@ export class PropertyDefaultsView {
 
   render(container) {
     const { strokeWidthPresets } = CAD_THEME.properties;
-    const layerManager = this.utils.layerManager;
-    const propManager = this.utils.propertyManager;
+    const layerManager = this.runtime.layerManager;
+    const propManager = this.runtime.propertyManager;
     const layers = layerManager ? Array.from(layerManager.layers.values()) : [];
     const activeLayer = layerManager ? layerManager.getActiveLayer() : null;
     const activeLayerId = activeLayer ? activeLayer.id : '0';
@@ -154,8 +154,8 @@ export class PropertyDefaultsView {
 
   _bindLayerEvents(container) {
     const layerSelect = container.querySelector('#defLayerSelect');
-    const layerManager = this.utils.layerManager;
-    const propManager = this.utils.propertyManager;
+    const layerManager = this.runtime.layerManager;
+    const propManager = this.runtime.propertyManager;
     const SetActiveLayerCommand = this.SetActiveLayerCommandClass;
 
     layerSelect?.addEventListener('change', (e) => {
@@ -175,7 +175,7 @@ export class PropertyDefaultsView {
     const { customFallbackColor } = CAD_THEME.properties;
     const colorSelect = container.querySelector('#defColorSelect');
     const colorPicker = container.querySelector('#defColorPicker');
-    const defaults = this.utils.propertyManager.defaultSettings;
+    const defaults = this.runtime.propertyManager.defaultSettings;
 
     colorSelect?.addEventListener('change', (e) => {
       const oldVal = defaults.color;
@@ -195,7 +195,7 @@ export class PropertyDefaultsView {
     const opacityModeSelect = container.querySelector('#defOpacityModeSelect');
     const opacityContainer = container.querySelector('#defOpacityContainer');
     const opacityInput = container.querySelector('#defOpacityInput');
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const defaults = propManager.defaultSettings;
 
     opacityModeSelect?.addEventListener('change', (e) => {
@@ -251,7 +251,7 @@ export class PropertyDefaultsView {
     const widthModeSelect = container.querySelector('#defWidthModeSelect');
     const widthContainer = container.querySelector('#defWidthContainer');
     const widthInput = container.querySelector('#defWidthInput');
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const defaults = propManager.defaultSettings;
 
     widthModeSelect?.addEventListener('change', (e) => {

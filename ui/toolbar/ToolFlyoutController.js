@@ -1,11 +1,11 @@
 /**
- * ui/components/ToolFlyoutController.js
+ * ui/toolbar/ToolFlyoutController.js
  * Controlador de botones de herramientas simples y menús flyout desplegables.
  */
 
 export class ToolFlyoutController {
-  constructor({ cadUtils, onBeforeOpenFlyout = null } = {}) {
-    this.cadUtils = cadUtils;
+  constructor({ cadRuntime, onBeforeOpenFlyout = null } = {}) {
+    this.runtime = cadRuntime;
     this._onBeforeOpenFlyout = onBeforeOpenFlyout;
 
     this._onGlobalKeyDown = this._handleGlobalKeyDown.bind(this);
@@ -52,8 +52,8 @@ export class ToolFlyoutController {
 
         if (el.disabled || el.classList.contains('disabled')) return;
 
-        if (typeof this.cadUtils?.setTool === 'function') {
-          this.cadUtils.setTool(tool);
+        if (typeof this.runtime?.setTool === 'function') {
+          this.runtime.setTool(tool);
         }
       };
 
@@ -141,8 +141,8 @@ export class ToolFlyoutController {
           }
 
           const defaultTool = btn.getAttribute('data-default-tool');
-          if (defaultTool && typeof this.cadUtils?.setTool === 'function') {
-            this.cadUtils.setTool(defaultTool);
+          if (defaultTool && typeof this.runtime?.setTool === 'function') {
+            this.runtime.setTool(defaultTool);
           }
           this.closeAllFlyouts();
         }
@@ -169,8 +169,8 @@ export class ToolFlyoutController {
               mainIcon.setAttribute('data-icon', iconName);
             }
 
-            if (typeof this.cadUtils?.setTool === 'function') {
-              this.cadUtils.setTool(selectedTool);
+            if (typeof this.runtime?.setTool === 'function') {
+              this.runtime.setTool(selectedTool);
             }
           }
 
@@ -202,7 +202,7 @@ export class ToolFlyoutController {
         e.stopPropagation();
         this.closeAllFlyouts();
 
-        const canvas = this.cadUtils?.canvasElement || document.getElementById('cadCanvas') || document.querySelector('canvas');
+        const canvas = this.runtime?.canvasElement || document.getElementById('cadCanvas') || document.querySelector('canvas');
         if (canvas) canvas.focus();
       }
     }

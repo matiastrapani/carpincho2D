@@ -1,17 +1,17 @@
 /**
- * tools/PointTool.js - Herramienta para Puntos y División de Entidades
+ * tools/point/PointTool.js - Herramienta para Puntos y División de Entidades
  * Soporta inserción de puntos por clic o coordenadas y división por cantidad o distancia.
  */
 
-import { BaseTool } from './BaseTool.js';
-import { AddPointCommand } from '../services/commands/cadCommands.js';
-import { DivisionSelectionHandler } from './point/DivisionSelectionHandler.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { AddPointCommand } from '../../services/commands/cadCommands.js';
+import { DivisionSelectionHandler } from './helpers/DivisionSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class PointTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
-    this.divisionSelector = new DivisionSelectionHandler(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    this.divisionSelector = new DivisionSelectionHandler(cadService, cadRuntime);
     this.lastInsertedPoint = null;
   }
 
@@ -22,7 +22,7 @@ export class PointTool extends BaseTool {
   }
 
   _resolvePointMode() {
-    const mode = this.utils?.currentToolMode;
+    const mode = this.runtime?.currentToolMode;
     return (mode === 'point' || mode === 'divide') ? mode : 'point';
   }
 
@@ -89,7 +89,7 @@ export class PointTool extends BaseTool {
     const mode = this._resolvePointMode();
 
     if (mode === 'point') {
-      const pt = this.utils.resolveConstrainedPoint(event.point);
+      const pt = this.runtime.resolveConstrainedPoint(event.point);
       this.createPointAt(pt, { logInput: true });
       return;
     }
@@ -119,14 +119,14 @@ export class PointTool extends BaseTool {
     const mode = this._resolvePointMode();
 
     if (mode === 'point') {
-      const pt = this.utils.resolveConstrainedPoint(event.point);
-      this.utils.hud.updateHUD(pt);
+      const pt = this.runtime.resolveConstrainedPoint(event.point);
+      this.runtime.hud.updateHUD(pt);
       return;
     }
 
     if (this.divisionSelector.divisionMode === 'distance' && this.divisionSelector.step === 'start_point') {
       const osnap = this.divisionSelector.resolveStartPointSnap(event.point, true);
-      this.utils.hud.updateHUD(osnap.point);
+      this.runtime.hud.updateHUD(osnap.point);
       return;
     }
 
@@ -135,8 +135,8 @@ export class PointTool extends BaseTool {
       return;
     }
 
-    this.utils.hud.renderSnapMarker(null, null);
-    this.utils.hud.updateHUD(event.point);
+    this.runtime.hud.renderSnapMarker(null, null);
+    this.runtime.hud.updateHUD(event.point);
   }
 
   onMouseUp(event) {
@@ -157,7 +157,7 @@ export class PointTool extends BaseTool {
 
     const coordsStr = this.formatCoords(pt);
     if (logInput) {
-      this.utils.consoleManager?.logStepInput?.(coordsStr);
+      this.runtime.consoleManager?.logStepInput?.(coordsStr);
     }
 
     const pointEntity = this.service.createPointEntity(pt);
@@ -168,8 +168,8 @@ export class PointTool extends BaseTool {
 
     this.service.deselectAllEditingEntities();
     this.service.deselectAllSegments();
-    this.utils.selectionRenderEngine.renderBezierHandles();
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.renderBezierHandles();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this.paper.view.update();
     this.refreshUndoRedoUI();
 
@@ -187,8 +187,8 @@ export class PointTool extends BaseTool {
       this.completeTool();
       return;
     }
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return;
     }
     this.exitToSelect();
@@ -265,8 +265,8 @@ export class PointTool extends BaseTool {
       }
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 
@@ -380,9 +380,9 @@ export class PointTool extends BaseTool {
     this.service.deselectAllEntities();
     this.service.deselectAllEditingEntities();
     this.service.deselectAllSegments();
-    this.utils.selectionRenderEngine.renderBezierHandles();
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
-    this.utils.hud.clear();
+    this.runtime.selectionRenderer.renderBezierHandles();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
+    this.runtime.hud.clear();
   }
 
   cleanup() {

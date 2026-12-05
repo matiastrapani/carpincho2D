@@ -10,13 +10,13 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class CommandSelectionHandler {
-  constructor(cadService, cadUtils, options = {}) {
-    if (!cadService || !cadUtils) {
-      throw new Error('CommandSelectionHandler requiere instancias válidas de cadService y cadUtils.');
+  constructor(cadService, cadRuntime, options = {}) {
+    if (!cadService || !cadRuntime) {
+      throw new Error('CommandSelectionHandler requiere instancias válidas de cadService y cadRuntime.');
     }
 
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.commandLabel = options.commandLabel || 'Comando';
     this.setPromptFn = typeof options.setPrompt === 'function' ? options.setPrompt : null;
     this.onRefreshFn = typeof options.onRefresh === 'function' ? options.onRefresh : null;
@@ -24,21 +24,21 @@ export class CommandSelectionHandler {
     this.entitiesOnly = Boolean(options.entitiesOnly);
     this.entityFilterFn = typeof options.entityFilter === 'function' ? options.entityFilter : null;
 
-    this.boxSelectHandler = new BoxSelectHandler(cadService, cadUtils);
-    this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadUtils);
-    this.handleModule = new HandleSelectionHandler(cadService, cadUtils);
-    this.segmentEditHandler = new SegmentEditHandler(cadService, cadUtils);
+    this.boxSelectHandler = new BoxSelectHandler(cadService, cadRuntime);
+    this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadRuntime);
+    this.handleModule = new HandleSelectionHandler(cadService, cadRuntime);
+    this.segmentEditHandler = new SegmentEditHandler(cadService, cadRuntime);
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   _setPrompt(text) {
     if (this.setPromptFn) {
       this.setPromptFn(text);
-    } else if (typeof this.utils?.setPrompt === 'function') {
-      this.utils.setPrompt(text);
+    } else if (typeof this.runtime?.setPrompt === 'function') {
+      this.runtime.setPrompt(text);
     }
   }
 
@@ -188,7 +188,7 @@ export class CommandSelectionHandler {
     }
 
     if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
     }
 
     if (!this.entitiesOnly) {
@@ -250,7 +250,7 @@ export class CommandSelectionHandler {
 
     this.selectionMenuHandler.handleHover(event.point, zoom);
     if (this.service.hoveredEntity && !this._isEntityAllowed(this.service.hoveredEntity)) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
     }
   }
 
@@ -258,7 +258,7 @@ export class CommandSelectionHandler {
     if (!event?.point || this.selectionMenuHandler.isOpen()) return;
 
     if (this.boxSelectHandler.selectionStartPoint) {
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.boxSelectHandler.updateBox(event.point);
     }
   }
@@ -336,10 +336,10 @@ export class CommandSelectionHandler {
     this.selectionMenuHandler.close();
     this.handleModule.reset();
     this.segmentEditHandler.reset();
-    this.utils.hoveredHandle = null;
-    this.utils.hoveredCurve = null;
+    this.runtime.hoveredHandle = null;
+    this.runtime.hoveredCurve = null;
     if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
     }
   }
 

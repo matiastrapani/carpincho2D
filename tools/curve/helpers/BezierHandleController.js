@@ -1,8 +1,8 @@
 /**
- * tools/curve/BezierHandleController.js - Gestión de tiradores Bézier por mouse y consola
+ * tools/curve/helpers/BezierHandleController.js - Gestión de tiradores Bézier por mouse y consola
  */
 
-import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { CAD_CATALOG } from '../../../config/cadCatalog.js';
 
 export class BezierHandleController {
   constructor(tool) {
@@ -65,7 +65,7 @@ export class BezierHandleController {
     if (restoreBackup && seg && this._backup) {
       seg.handleIn = this._backup.handleIn;
       seg.handleOut = this._backup.handleOut;
-      this.tool.utils.selectionRenderEngine.updateEntitiesStroke();
+      this.tool.runtime.selectionRenderer.updateEntitiesStroke();
     }
     this.isSettingHandle = false;
     this._backup = null;
@@ -86,13 +86,13 @@ export class BezierHandleController {
     if (!seg) return;
     this.applyVector(seg, targetPt.subtract(seg.point));
     this.renderPreview(seg);
-    this.tool.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.tool.runtime.selectionRenderer.updateEntitiesStroke();
   }
 
   commitTarget(seg, targetPt) {
     if (!seg) return;
     this.applyVector(seg, targetPt.subtract(seg.point));
-    this.tool.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.tool.runtime.selectionRenderer.updateEntitiesStroke();
     this.logApplied(seg);
     this.exit(seg);
   }
@@ -105,7 +105,7 @@ export class BezierHandleController {
     }
     this.applyVector(seg, handleVec);
     this.renderPreview(seg);
-    this.tool.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.tool.runtime.selectionRenderer.updateEntitiesStroke();
   }
 
   finishDrag(seg) {

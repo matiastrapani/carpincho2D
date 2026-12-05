@@ -9,8 +9,8 @@ Complemento operativo de `ARCHITECTURE.md` para sanear el proyecto de forma incr
 
 ## 2. Checklist Fijo por Archivo (Solo lo que aplica)
 En cada archivo revisamos únicamente:
-1. **`window.*` y `paper` global:** eliminar accesos directos a `window` o `paper` global; usar dependencias inyectadas o `this.utils` / `this.service`.
-2. **Duplicación `service` vs. `utils` y `BaseEntity.unwrap(...)`:** unificar rutas de acceso y evitar conversiones o fallbacks redundantes entre `BaseEntity` y `paper.Item`.
+1. **`window.*` y `paper` global:** eliminar accesos directos a `window` o `paper` global; usar dependencias inyectadas o `this.runtime` / `this.service`.
+2. **Duplicación `service` vs. `runtime` y `BaseEntity.unwrap(...)`:** unificar rutas de acceso y evitar conversiones o fallbacks redundantes entre `BaseEntity` y `paper.Item`.
 3. **Strings mágicos y fallbacks ocultos:** reemplazar literales (`'0'`, nombres de capas) por constantes y quitar fallbacks que oculten datos faltantes o errores.
 4. **Higiene directa:** eliminar código muerto, logs temporales y listeners sin remover (`cleanup()` / `destroy()`).
 

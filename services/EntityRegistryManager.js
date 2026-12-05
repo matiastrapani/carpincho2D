@@ -43,7 +43,7 @@ export class EntityRegistryManager {
     const domainEntity = this.resolveDomainEntity(entity);
     if (!domainEntity) return false;
 
-    const layerManager = this.service.layerManager || this.service.utils?.layerManager || null;
+    const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
     if (layerManager && !paperItem?.data?.layerId) {
       const activeLayer = layerManager.getActiveLayer?.();
       if (activeLayer?.id !== undefined) {
@@ -52,7 +52,7 @@ export class EntityRegistryManager {
     }
 
     if (isPoint) {
-      const pointsLayer = this.service.utils?.pointsLayer || p.project?.layers?.[CANVAS_LAYERS.POINTS];
+      const pointsLayer = this.service.runtime?.pointsLayer || p.project?.layers?.[CANVAS_LAYERS.POINTS];
       if (pointsLayer && paperItem.parent !== pointsLayer) {
         pointsLayer.addChild(paperItem);
       }
@@ -96,12 +96,12 @@ export class EntityRegistryManager {
     const domainEntity = this.resolveDomainEntity(entity);
     if (!domainEntity) return false;
 
-    const layerManager = this.service.layerManager || this.service.utils?.layerManager || null;
+    const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
     const effectiveLayerId = layerId || layerManager?.activeLayerId || layerManager?.getActiveLayer?.()?.id || null;
     if (effectiveLayerId && layerManager) {
       domainEntity.setLayer(effectiveLayerId);
     } else {
-      const fallbackLayer = this.service.utils?.drawLayer || this.service._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
+      const fallbackLayer = this.service.runtime?.drawLayer || this.service._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
       domainEntity.restoreToLayer(layerManager, fallbackLayer);
     }
 
@@ -113,8 +113,8 @@ export class EntityRegistryManager {
 
   resetDocument() {
     const service = this.service;
-    const utils = service.utils;
-    const activeTool = utils?.toolManager?.activeTool;
+    const runtime = service.runtime;
+    const activeTool = runtime?.toolManager?.activeTool;
     if (activeTool && typeof activeTool.cancel === 'function') {
       activeTool.cancel();
     }
@@ -135,35 +135,35 @@ export class EntityRegistryManager {
     });
     service.entities = [];
 
-    if (utils?.activePath) {
-      utils.activePath.remove();
-      utils.activePath = null;
+    if (runtime?.activePath) {
+      runtime.activePath.remove();
+      runtime.activePath = null;
     }
 
     service.history.clear();
 
-    const layerManager = service.layerManager || utils?.layerManager;
+    const layerManager = service.layerManager || runtime?.layerManager;
     if (layerManager && typeof layerManager.resetLayers === 'function') {
       layerManager.resetLayers();
     }
 
-    const propertyManager = service.propertyManager || utils?.propertyManager;
+    const propertyManager = service.propertyManager || runtime?.propertyManager;
     if (propertyManager && typeof propertyManager.resetDefaultSettings === 'function') {
       propertyManager.resetDefaultSettings();
     }
 
-    if (utils) {
-      utils.selectedHandle = null;
-      utils.hoveredHandle = null;
-      utils.hoveredCurve = null;
-      utils.hud?.clear?.();
-      if (typeof utils.setTool === 'function') {
-        utils.setTool('select');
+    if (runtime) {
+      runtime.selectedHandle = null;
+      runtime.hoveredHandle = null;
+      runtime.hoveredCurve = null;
+      runtime.hud?.clear?.();
+      if (typeof runtime.setTool === 'function') {
+        runtime.setTool('select');
       }
-      utils.viewportManager?.zoomReset?.(false);
+      runtime.viewportManager?.zoomReset?.(false);
     }
 
-    const renderEngine = service.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = service.selectionRenderer || runtime?.selectionRenderer;
     renderEngine?.updateEntitiesStroke?.();
     renderEngine?.renderBezierHandles?.();
 
@@ -172,9 +172,9 @@ export class EntityRegistryManager {
       paperInst.view.update();
     }
 
-    if (utils?.consoleManager) {
-      utils.consoleManager.clear();
-      utils.consoleManager.showWelcomeMessage();
+    if (runtime?.consoleManager) {
+      runtime.consoleManager.clear();
+      runtime.consoleManager.showWelcomeMessage();
     }
 
     service._notifyHistoryChange();

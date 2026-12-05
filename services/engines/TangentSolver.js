@@ -11,7 +11,7 @@ export class TangentSolver {
   static _resolvePaper(entity, cadService = null) {
     const scope =
       cadService?.paper ||
-      cadService?.utils?.paper ||
+      cadService?.runtime?.paper ||
       entity?.project?._scope ||
       null;
     if (!scope) {

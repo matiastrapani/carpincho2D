@@ -1,8 +1,10 @@
 /**
- * controllers/ImageController.js - Controlador Paramétrico para Imágenes (Bounding Box & Grips)
+ * entities/ImageGripHelper.js - Helper Paramétrico para Imágenes (Bounding Box & Grips)
  * Maneja transformaciones geométricas, grips de escalado/estiramiento y sincronización de opacidad/Undo.
  */
-export class ImageController {
+import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+
+export class ImageGripHelper {
   constructor(raster, layerManager = null) {
     this.raster = raster;
     this.layerManager = layerManager;
@@ -185,7 +187,7 @@ export class ImageController {
     if (!this.raster) return 1.0;
     this._ensureRasterData();
 
-    const layerId = String(this.raster.data?.layerId || '0');
+    const layerId = String(this.raster.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.layerManager?.layers?.get(layerId);
 
     // Si está configurado Por Capa, devuelve la opacidad de la capa
@@ -211,7 +213,7 @@ export class ImageController {
       if (typeof this.layerManager?.applyLayerStylesToItem === 'function') {
         this.layerManager.applyLayerStylesToItem(this.raster);
       } else {
-        const layerId = String(this.raster.data?.layerId || '0');
+        const layerId = String(this.raster.data?.layerId || DEFAULT_LAYER_ID);
         const layer = this.layerManager?.layers?.get(layerId);
         this.raster.opacity = layer?.opacity !== undefined ? layer.opacity : 1.0;
       }

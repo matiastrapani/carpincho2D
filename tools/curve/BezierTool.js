@@ -1,14 +1,14 @@
 /**
- * tools/BezierTool.js - Herramienta para dibujado de Curvas Bézier interactivas
+ * tools/curve/BezierTool.js - Herramienta para dibujado de Curvas Bézier interactivas
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
-import { BezierHandleController } from './curve/BezierHandleController.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { BezierHandleController } from '../curve/helpers/BezierHandleController.js';
 
 export class BezierTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('bezier', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
@@ -21,7 +21,7 @@ export class BezierTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) return [];
     const { handle, symmetric, asymmetric, undo, close, finish } = CAD_CATALOG.tools.bezier.options;
 
@@ -46,7 +46,7 @@ export class BezierTool extends BaseTool {
 
   _announceStep() {
     const { prompts } = CAD_CATALOG.tools.bezier;
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) {
       this.setStep(prompts.start);
       return;
@@ -56,12 +56,12 @@ export class BezierTool extends BaseTool {
   }
 
   _resolveNextPoint(rawPoint, isShift) {
-    const activePath = this.utils.activePath;
+    const activePath = this.runtime.activePath;
     const lastSeg = activePath?.lastSegment || null;
     const fromPoint = lastSeg ? lastSeg.point : null;
     const disableFromPoint = Boolean(lastSeg && !lastSeg.handleOut.isZero());
 
-    return this.utils.resolveConstrainedPoint(rawPoint, {
+    return this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint,
       isShift,
       excludeEntity: activePath,
@@ -70,30 +70,30 @@ export class BezierTool extends BaseTool {
   }
 
   _refreshPreviewFromMouse(shiftOverride = null) {
-    const path = this.utils.activePath;
-    const cursorPt = this.utils.lastMousePoint || this.lastCursorPoint;
-    const isShift = shiftOverride !== null ? shiftOverride : Boolean(this.utils.isShiftPressed);
-    this.utils.hud.clear();
+    const path = this.runtime.activePath;
+    const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
+    const isShift = shiftOverride !== null ? shiftOverride : Boolean(this.runtime.isShiftPressed);
+    this.runtime.hud.clear();
 
     if (this.handleCtrl.isSettingHandle && path?.lastSegment && cursorPt) {
       const originPt = path.lastSegment.point;
-      const pt = this.utils.resolveConstrainedPoint(cursorPt, {
+      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: originPt,
         isShift,
         excludeEntity: path
       });
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.handleCtrl.previewTarget(path.lastSegment, pt);
       this.previewLine = this.syncLineGuide(this.previewLine, originPt, pt);
-      this.utils.hud.updateFeedbackLabels(originPt, pt);
+      this.runtime.hud.updateFeedbackLabels(originPt, pt);
     } else if (path && path.segments.length > 0 && cursorPt) {
       const lastPt = path.lastSegment.point;
       const pt = this._resolveNextPoint(cursorPt, isShift);
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.previewLine = this.syncLineGuide(this.previewLine, lastPt, pt);
-      this.utils.hud.updateFeedbackLabels(lastPt, pt);
+      this.runtime.hud.updateFeedbackLabels(lastPt, pt);
     } else {
-      if (cursorPt) this.utils.hud.updateHUD(this._resolveNextPoint(cursorPt, isShift));
+      if (cursorPt) this.runtime.hud.updateHUD(this._resolveNextPoint(cursorPt, isShift));
       if (this.previewLine) {
         this.previewLine.remove();
         this.previewLine = null;
@@ -103,7 +103,7 @@ export class BezierTool extends BaseTool {
   }
 
   _getCursorDirection() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path?.lastSegment) return null;
     const lastPt = path.lastSegment.point;
 
@@ -111,11 +111,11 @@ export class BezierTool extends BaseTool {
       const vec = this.previewLine.lastSegment.point.subtract(lastPt);
       if (vec.length >= 0.001) return vec;
     }
-    const cursorPt = this.utils.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const isShift = Boolean(this.utils.isShiftPressed);
+      const isShift = Boolean(this.runtime.isShiftPressed);
       const pt = this.handleCtrl.isSettingHandle
-        ? this.utils.resolveConstrainedPoint(cursorPt, { fromPoint: lastPt, isShift, excludeEntity: path })
+        ? this.runtime.resolveConstrainedPoint(cursorPt, { fromPoint: lastPt, isShift, excludeEntity: path })
         : this._resolveNextPoint(cursorPt, isShift);
       const vec = pt.subtract(lastPt);
       if (vec.length >= 0.001) return vec;
@@ -124,8 +124,8 @@ export class BezierTool extends BaseTool {
   }
 
   _addVertex(pt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
-    const path = this.utils.activePath;
+    const cm = this.runtime.consoleManager;
+    const path = this.runtime.activePath;
     const { logs } = CAD_CATALOG.tools.bezier;
 
     if (!path) {
@@ -146,14 +146,14 @@ export class BezierTool extends BaseTool {
     if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
     path.add(pt);
     this.redoSegments = [];
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this._announceStep();
     this._refreshPreviewFromMouse();
     this.refreshUndoRedoUI();
   }
 
   onUndo() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (this.handleCtrl.isSettingHandle) {
       this.handleCtrl.exit(path?.lastSegment, { restoreBackup: true, logCancel: true });
       this._announceStep();
@@ -173,14 +173,14 @@ export class BezierTool extends BaseTool {
 
     if (path.segments.length === 1) {
       path.remove();
-      this.utils.activePath = null;
+      this.runtime.activePath = null;
       this.clearPreviews();
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.logTagged(logs.undoStart({ coords: this.formatCoords(segData.point) }));
     } else {
       path.removeSegment(path.segments.length - 1);
       this.handleCtrl.clearPreview();
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
+      this.runtime.selectionRenderer.updateEntitiesStroke();
       this.logTagged(logs.undoVertex({ coords: this.formatCoords(path.lastSegment.point) }));
     }
 
@@ -198,17 +198,17 @@ export class BezierTool extends BaseTool {
 
     const { logs } = CAD_CATALOG.tools.bezier;
     const segData = this.redoSegments.pop();
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
 
     if (!path?.segments?.length) {
       this._beginActivePath(segData.point, null);
-      const firstSeg = this.utils.activePath.firstSegment;
+      const firstSeg = this.runtime.activePath.firstSegment;
       firstSeg.handleIn = segData.handleIn;
       firstSeg.handleOut = segData.handleOut;
       this.logTagged(logs.redoStart({ coords: this.formatCoords(segData.point) }));
     } else {
       const addedSeg = path.add(new this.paper.Segment(segData.point, segData.handleIn, segData.handleOut));
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
+      this.runtime.selectionRenderer.updateEntitiesStroke();
       this.logTagged(logs.redoVertex({ coords: this.formatCoords(addedSeg.point) }));
     }
 
@@ -222,18 +222,18 @@ export class BezierTool extends BaseTool {
     if (event.event && event.event.button !== 0) return;
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
     const isShift = Boolean(event.event?.shiftKey);
-    const lastSeg = this.utils.activePath?.lastSegment;
+    const lastSeg = this.runtime.activePath?.lastSegment;
 
     if (this.handleCtrl.isSettingHandle && lastSeg) {
-      const pt = this.utils.resolveConstrainedPoint(event.point, {
+      const pt = this.runtime.resolveConstrainedPoint(event.point, {
         fromPoint: lastSeg.point,
         isShift,
-        excludeEntity: this.utils.activePath
+        excludeEntity: this.runtime.activePath
       });
-      this.utils.consoleManager?.logStepInput?.(this.formatCoords(pt));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pt));
       this.handleCtrl.commitTarget(lastSeg, pt);
       this._announceStep();
       this._refreshPreviewFromMouse();
@@ -246,30 +246,30 @@ export class BezierTool extends BaseTool {
   }
 
   onMouseDrag(event) {
-    const lastSeg = this.utils.activePath?.lastSegment;
+    const lastSeg = this.runtime.activePath?.lastSegment;
     if (this.handleCtrl.isSettingHandle || !lastSeg) return;
     const isShift = Boolean(event.event?.shiftKey);
-    const dragPt = this.utils.resolveConstrainedPoint(event.point, {
+    const dragPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: lastSeg.point,
       isShift,
-      excludeEntity: this.utils.activePath
+      excludeEntity: this.runtime.activePath
     });
 
-    this.utils.hud.clear();
-    this.utils.hud.updateHUD(dragPt);
+    this.runtime.hud.clear();
+    this.runtime.hud.updateHUD(dragPt);
     this.handleCtrl.onDragSegment(lastSeg, dragPt);
   }
 
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
     this._refreshPreviewFromMouse(Boolean(event.event?.shiftKey));
   }
 
   onMouseUp() {
-    if (this.handleCtrl.finishDrag(this.utils.activePath?.lastSegment)) {
+    if (this.handleCtrl.finishDrag(this.runtime.activePath?.lastSegment)) {
       this._refreshPreviewFromMouse();
     }
   }
@@ -287,8 +287,8 @@ export class BezierTool extends BaseTool {
     this.clearPreviews();
     this.redoSegments = [];
     const { logs } = CAD_CATALOG.tools.bezier;
-    const path = this.utils.activePath;
-    this.utils.activePath = null;
+    const path = this.runtime.activePath;
+    this.runtime.activePath = null;
 
     if (path && path.segments && path.segments.length >= 2 && path.length >= 0.001) {
       if (closed) path.closed = true;
@@ -299,36 +299,36 @@ export class BezierTool extends BaseTool {
         totalLength: path.length.toFixed(2),
         closed
       }));
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.paper.view.update();
       this.completeTool();
       return;
     }
 
     if (path) path.remove();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
     this.exitToSelect();
   }
 
   onConfirmDefault() {
     if (this.handleCtrl.isSettingHandle) {
-      this.handleCtrl.exit(this.utils.activePath?.lastSegment);
+      this.handleCtrl.exit(this.runtime.activePath?.lastSegment);
       this._announceStep();
       this._refreshPreviewFromMouse();
       return;
     }
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return;
     }
-    if (!this.utils.activePath) {
+    if (!this.runtime.activePath) {
       this.exitToSelect();
     }
   }
 
   onCommandInput(rawInput) {
-    const lastSeg = this.utils.activePath?.lastSegment || null;
+    const lastSeg = this.runtime.activePath?.lastSegment || null;
     const { options, logs } = CAD_CATALOG.tools.bezier;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
@@ -374,7 +374,7 @@ export class BezierTool extends BaseTool {
     this.handleCtrl.reset();
     this.clearPreviews();
     this.redoSegments = [];
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
   }
@@ -387,7 +387,7 @@ export class BezierTool extends BaseTool {
         this.onConfirmDefault();
         return true;
       }
-      if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+      if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         this._finishActivePath();
         return true;
@@ -400,11 +400,11 @@ export class BezierTool extends BaseTool {
     this.handleCtrl.reset();
     this.clearPreviews();
     this.redoSegments = [];
-    if (this.utils.activePath) {
-      this.utils.activePath.remove();
-      this.utils.activePath = null;
+    if (this.runtime.activePath) {
+      this.runtime.activePath.remove();
+      this.runtime.activePath = null;
     }
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
   }
 
   onContextMenu(event) {
@@ -412,19 +412,19 @@ export class BezierTool extends BaseTool {
     if (event?.event?.preventDefault) event.event.preventDefault();
 
     if (this.handleCtrl.isSettingHandle) {
-      this.handleCtrl.exit(this.utils.activePath?.lastSegment, { restoreBackup: true, logCancel: true });
+      this.handleCtrl.exit(this.runtime.activePath?.lastSegment, { restoreBackup: true, logCancel: true });
       this._announceStep();
       this._refreshPreviewFromMouse();
       return true;
     }
 
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

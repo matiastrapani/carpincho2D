@@ -1,5 +1,5 @@
 /**
- * ui/components/ToolbarDockController.js
+ * ui/toolbar/ToolbarDockController.js
  * Controlador de arrastre, acople (docking), ancho multi-columna y apilamiento de la toolbar.
  */
 

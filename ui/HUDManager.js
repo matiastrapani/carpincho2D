@@ -7,9 +7,8 @@ import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { SnapMarkerRenderer } from '../services/renderers/SnapMarkerRenderer.js';
 
 export class HUDManager {
-  constructor(cadUtils) {
-    this.utils = cadUtils;
-    this.cadUtils = cadUtils;
+  constructor(cadRuntime) {
+    this.runtime = cadRuntime;
 
     this.feedbackEl = null;
     this.feedbackTextDistance = null;
@@ -34,20 +33,20 @@ export class HUDManager {
   }
 
   _getPaper() {
-    return this.utils?.paper || this.utils?.service?.paper || null;
+    return this.runtime?.paper || this.runtime?.service?.paper || null;
   }
 
   _handlePointerMove(e) {
     this.currentElementUnderCursor = document.elementFromPoint(e.clientX, e.clientY);
 
     const paperInstance = this._getPaper();
-    const canvas = this.utils?.canvasElement || null;
-    if (paperInstance?.view && canvas && this.utils) {
+    const canvas = this.runtime?.canvasElement || null;
+    if (paperInstance?.view && canvas && this.runtime) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         const viewPt = new paperInstance.Point(e.clientX - rect.left, e.clientY - rect.top);
         const projectPt = paperInstance.view.viewToProject(viewPt);
-        this.utils.lastMousePoint = projectPt.clone();
+        this.runtime.lastMousePoint = projectPt.clone();
       }
     }
   }
@@ -109,19 +108,19 @@ export class HUDManager {
     let rawColor = explicitColor;
 
     if (!rawColor) {
-      const service = this.utils?.service;
+      const service = this.runtime?.service;
       const targetEnt = service?.editingEntities?.[0] || service?.selectedEntities?.[0] || null;
 
       if (targetEnt) {
         const layerId = String(targetEnt.data?.layerId || DEFAULT_LAYER_ID);
-        const layer = this.utils?.layerManager?.layers?.get(layerId);
+        const layer = this.runtime?.layerManager?.layers?.get(layerId);
         const isByLayer = !targetEnt.data?.color || targetEnt.data?.color === 'BYLAYER';
         rawColor = isByLayer
           ? (layer?.color || targetEnt.strokeColor)
           : targetEnt.data.color;
       } else {
-        const defaults = this.utils?.propertyManager?.defaultSettings;
-        const activeLayer = this.utils?.layerManager?.getActiveLayer?.();
+        const defaults = this.runtime?.propertyManager?.defaultSettings;
+        const activeLayer = this.runtime?.layerManager?.getActiveLayer?.();
         const isColorByLayer = !defaults?.color || defaults.color === 'BYLAYER';
         rawColor = isColorByLayer
           ? (activeLayer?.color || CAD_THEME.properties.customFallbackColor)
@@ -145,10 +144,10 @@ export class HUDManager {
   }
 
   updateFeedbackLabels(fromPt, toPt, options = {}) {
-    const activeTool = this.utils?.toolManager?.activeTool;
+    const activeTool = this.runtime?.toolManager?.activeTool;
     const hasActivePreview = Boolean(
       options.force ||
-      this.utils?.activePath ||
+      this.runtime?.activePath ||
       activeTool?.previewLine ||
       activeTool?.previewCircle ||
       activeTool?.previewRadiusLine ||
@@ -184,8 +183,8 @@ export class HUDManager {
 
     this.feedbackEl.style.display = 'flex';
 
-    const anchorPt = (this.utils?.lastMousePoint && Number.isFinite(this.utils.lastMousePoint.x))
-      ? this.utils.lastMousePoint
+    const anchorPt = (this.runtime?.lastMousePoint && Number.isFinite(this.runtime.lastMousePoint.x))
+      ? this.runtime.lastMousePoint
       : toPt;
     const viewPx = paperInstance.view.projectToView(anchorPt);
     const viewSize = paperInstance.view.viewSize;
@@ -221,7 +220,7 @@ export class HUDManager {
 
   renderSnapMarker(point, type) {
     const paperInstance = this._getPaper();
-    const hudLayer = this.utils?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
+    const hudLayer = this.runtime?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
 
     if (!this.snapMarkersGroup) {
       this.snapMarkersGroup = new paperInstance.Group({ insert: false });
@@ -263,7 +262,7 @@ export class HUDManager {
     if (!fromPt || !toPt) return;
 
     const paperInstance = this._getPaper();
-    const hudLayer = this.utils?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
+    const hudLayer = this.runtime?.hudLayer || paperInstance?.project?.layers?.[CANVAS_LAYERS.HUD];
     if (!hudLayer || !paperInstance) return;
 
     const zoom = paperInstance.view?.zoom || 1;

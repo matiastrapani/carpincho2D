@@ -1,13 +1,13 @@
 /**
- * tools/CircleTool.js - Herramienta de Creación de Círculo (Centro y Radio/Diámetro)
+ * tools/create/CircleTool.js - Herramienta de Creación de Círculo (Centro y Radio/Diámetro)
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class CircleTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('circle', { defaultPromptKey: 'center' });
     this.centerPoint = null;
     this.lastRadius = null;
@@ -132,24 +132,24 @@ export class CircleTool extends BaseTool {
   }
 
   _refreshPreviewFromMouse() {
-    const cursorPt = this.utils?.lastMousePoint;
+    const cursorPt = this.runtime?.lastMousePoint;
     if (this.centerPoint && cursorPt) {
-      this.utils.hud.clear();
-      const pt = this.utils.resolveConstrainedPoint(cursorPt, {
+      this.runtime.hud.clear();
+      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: this.centerPoint,
-        isShift: Boolean(this.utils.isShiftPressed),
+        isShift: Boolean(this.runtime.isShiftPressed),
         osnapMode: 'circleRadius'
       });
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this._updatePreview(pt);
-      this.utils.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
+      this.runtime.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
       this.paper.view.update();
     }
   }
 
   _setCenter(pt, { logInput = false } = {}) {
     if (logInput) {
-      this.utils.consoleManager?.logStepInput?.(this.formatCoords(pt));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pt));
     }
     this.centerPoint = pt.clone();
     this._announceStep();
@@ -158,10 +158,10 @@ export class CircleTool extends BaseTool {
 
   onMouseDown(event) {
     if (event.event && event.event.button !== 0) return;
-    if (event.point) this.utils.lastMousePoint = event.point.clone();
+    if (event.point) this.runtime.lastMousePoint = event.point.clone();
 
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.centerPoint,
       isShift,
       osnapMode: this.centerPoint ? 'circleRadius' : null
@@ -185,7 +185,7 @@ export class CircleTool extends BaseTool {
     }
 
     if (logInputValue !== null) {
-      this.utils.consoleManager?.logStepInput?.(logInputValue);
+      this.runtime.consoleManager?.logStepInput?.(logInputValue);
     }
 
     this.lastRadius = radius;
@@ -285,21 +285,21 @@ export class CircleTool extends BaseTool {
   }
 
   onMouseMove(event) {
-    if (event.point) this.utils.lastMousePoint = event.point.clone();
+    if (event.point) this.runtime.lastMousePoint = event.point.clone();
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.centerPoint,
       isShift,
       osnapMode: this.centerPoint ? 'circleRadius' : null
     });
 
-    this.utils.hud.updateHUD(pt);
+    this.runtime.hud.updateHUD(pt);
 
     if (this.centerPoint) {
       this._updatePreview(pt);
-      this.utils.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
+      this.runtime.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
     }
   }
 
@@ -318,7 +318,7 @@ export class CircleTool extends BaseTool {
   resetTool(announce = false) {
     this.clearPreviews();
     this.centerPoint = null;
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
     this.refreshUndoRedoUI();
@@ -348,8 +348,8 @@ export class CircleTool extends BaseTool {
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

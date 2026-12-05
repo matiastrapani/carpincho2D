@@ -1,45 +1,45 @@
 /**
- * CADUtils.js - Orquestador central de la aplicación CAD.
+ * CADRuntime.js - Orquestador central de la aplicación CAD.
  */
-import { LayerManager } from './services/LayerManager.js';
-import { PropertyManager } from './services/PropertyManager.js';
-import { SelectTool } from './tools/select/SelectTool.js';
-import { LineTool } from './tools/LineTool.js';
-import { TangentLineTool } from './tools/TangentLineTool.js';
-import { PolylineTool } from './tools/PolylineTool.js';
-import { CircleTool } from './tools/CircleTool.js';
-import { SplineTool } from './tools/SplineTool.js';
-import { BezierTool } from './tools/BezierTool.js';
-import { PointTool } from './tools/PointTool.js';
+import { LayerManager } from './LayerManager.js';
+import { PropertyManager } from './PropertyManager.js';
+import { SelectTool } from '../tools/select/SelectTool.js';
+import { LineTool } from '../tools/create/LineTool.js';
+import { TangentLineTool } from '../tools/create/TangentLineTool.js';
+import { PolylineTool } from '../tools/create/PolylineTool.js';
+import { CircleTool } from '../tools/create/CircleTool.js';
+import { SplineTool } from '../tools/curve/SplineTool.js';
+import { BezierTool } from '../tools/curve/BezierTool.js';
+import { PointTool } from '../tools/point/PointTool.js';
 
-import { DistanceTool } from './tools/DistanceTool.js';
-import { PointCoordsTool } from './tools/PointCoordsTool.js';
+import { DistanceTool } from '../tools/measure/DistanceTool.js';
+import { PointCoordsTool } from '../tools/measure/PointCoordsTool.js';
 
-import { TrimTool } from './tools/TrimTool.js';
-import { ExtendTool } from './tools/ExtendTool.js';
-import { ToolManager } from './tools/ToolManager.js';
-import { MoveTool } from './tools/MoveTool.js';
-import { VisibilityLockTool } from './tools/VisibilityLockTool.js';
-import { DeleteCommand } from './services/commands/cadCommands.js';
+import { TrimTool } from '../tools/modify/TrimTool.js';
+import { ExtendTool } from '../tools/modify/ExtendTool.js';
+import { ToolManager } from '../tools/ToolManager.js';
+import { MoveTool } from '../tools/transform/MoveTool.js';
+import { VisibilityLockTool } from '../tools/utility/VisibilityLockTool.js';
+import { DeleteCommand } from './commands/cadCommands.js';
 
-import { HUDManager } from './ui/HUDManager.js';
-import { CanvasViewportManager } from './services/CanvasViewportManager.js';
-import { SelectionRenderEngine } from './services/renderers/SelectionRenderEngine.js';
-import { InputDispatcher } from './services/input/InputDispatcher.js';
-import { CADIOService } from './services/io/IOService.js';
-import { CAD_THEME } from './config/cadTheme.js';
-import { CANVAS_LAYERS } from './config/cadConstants.js';
+import { HUDManager } from '../ui/HUDManager.js';
+import { CanvasViewportManager } from './CanvasViewportManager.js';
+import { SelectionRenderer } from './renderers/SelectionRenderer.js';
+import { InputDispatcher } from './input/InputDispatcher.js';
+import { IOService } from './io/IOService.js';
+import { CAD_THEME } from '../config/cadTheme.js';
+import { CANVAS_LAYERS } from '../config/cadConstants.js';
 
-export class CADUtils {
+export class CADRuntime {
   constructor(canvasId, service, paperInstance = null) {
     // 1. Referencias al DOM, Paper.js y Servicio Core
     this.canvasElement = document.getElementById(canvasId);
     this.paper = paperInstance || service?.paper || null;
     if (!this.paper) {
-      throw new Error('CADUtils requiere una instancia válida de Paper.js.');
+      throw new Error('CADRuntime requiere una instancia válida de Paper.js.');
     }
     this.service = service;
-    this.service.utils = this;
+    this.service.runtime = this;
 
     // 2. Módulo de Capas y Propiedades (BYLAYER)
     this.layerManager = new LayerManager(this.service, this);
@@ -48,10 +48,10 @@ export class CADUtils {
     this.propertyManager = new PropertyManager(this.service, this);
     this.service.propertyManager = this.propertyManager;
 
-    this.selectionRenderEngine = new SelectionRenderEngine(this.service, this, this.paper);
+    this.selectionRenderer = new SelectionRenderer(this.service, this, this.paper);
     this._bindManagerRenderSubscribers();
     this.inputDispatcher = new InputDispatcher(this.service);
-    this.ioService = new CADIOService(this.service, this);
+    this.ioService = new IOService(this.service, this);
 
     // 3. Estado de Herramientas y Modos de Edición
     this.currentToolMode = 'line';
@@ -90,10 +90,10 @@ export class CADUtils {
   _bindManagerRenderSubscribers() {
     const syncViewportRender = ({ skipStrokeUpdate = false, updateHandles = false } = {}) => {
       if (!skipStrokeUpdate) {
-        this.selectionRenderEngine?.updateEntitiesStroke?.();
+        this.selectionRenderer?.updateEntitiesStroke?.();
       }
       if (updateHandles) {
-        this.selectionRenderEngine?.renderBezierHandles?.();
+        this.selectionRenderer?.renderBezierHandles?.();
       }
       this.paper?.view?.update?.();
     };
@@ -123,12 +123,12 @@ export class CADUtils {
   set zoomAnimationRequestId(val) { this.viewportManager.zoomAnimationRequestId = val; }
 
   get controlHandlesGroup() {
-    return this.selectionRenderEngine?.controlHandlesGroup;
+    return this.selectionRenderer?.controlHandlesGroup;
   }
 
   set controlHandlesGroup(val) {
-    if (this.selectionRenderEngine) {
-      this.selectionRenderEngine.controlHandlesGroup = val;
+    if (this.selectionRenderer) {
+      this.selectionRenderer.controlHandlesGroup = val;
     }
   }
 
@@ -219,14 +219,14 @@ export class CADUtils {
           this.service.selectEntity(parentPath, true);
         }
 
-        this.selectionRenderEngine.renderBezierHandles();
+        this.selectionRenderer.renderBezierHandles();
         return;
       }
     }
 
     // Resetear la referencia huérfana ANTES de borrar elementos
     this.selectedHandle = null;
-    this.service.deleteSelectedElements(() => this.selectionRenderEngine.renderBezierHandles());
+    this.service.deleteSelectedElements(() => this.selectionRenderer.renderBezierHandles());
   }
 
   handleGlobalKeydown(e) {
@@ -290,6 +290,7 @@ export class CADUtils {
       if (toolName === 'select' || isPanMode) {
         this.consoleManager.endCommandGroup?.();
         this.consoleManager.setPrompt('Comando:');
+
       } else {
         if (previousTool !== toolName) {
           this.consoleManager.endCommandGroup?.();
@@ -322,7 +323,7 @@ export class CADUtils {
   clearHoverHighlight() {
     if (this.service.hoveredEntity) {
       this.service.hoveredEntity = null;
-      this.selectionRenderEngine.updateEntitiesStroke();
+      this.selectionRenderer.updateEntitiesStroke();
     }
   }
 
@@ -378,7 +379,7 @@ export class CADUtils {
   }
 
   clearCanvas() {
-    this.service.clearCanvas(() => this.selectionRenderEngine.renderBezierHandles());
+    this.service.clearCanvas(() => this.selectionRenderer.renderBezierHandles());
     if (this.activePath) { this.activePath.remove(); this.activePath = null; }
     if (this.hud) this.hud.clear();
   }

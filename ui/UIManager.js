@@ -1,16 +1,16 @@
 /**
  * modules/UIManager.js - Delegación de eventos e interfaz CAD
  */
-import { ToolbarDockController } from './components/ToolbarDockController.js';
+import { ToolbarDockController } from './toolbar/ToolbarDockController.js';
 import { SidebarLayoutController } from './components/SidebarLayoutController.js';
-import { ToolFlyoutController } from './components/ToolFlyoutController.js';
+import { ToolFlyoutController } from './toolbar/ToolFlyoutController.js';
 import { SnapControlsController } from './components/SnapControlsController.js';
 import { HeaderControlsController } from './components/HeaderControlsController.js';
 
-export class CADUIManager {
-  constructor(cadUtils, cadService) {
-    this.cadUtils = cadUtils;
-    this.cadService = cadService;
+export class UIManager {
+  constructor(cadRuntime, cadService) {
+    this.runtime = cadRuntime;
+    this.service = cadService;
 
     this.sidebarLayoutController = new SidebarLayoutController({
       getDockState: () => this.toolbarDockController?.currentDockState ?? 'floating',
@@ -23,18 +23,18 @@ export class CADUIManager {
     });
 
     this.toolFlyoutController = new ToolFlyoutController({
-      cadUtils: this.cadUtils,
+      cadRuntime: this.runtime,
       onBeforeOpenFlyout: () => this.bringFloatingToolbarToFront()
     });
 
     this.snapControlsController = new SnapControlsController({
-      cadUtils: this.cadUtils,
-      cadService: this.cadService
+      cadRuntime: this.runtime,
+      cadService: this.service
     });
 
     this.headerControlsController = new HeaderControlsController({
-      cadUtils: this.cadUtils,
-      cadService: this.cadService
+      cadRuntime: this.runtime,
+      cadService: this.service
     });
   }
 
@@ -98,7 +98,7 @@ export class CADUIManager {
       const file = e.target.files?.[0];
       if (!file) return;
 
-      const ioService = this.cadUtils?.ioService;
+      const ioService = this.runtime?.ioService;
       if (ioService && typeof ioService.importFile === 'function') {
         ioService.importFile(file, null, { source: 'ui', mode: 'image' });
         return;
@@ -106,8 +106,8 @@ export class CADUIManager {
 
       const reader = new FileReader();
       reader.onload = (event) => {
-        if (typeof this.cadUtils.importImageToCanvas === 'function') {
-          this.cadUtils.importImageToCanvas(event.target.result, null, {
+        if (typeof this.runtime.importImageToCanvas === 'function') {
+          this.runtime.importImageToCanvas(event.target.result, null, {
             fileName: file.name,
             source: 'ui'
           });

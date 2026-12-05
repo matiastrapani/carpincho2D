@@ -14,20 +14,20 @@ import { SelectKeyHandler } from './SelectKeyHandler.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('select');
     this.promptText = 'Comando:';
 
-    this.boxSelectHandler = new BoxSelectHandler(cadService, cadUtils);
-    this.handleModule = new HandleSelectionHandler(cadService, cadUtils);
-    this.parametricHandler = new ParametricGripHandler(cadService, cadUtils);
-    this.segmentEditHandler = new SegmentEditHandler(cadService, cadUtils);
-    this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadUtils);
-    this.dragHandler = new SelectionDragHandler(cadService, cadUtils);
+    this.boxSelectHandler = new BoxSelectHandler(cadService, cadRuntime);
+    this.handleModule = new HandleSelectionHandler(cadService, cadRuntime);
+    this.parametricHandler = new ParametricGripHandler(cadService, cadRuntime);
+    this.segmentEditHandler = new SegmentEditHandler(cadService, cadRuntime);
+    this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadRuntime);
+    this.dragHandler = new SelectionDragHandler(cadService, cadRuntime);
     this.editMenuResolver = new EditModeMenuResolver(
       cadService,
-      cadUtils,
+      cadRuntime,
       this.handleModule,
       this.segmentEditHandler,
       this.selectionMenuHandler
@@ -42,7 +42,7 @@ export class SelectTool extends BaseTool {
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   _refreshView() {
@@ -51,8 +51,8 @@ export class SelectTool extends BaseTool {
       selectionManager._refreshRender({ stroke: true, handles: true, updateView: true });
       return;
     }
-    this.utils?.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils?.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.renderBezierHandles?.();
     const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
   }
@@ -161,11 +161,11 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    this.utils.hud.clear();
-    this.utils.hoveredHandle = null;
-    this.utils.hoveredCurve = null;
+    this.runtime.hud.clear();
+    this.runtime.hoveredHandle = null;
+    this.runtime.hoveredCurve = null;
     if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
     }
 
     const hitGrip = this.parametricHandler.hitTest(event.point);
@@ -237,7 +237,7 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (isBoxSelecting) {
       this.boxSelectHandler.updateBox(event.point);
     }
@@ -256,8 +256,8 @@ export class SelectTool extends BaseTool {
     if (this.activeModule) {
       this.activeModule.onMouseUp(event);
       this.activeModule = null;
-      this.utils.clearPivotMarker();
-      this.utils.hud.clear();
+      this.runtime.clearPivotMarker();
+      this.runtime.hud.clear();
       if (pendingMenu) {
         this._scheduleDelayedMenu(pendingMenu.menuData, pendingMenu.onSelect);
       }
@@ -290,7 +290,7 @@ export class SelectTool extends BaseTool {
   onMouseMove(event) {
     if (this.selectionMenuHandler.isOpen()) return;
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
 
     if (this.boxSelectHandler.selectionStartPoint || this.dragHandler.isDragging()) {
       return;
@@ -311,17 +311,17 @@ export class SelectTool extends BaseTool {
   cleanBox() {
     this.selectionMenuHandler.close();
     this.boxSelectHandler.clean();
-    this.utils.clearPivotMarker();
-    this.utils.hud.clearDragRubberBand();
+    this.runtime.clearPivotMarker();
+    this.runtime.hud.clearDragRubberBand();
     this.handleModule.reset();
     this.parametricHandler.reset();
     this.segmentEditHandler.reset();
     this.dragHandler.reset();
 
-    this.utils.selectedHandle = null;
-    this.utils.hoveredHandle = null;
-    this.utils.hoveredCurve = null;
-    this.utils.clearHoverHighlight();
+    this.runtime.selectedHandle = null;
+    this.runtime.hoveredHandle = null;
+    this.runtime.hoveredCurve = null;
+    this.runtime.clearHoverHighlight();
 
     this._refreshView();
   }

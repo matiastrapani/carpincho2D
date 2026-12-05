@@ -2,23 +2,23 @@ import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { BaseEntity } from '../entities/BaseEntity.js';
 
 export function populateEntities(cadService) {
-  if (!cadService || !cadService.utils) {
-    throw new Error('populateEntities requiere una instancia válida de cadService con utils inicializado.');
+  if (!cadService || !cadService.runtime) {
+    throw new Error('populateEntities requiere una instancia válida de cadService con runtime inicializado.');
   }
 
-  const utils = cadService.utils;
-  const paperInstance = utils.paper || cadService.paper;
+  const runtime = cadService.runtime;
+  const paperInstance = runtime.paper || cadService.paper;
   if (!paperInstance) {
-    throw new Error('Instancia de Paper.js no disponible en cadService.utils.');
+    throw new Error('Instancia de Paper.js no disponible en cadService.runtime.');
   }
 
-  const { layerManager, selectionRenderEngine } = utils;
-  if (!layerManager || !selectionRenderEngine) {
-    throw new Error('layerManager y selectionRenderEngine son obligatorios en cadService.utils.');
+  const { layerManager, selectionRenderer } = runtime;
+  if (!layerManager || !selectionRenderer) {
+    throw new Error('layerManager y selectionRenderer son obligatorios en cadService.runtime.');
   }
 
   const project = paperInstance.project;
-  const pointsLayer = utils.pointsLayer || project?.layers?.[CANVAS_LAYERS.POINTS];
+  const pointsLayer = runtime.pointsLayer || project?.layers?.[CANVAS_LAYERS.POINTS];
   if (!pointsLayer) {
     throw new Error('pointsLayer no está disponible en el proyecto Paper.js.');
   }
@@ -30,8 +30,8 @@ export function populateEntities(cadService) {
     const paperItem = BaseEntity.unwrap(domainEntity);
     if (!paperItem.data) paperItem.data = {};
 
-    if (baseName && typeof utils.generateNextEntityName === 'function') {
-      const entityName = utils.generateNextEntityName(baseName);
+    if (baseName && typeof runtime.generateNextEntityName === 'function') {
+      const entityName = runtime.generateNextEntityName(baseName);
       domainEntity.name = entityName;
       paperItem.data.name = entityName;
     }
@@ -106,5 +106,5 @@ export function populateEntities(cadService) {
   registerDemoEntity(pt2, 'Punto');
 
   layerManager.syncZOrder();
-  selectionRenderEngine.updateEntitiesStroke();
+  selectionRenderer.updateEntitiesStroke();
 }

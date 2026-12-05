@@ -4,7 +4,7 @@
  */
 
 import { BaseEntity } from './BaseEntity.js';
-import { ImageController } from '../controllers/ImageController.js';
+import { ImageGripHelper } from './ImageGripHelper.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 
 export class ImageEntity extends BaseEntity {
@@ -20,13 +20,13 @@ export class ImageEntity extends BaseEntity {
       this.paperItem.data.baseOpacity = this.paperItem.opacity !== undefined ? this.paperItem.opacity : 1.0;
     }
 
-    if (this.paperItem.data.controller instanceof ImageController) {
+    if (this.paperItem.data.controller instanceof ImageGripHelper) {
       this.controller = this.paperItem.data.controller;
       if (this.layerManager && !this.controller.layerManager) {
         this.controller.layerManager = this.layerManager;
       }
     } else {
-      this.controller = new ImageController(this.paperItem, this.layerManager);
+      this.controller = new ImageGripHelper(this.paperItem, this.layerManager);
       this.paperItem.data.controller = this.controller;
     }
   }

@@ -14,14 +14,14 @@ import { ColorMath } from './components/ColorMath.js';
 import { CAD_THEME } from '../config/cadTheme.js';
 
 export class PropertyPanelUI {
-  constructor(cadUtils, containerId = 'propertyPanelContainer', { paperInstance = null } = {}) {
-    if (!cadUtils || !cadUtils.service) {
-      throw new Error('PropertyPanelUI requiere una instancia válida de cadUtils con service.');
+  constructor(cadRuntime, containerId = 'propertyPanelContainer', { paperInstance = null } = {}) {
+    if (!cadRuntime || !cadRuntime.service) {
+      throw new Error('PropertyPanelUI requiere una instancia válida de cadRuntime con service.');
     }
 
-    this.utils = cadUtils;
-    this.service = cadUtils.service;
-    this.paper = paperInstance || cadUtils.paper;
+    this.runtime = cadRuntime;
+    this.service = cadRuntime.service;
+    this.paper = paperInstance || cadRuntime.paper;
     this.container = document.getElementById(containerId);
     this._unsubscribers = [];
     this._isPreviewing = false;
@@ -29,7 +29,7 @@ export class PropertyPanelUI {
     const toHex = (color) => ColorMath.normalizeToHex(color, CAD_THEME.properties.defaultColor);
 
     this.colorHandler = new PropertyColorHandler({
-      utils: this.utils,
+      runtime: this.runtime,
       container: this.container,
       getHexColor: toHex,
       onDispatchEntity: (newState, entity, oldState) => this._dispatchCommand(newState, entity, oldState),
@@ -41,7 +41,7 @@ export class PropertyPanelUI {
     });
 
     this.defaultsView = new PropertyDefaultsView({
-      utils: this.utils,
+      runtime: this.runtime,
       service: this.service,
       paper: this.paper,
       colorHandler: this.colorHandler,
@@ -57,7 +57,7 @@ export class PropertyPanelUI {
     });
 
     this.singleView = new PropertySingleView({
-      utils: this.utils,
+      runtime: this.runtime,
       paper: this.paper,
       colorHandler: this.colorHandler,
       onDispatchCommand: (newState, entity, oldState) => this._dispatchCommand(newState, entity, oldState),
@@ -71,7 +71,7 @@ export class PropertyPanelUI {
     });
 
     this.batchView = new PropertyBatchView({
-      utils: this.utils,
+      runtime: this.runtime,
       colorHandler: this.colorHandler,
       onDispatchCommand: (newState, entity, oldState) => this._dispatchCommand(newState, entity, oldState),
       onPreviewStateChange: (isPreviewing) => { this._isPreviewing = Boolean(isPreviewing); },
@@ -96,8 +96,8 @@ export class PropertyPanelUI {
     this._unbindSubscriptions();
 
     const selectionManager = this.service.selectionManager;
-    const layerManager = this.utils?.layerManager;
-    const propertyManager = this.utils?.propertyManager;
+    const layerManager = this.runtime?.layerManager;
+    const propertyManager = this.runtime?.propertyManager;
 
     [selectionManager, layerManager, propertyManager].forEach((manager) => {
       if (manager && typeof manager.subscribe === 'function') {
@@ -116,7 +116,7 @@ export class PropertyPanelUI {
 
   get selectedEntities() {
     const raw = this.service.selectedEntities || [];
-    const layerManager = this.utils.layerManager;
+    const layerManager = this.runtime.layerManager;
 
     return raw.filter((ent) => {
       if (!ent || !ent.parent) return false;
@@ -218,20 +218,20 @@ export class PropertyPanelUI {
       }
     }
 
-    const cmd = new UpdateEntityPropertyCommand(this.service, targets, oldStateObj, newStateObj, this.utils);
+    const cmd = new UpdateEntityPropertyCommand(this.service, targets, oldStateObj, newStateObj, this.runtime);
     this.service.executeCommand(cmd);
   }
 
   _dispatchDefaultCommand(oldStateObj, newStateObj) {
-    const defaults = this.utils.propertyManager?.defaultSettings;
+    const defaults = this.runtime.propertyManager?.defaultSettings;
     if (!defaults) return;
 
-    const cmd = new UpdateDefaultSettingsCommand(this.service, defaults, oldStateObj, newStateObj, this.utils);
+    const cmd = new UpdateDefaultSettingsCommand(this.service, defaults, oldStateObj, newStateObj, this.runtime);
     this.service.executeCommand(cmd);
   }
 
   _getLayer(layerId) {
-    return this.utils?.layerManager?.layers?.get(String(layerId)) || null;
+    return this.runtime?.layerManager?.layers?.get(String(layerId)) || null;
   }
 
   destroy() {

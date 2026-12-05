@@ -1,13 +1,13 @@
 /**
- * tools/VisibilityLockTool.js - Selección interactiva interna (clic / box + Enter)
+ * tools/utility/VisibilityLockTool.js - Selección interactiva interna (clic / box + Enter)
  * para ocultar o bloquear entidades cuando los botones del header se pulsan sin selección previa.
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
-import { EntityVisibilityLockCommand } from '../services/commands/cadCommands.js';
-import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
+import { BaseTool } from '../BaseTool.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 const MODE_CONFIG = {
   hide: {
@@ -27,8 +27,8 @@ const MODE_CONFIG = {
 };
 
 export class VisibilityLockTool extends BaseTool {
-  constructor(cadService, cadUtils, mode = 'hide') {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime, mode = 'hide') {
+    super(cadService, cadRuntime);
     this.mode = mode === 'lock' ? 'lock' : 'hide';
     this.cfg = MODE_CONFIG[this.mode];
     this.commandName = this.cfg.displayName;
@@ -38,7 +38,7 @@ export class VisibilityLockTool extends BaseTool {
     this.clearsHudOnActivate = true;
     this.cursorMode = 'pick';
 
-    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: this.cfg.displayName,
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntityTargetable(ent),
@@ -58,13 +58,13 @@ export class VisibilityLockTool extends BaseTool {
     }
 
     const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
     if (layer && (layer.locked || layer.visible === false)) {
       return false;
     }
 
-    if (typeof this.utils.layerManager?.isEntityInteractive === 'function') {
-      return this.utils.layerManager.isEntityInteractive(item);
+    if (typeof this.runtime.layerManager?.isEntityInteractive === 'function') {
+      return this.runtime.layerManager.isEntityInteractive(item);
     }
 
     return true;
@@ -75,8 +75,8 @@ export class VisibilityLockTool extends BaseTool {
   }
 
   _refreshView() {
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
     this.paper?.view?.update?.();
   }
 
@@ -88,7 +88,7 @@ export class VisibilityLockTool extends BaseTool {
 
   _executeAction(targets) {
     if (!targets.length) return false;
-    const cmd = new EntityVisibilityLockCommand(this.service, targets, this.mode, this.utils);
+    const cmd = new EntityVisibilityLockCommand(this.service, targets, this.mode, this.runtime);
     this.service.executeCommand(cmd);
     this.logTagged(this.cfg.doneLog(targets.length));
     return true;
@@ -103,10 +103,12 @@ export class VisibilityLockTool extends BaseTool {
     const preSelected = this._getValidTargets();
     if (preSelected.length > 0) {
       this._executeAction(preSelected);
+      this.runtime?.headerToolbar?.setActiveSelectionMode?.(null);
       this.completeTool();
       return;
     }
 
+    this.runtime?.headerToolbar?.setActiveSelectionMode?.(this.mode);
     this.refreshCursorMode();
     this._announceStep();
   }
@@ -120,6 +122,7 @@ export class VisibilityLockTool extends BaseTool {
     }
 
     this._executeAction(targets);
+    this.runtime?.headerToolbar?.setActiveSelectionMode?.(null);
     this.completeTool();
     return true;
   }
@@ -155,7 +158,7 @@ export class VisibilityLockTool extends BaseTool {
 
   onMouseMove(event) {
     if (!event?.point) return;
-    this.utils.hud.updateHUD(event.point);
+    this.runtime.hud.updateHUD(event.point);
     this.selectionPhase.onMouseMove(event);
   }
 
@@ -195,12 +198,14 @@ export class VisibilityLockTool extends BaseTool {
 
   cancel() {
     this.selectionPhase.reset();
-    this.utils.hud?.clear?.();
+    this.runtime?.headerToolbar?.setActiveSelectionMode?.(null);
+    this.runtime.hud?.clear?.();
   }
 
   cleanup() {
     this.selectionPhase.cleanup();
     this.cancel();
+    this.runtime?.headerToolbar?.setActiveSelectionMode?.(null);
     super.cleanup();
   }
 }

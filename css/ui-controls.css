@@ -166,6 +166,15 @@
   border-color: transparent transparent currentColor transparent;
 }
 
+.cad-button.header-action-lit {
+  color: var(--cad-text-bright);
+}
+
+.cad-button.header-action-lit:disabled,
+.cad-button.header-action-lit.disabled {
+  color: var(--cad-text-disabled) !important;
+}
+
 /* ==========================================================================
    2. CONTENEDORES DE ACOPLE (DOCKING) & RESIZERS
    ========================================================================== */

@@ -1,16 +1,16 @@
 /**
- * tools/TrimTool.js - Herramienta de Recorte (Trim) aislada
+ * tools/modify/TrimTool.js - Herramienta de Recorte (Trim) aislada
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
-import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
+import { BaseTool } from '../BaseTool.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TrimTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('trim', { defaultPromptKey: 'select' });
 
     this.preservesSelection = 'curves';
@@ -20,7 +20,7 @@ export class TrimTool extends BaseTool {
     this.redoCount = 0;
     this._cutSnapshots = [];
 
-    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.trim.displayName,
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntitySelectable(ent),
@@ -34,17 +34,17 @@ export class TrimTool extends BaseTool {
     if (!item || item.data?.isPointEntity || item.visible === false) {
       return false;
     }
-    if (typeof this.utils.layerManager?.isEntityInteractive === 'function') {
-      return this.utils.layerManager.isEntityInteractive(item);
+    if (typeof this.runtime.layerManager?.isEntityInteractive === 'function') {
+      return this.runtime.layerManager.isEntityInteractive(item);
     }
     const layerId = String(item.data?.layerId || DEFAULT_LAYER_ID);
-    const layer = this.utils.layerManager?.layers?.get(layerId);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
     return !(layer && (layer.locked || layer.visible === false));
   }
 
   _refreshView() {
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
   }
 
@@ -52,7 +52,7 @@ export class TrimTool extends BaseTool {
     const valid = (this.service.selectedEntities || []).filter((ent) => this._isEntitySelectable(ent));
     this.service.trimCuttingBoundaries = [...valid];
     this._resetEditOverlays();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
     return this.service.trimCuttingBoundaries;
   }
@@ -138,7 +138,7 @@ export class TrimTool extends BaseTool {
   _resetEditOverlays() {
     this.service.editingEntities = [];
     this.service.deselectAllSegments();
-    this.utils.selectionRenderEngine?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
   }
 
   _captureTrimStateSnapshot() {
@@ -174,7 +174,7 @@ export class TrimTool extends BaseTool {
 
     this.service.deselectAllEntities();
     selected.forEach((ent) => this.service.selectEntity(ent, true));
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
   _recordCutBoundarySnapshots(beforeSnapshot) {
@@ -212,7 +212,7 @@ export class TrimTool extends BaseTool {
     this.redoCount += 1;
     this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this._resetEditOverlays();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
     this.logTagged(CAD_CATALOG.tools.trim.logs.undone);
     this._announceStep();
@@ -231,7 +231,7 @@ export class TrimTool extends BaseTool {
     this.sessionCutCount += 1;
     this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this._resetEditOverlays();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
     this.logTagged(CAD_CATALOG.tools.trim.logs.redone);
     this._announceStep();
@@ -302,7 +302,7 @@ export class TrimTool extends BaseTool {
       this.sessionCutCount += 1;
       this.redoCount = 0;
       this._recordCutBoundarySnapshots(beforeSnapshot);
-      this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.paper?.view?.update?.();
       this._announceStep();
     }
@@ -356,7 +356,7 @@ export class TrimTool extends BaseTool {
           this.sessionCutCount += 1;
           this.redoCount = 0;
           this._recordCutBoundarySnapshots(beforeSnapshot);
-          this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
+          this.runtime.selectionRenderer?.updateEntitiesStroke?.();
           this.paper?.view?.update?.();
           this._announceStep();
         }
@@ -367,7 +367,7 @@ export class TrimTool extends BaseTool {
 
   onMouseMove(event) {
     if (!event?.point) return;
-    this.utils.hud.updateHUD(event.point);
+    this.runtime.hud.updateHUD(event.point);
 
     if (!this.service.isTrimCuttingPhase) {
       this.selectionPhase.onMouseMove(event);
@@ -407,8 +407,8 @@ export class TrimTool extends BaseTool {
     this._cutSnapshots = [];
     this.service.deselectAllEntities();
     this._resetEditOverlays();
-    this.utils.selectionRenderEngine?.updateEntitiesStroke?.();
-    this.utils.hud.clear();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime.hud.clear();
   }
 
   cleanup() {

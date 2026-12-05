@@ -1,13 +1,13 @@
 /**
- * tools/PolylineTool.js - Herramienta para dibujado de Polilíneas continuas
+ * tools/create/PolylineTool.js - Herramienta para dibujado de Polilíneas continuas
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class PolylineTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('polyline', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
@@ -22,7 +22,7 @@ export class PolylineTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) return [];
 
     const optsMeta = CAD_CATALOG.tools.polyline.options;
@@ -38,7 +38,7 @@ export class PolylineTool extends BaseTool {
 
   _announceStep() {
     const prompts = CAD_CATALOG.tools.polyline.prompts;
-    const segCount = this.utils.activePath?.segments?.length || 0;
+    const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) {
       this.setStep(prompts.start);
       return;
@@ -47,31 +47,31 @@ export class PolylineTool extends BaseTool {
   }
 
   _refreshPreviewFromMouse() {
-    const path = this.utils.activePath;
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const path = this.runtime.activePath;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
 
     if (path && path.segments.length > 0 && cursorPt) {
       const lastPt = path.lastSegment.point;
-      this.utils.hud.clear();
-      const pt = this.utils.resolveConstrainedPoint(cursorPt, {
+      this.runtime.hud.clear();
+      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: lastPt,
-        isShift: Boolean(this.utils.isShiftPressed),
+        isShift: Boolean(this.runtime.isShiftPressed),
         excludeEntity: path
       });
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.previewLine = this.syncLineGuide(this.previewLine, lastPt, pt);
-      this.utils.hud.updateFeedbackLabels(lastPt, pt);
+      this.runtime.hud.updateFeedbackLabels(lastPt, pt);
       this.paper.view.update();
       return;
     }
 
     this.clearPreviews();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
   }
 
   _getCursorDirection() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path || !path.lastSegment) return null;
     const lastPt = path.lastSegment.point;
 
@@ -80,11 +80,11 @@ export class PolylineTool extends BaseTool {
       if (vec.length >= 0.001) return vec;
     }
 
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const constrained = this.utils.resolveConstrainedPoint(cursorPt, {
+      const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: lastPt,
-        isShift: Boolean(this.utils.isShiftPressed),
+        isShift: Boolean(this.runtime.isShiftPressed),
         excludeEntity: path
       });
       const vec = constrained.subtract(lastPt);
@@ -95,8 +95,8 @@ export class PolylineTool extends BaseTool {
   }
 
   _addVertex(pt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
-    const path = this.utils.activePath;
+    const cm = this.runtime.consoleManager;
+    const path = this.runtime.activePath;
     const logs = CAD_CATALOG.tools.polyline.logs;
 
     if (!path) {
@@ -127,14 +127,14 @@ export class PolylineTool extends BaseTool {
     if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
     path.add(pt);
     this.redoVertices = [];
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this._announceStep();
     this._refreshPreviewFromMouse();
     this.refreshUndoRedoUI();
   }
 
   onUndo() {
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
     if (!path || !path.segments || path.segments.length === 0) {
       return false;
     }
@@ -145,9 +145,9 @@ export class PolylineTool extends BaseTool {
       const removedPt = path.firstSegment.point.clone();
       this.redoVertices.push(removedPt.clone());
       path.remove();
-      this.utils.activePath = null;
+      this.runtime.activePath = null;
       this.clearPreviews();
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.logTagged(logs.undoStart({ coords: this.formatCoords(removedPt) }));
       this._announceStep();
       this.paper.view.update();
@@ -160,7 +160,7 @@ export class PolylineTool extends BaseTool {
     path.removeSegment(path.segments.length - 1);
 
     const currentPt = path.lastSegment.point;
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this.logTagged(logs.undoVertex({ coords: this.formatCoords(currentPt) }));
     this._announceStep();
     this._refreshPreviewFromMouse();
@@ -176,7 +176,7 @@ export class PolylineTool extends BaseTool {
 
     const logs = CAD_CATALOG.tools.polyline.logs;
     const restoredPt = this.redoVertices.pop();
-    const path = this.utils.activePath;
+    const path = this.runtime.activePath;
 
     if (!path || !path.segments || path.segments.length === 0) {
       this._beginActivePath(restoredPt, null);
@@ -188,7 +188,7 @@ export class PolylineTool extends BaseTool {
     }
 
     path.add(restoredPt);
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     this.logTagged(logs.redoVertex({ coords: this.formatCoords(restoredPt) }));
     this._announceStep();
     this._refreshPreviewFromMouse();
@@ -201,16 +201,16 @@ export class PolylineTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const fromPoint = this.utils.activePath?.lastSegment?.point || null;
+    const fromPoint = this.runtime.activePath?.lastSegment?.point || null;
 
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint,
       isShift,
-      excludeEntity: this.utils.activePath
+      excludeEntity: this.runtime.activePath
     });
 
     this._addVertex(pt, { logInput: true });
@@ -219,29 +219,29 @@ export class PolylineTool extends BaseTool {
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const fromPoint = this.utils.activePath?.lastSegment?.point || null;
+    const fromPoint = this.runtime.activePath?.lastSegment?.point || null;
 
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint,
       isShift,
-      excludeEntity: this.utils.activePath
+      excludeEntity: this.runtime.activePath
     });
 
-    this.utils.hud.updateHUD(pt);
+    this.runtime.hud.updateHUD(pt);
 
     if (fromPoint) {
       this.previewLine = this.syncLineGuide(this.previewLine, fromPoint, pt);
-      this.utils.hud.updateFeedbackLabels(fromPoint, pt);
+      this.runtime.hud.updateFeedbackLabels(fromPoint, pt);
     }
   }
 
   onConfirmDefault() {
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
     }
   }
@@ -251,7 +251,7 @@ export class PolylineTool extends BaseTool {
     const logs = CAD_CATALOG.tools.polyline.logs;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
-      referencePoint: this.utils.activePath?.lastSegment?.point || null,
+      referencePoint: this.runtime.activePath?.lastSegment?.point || null,
       direction: () => this._getCursorDirection(),
       logs
     });
@@ -283,8 +283,8 @@ export class PolylineTool extends BaseTool {
     this.clearPreviews();
     this.redoVertices = [];
     const logs = CAD_CATALOG.tools.polyline.logs;
-    const path = this.utils.activePath;
-    this.utils.activePath = null;
+    const path = this.runtime.activePath;
+    this.runtime.activePath = null;
 
     if (path && path.segments && path.segments.length >= 2 && path.length >= 0.001) {
       if (closed) path.closed = true;
@@ -293,21 +293,21 @@ export class PolylineTool extends BaseTool {
       const vertexCount = path.segments.length;
       const totalLength = path.length.toFixed(2);
       this.logTagged(logs.created({ name, vertexCount, totalLength, closed }));
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.paper.view.update();
       this.completeTool();
       return;
     }
 
     if (path) path.remove();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
     this.exitToSelect();
   }
 
   onKeyDown(event) {
     const key = event.key || event.code;
-    if (key === 'Enter' && (this.utils.activePath?.segments?.length || 0) >= 2) {
+    if (key === 'Enter' && (this.runtime.activePath?.segments?.length || 0) >= 2) {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       this._finishActivePath();
       return true;
@@ -318,24 +318,24 @@ export class PolylineTool extends BaseTool {
   cancel() {
     this.clearPreviews();
     this.redoVertices = [];
-    if (this.utils.activePath) {
-      this.utils.activePath.remove();
-      this.utils.activePath = null;
+    if (this.runtime.activePath) {
+      this.runtime.activePath.remove();
+      this.runtime.activePath = null;
     }
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
   }
 
   onContextMenu(event) {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
-    if ((this.utils.activePath?.segments?.length || 0) >= 2) {
+    if ((this.runtime.activePath?.segments?.length || 0) >= 2) {
       this._finishActivePath();
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

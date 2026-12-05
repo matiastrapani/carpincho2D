@@ -2,14 +2,14 @@
  * tools/point/DivisionStartPointMarker.js - Marcadores de punto de inicio y snap para División
  */
 
-import { CAD_THEME } from '../../config/cadTheme.js';
-import { CANVAS_LAYERS } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
+import { CAD_THEME } from '../../../config/cadTheme.js';
+import { CANVAS_LAYERS } from '../../../config/cadConstants.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
 
 export class DivisionStartPointMarker {
-  constructor({ service, utils, getPaper, getTargets }) {
-    this.service = service;
-    this.utils = utils;
+  constructor({ cadService, cadRuntime, getPaper, getTargets }) {
+    this.service = cadService;
+    this.runtime = cadRuntime;
     this._getPaper = getPaper;
     this._getTargets = getTargets;
     this.customStartPoints = new Map();
@@ -22,8 +22,8 @@ export class DivisionStartPointMarker {
 
   _getHudLayer() {
     const p = this._getPaper();
-    return this.utils.hudLayer
-      || this.utils.hud?.hudLayer
+    return this.runtime.hudLayer
+      || this.runtime.hud?.hudLayer
       || p.project?.layers?.find((l) => l.name === CANVAS_LAYERS.HUD)
       || null;
   }
@@ -81,7 +81,7 @@ export class DivisionStartPointMarker {
   resolveSnap(mousePoint, renderMarker = false) {
     const targets = this._getTargets();
     if (targets.length === 0) {
-      if (renderMarker) this.utils.hud?.renderSnapMarker(null, null);
+      if (renderMarker) this.runtime.hud?.renderSnapMarker(null, null);
       return { point: mousePoint, type: null, entity: null };
     }
 
@@ -91,7 +91,7 @@ export class DivisionStartPointMarker {
     });
 
     if (renderMarker) {
-      this.utils.hud?.renderSnapMarker(snap.type ? snap.point : null, snap.type || null);
+      this.runtime.hud?.renderSnapMarker(snap.type ? snap.point : null, snap.type || null);
     }
 
     return snap;

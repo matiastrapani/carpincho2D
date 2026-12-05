@@ -1,17 +1,17 @@
 /**
- * tools/MoveTool.js - Herramienta Mover con selección previa o interactiva y punto base explícito
+ * tools/transform/MoveTool.js - Herramienta Mover con selección previa o interactiva y punto base explícito
  */
 
-import { BaseTool } from './BaseTool.js';
-import { MixedDragSession } from './select/MixedDragSession.js';
-import { CommandSelectionHandler } from './select/CommandSelectionHandler.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { MixedDragSession } from '../select/MixedDragSession.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class MoveTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
-    if (!cadService || !cadUtils) {
-      throw new Error('MoveTool requiere instancias válidas de cadService y cadUtils.');
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    if (!cadService || !cadRuntime) {
+      throw new Error('MoveTool requiere instancias válidas de cadService y cadRuntime.');
     }
 
     this.initFromCatalog('move', { defaultPromptKey: 'select' });
@@ -21,8 +21,8 @@ export class MoveTool extends BaseTool {
     this.clearsHudOnActivate = true;
     this.highlightGripsOnSelect = true;
 
-    this.session = new MixedDragSession(cadService, cadUtils);
-    this.selectionPhase = new CommandSelectionHandler(cadService, cadUtils, {
+    this.session = new MixedDragSession(cadService, cadRuntime);
+    this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.move.displayName,
       setPrompt: (text) => this._setStepFromSelectionPrompt(text),
       onRefresh: () => this._refreshView()
@@ -66,8 +66,8 @@ export class MoveTool extends BaseTool {
   }
 
   _refreshView() {
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
-    this.utils.selectionRenderEngine.renderBezierHandles();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
+    this.runtime.selectionRenderer.renderBezierHandles();
     const paperInst = this.paper;
     if (paperInst?.view) {
       paperInst.view.update();
@@ -122,7 +122,7 @@ export class MoveTool extends BaseTool {
 
     const summary = this._getSelectionSummary();
     const emitInsideGroup = () => {
-      const cm = this.utils?.consoleManager;
+      const cm = this.runtime?.consoleManager;
       if (cm && !cm.hasActiveCommandGroup?.()) {
         cm.beginCommandGroup();
       }
@@ -130,7 +130,7 @@ export class MoveTool extends BaseTool {
       this._announceStep();
     };
 
-    if (this.utils?.isChangingTool) {
+    if (this.runtime?.isChangingTool) {
       queueMicrotask(emitInsideGroup);
     } else {
       emitInsideGroup();
@@ -141,8 +141,8 @@ export class MoveTool extends BaseTool {
     this.basePoint = pt.clone();
     this.session.begin(this.basePoint, pointerEvent);
 
-    if (typeof this.utils.renderPivotMarker === 'function') {
-      this.utils.renderPivotMarker(this.basePoint);
+    if (typeof this.runtime.renderPivotMarker === 'function') {
+      this.runtime.renderPivotMarker(this.basePoint);
     }
 
     this.phase = 'PICK_DEST_POINT';
@@ -157,21 +157,21 @@ export class MoveTool extends BaseTool {
     let snapped = rawPoint;
     const osnap = this.service.calculateOsnap(rawPoint);
     if (osnap && osnap.type) {
-      this.utils.hud.renderSnapMarker(osnap.point, osnap.type);
+      this.runtime.hud.renderSnapMarker(osnap.point, osnap.type);
       snapped = osnap.point;
     } else {
-      this.utils.hud.renderSnapMarker(null, null);
+      this.runtime.hud.renderSnapMarker(null, null);
     }
-    this.utils.hud.updateHUD(snapped);
+    this.runtime.hud.updateHUD(snapped);
     return snapped;
   }
 
   _getCursorDirection() {
     if (!this.basePoint) return null;
-    const cursorPt = this.utils.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
     if (!cursorPt) return null;
 
-    const isShift = Boolean(this.utils.isShiftPressed);
+    const isShift = Boolean(this.runtime.isShiftPressed);
     const resolved = this.session.resolveSnappedPoint(this.basePoint, cursorPt, isShift, {
       updateHud: false
     });
@@ -186,8 +186,8 @@ export class MoveTool extends BaseTool {
     this.session.applyDelta(destPoint.subtract(this.basePoint));
 
     this._refreshView();
-    if (typeof this.utils.renderPivotMarker === 'function') {
-      this.utils.renderPivotMarker(destPoint);
+    if (typeof this.runtime.renderPivotMarker === 'function') {
+      this.runtime.renderPivotMarker(destPoint);
     }
   }
 
@@ -264,8 +264,8 @@ export class MoveTool extends BaseTool {
 
     if (parsed.type === 'OPTION') {
       if (this._isOption(parsed, options.cancel)) {
-        if (this.utils.consoleManager) {
-          this.utils.consoleManager.handleCancel();
+        if (this.runtime.consoleManager) {
+          this.runtime.consoleManager.handleCancel();
         } else {
           this.cancel();
           this.exitToSelect();
@@ -295,7 +295,7 @@ export class MoveTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     if (this.phase === 'SELECT_OBJECTS') {
@@ -305,7 +305,7 @@ export class MoveTool extends BaseTool {
 
     if (this.phase === 'PICK_BASE_POINT') {
       const pickedBase = this._resolveOsnapPoint(event.point);
-      this.utils.consoleManager?.logStepInput?.(this.formatCoords(pickedBase));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pickedBase));
       this._beginMoveFromBasePoint(pickedBase, event.event || null);
       return;
     }
@@ -315,7 +315,7 @@ export class MoveTool extends BaseTool {
       const destPt = this.session.resolveSnappedPoint(this.basePoint, event.point, isShift, {
         updateHud: false
       });
-      this.utils.consoleManager?.logStepInput?.(this.formatCoords(destPt));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(destPt));
       this._commitMoveAt(destPt, isShift, { snap: false });
     }
   }
@@ -324,7 +324,7 @@ export class MoveTool extends BaseTool {
     if (!event?.point) return;
 
     this.lastCursorPoint = event.point.clone();
-    this.utils.lastMousePoint = event.point.clone();
+    this.runtime.lastMousePoint = event.point.clone();
 
     if (this.phase === 'SELECT_OBJECTS') {
       this.selectionPhase.onMouseMove(event);
@@ -346,7 +346,7 @@ export class MoveTool extends BaseTool {
     if (!event?.point) return;
 
     this.lastCursorPoint = event.point.clone();
-    this.utils.lastMousePoint = event.point.clone();
+    this.runtime.lastMousePoint = event.point.clone();
 
     if (this.phase === 'SELECT_OBJECTS') {
       this.selectionPhase.onMouseDrag(event);
@@ -375,12 +375,12 @@ export class MoveTool extends BaseTool {
       }
 
       if (this.session.isConfirmed) {
-        const targetPoint = event?.point || this.utils?.lastMousePoint;
+        const targetPoint = event?.point || this.runtime?.lastMousePoint;
         const isShift = Boolean(event?.event?.shiftKey);
         const destPt = this.session.resolveSnappedPoint(this.basePoint, targetPoint, isShift, {
           updateHud: false
         });
-        this.utils.consoleManager?.logStepInput?.(this.formatCoords(destPt));
+        this.runtime.consoleManager?.logStepInput?.(this.formatCoords(destPt));
         this._commitMoveAt(destPt, isShift, { snap: false });
         return;
       }
@@ -391,14 +391,14 @@ export class MoveTool extends BaseTool {
   }
 
   _clearVisualGuides() {
-    if (typeof this.utils.clearPivotMarker === 'function') {
-      this.utils.clearPivotMarker();
+    if (typeof this.runtime.clearPivotMarker === 'function') {
+      this.runtime.clearPivotMarker();
     }
-    if (typeof this.utils.hud?.clearDragRubberBand === 'function') {
-      this.utils.hud.clearDragRubberBand();
+    if (typeof this.runtime.hud?.clearDragRubberBand === 'function') {
+      this.runtime.hud.clearDragRubberBand();
     }
-    if (typeof this.utils.hud?.clearSnapMarker === 'function') {
-      this.utils.hud.clearSnapMarker();
+    if (typeof this.runtime.hud?.clearSnapMarker === 'function') {
+      this.runtime.hud.clearSnapMarker();
     }
   }
 
@@ -427,8 +427,8 @@ export class MoveTool extends BaseTool {
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

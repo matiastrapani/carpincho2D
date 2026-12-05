@@ -7,9 +7,9 @@ import { DEFAULT_LAYER_ID, CANVAS_LAYERS } from '../config/cadConstants.js';
 import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class LayerManager {
-  constructor(cadService, cadUtils) {
+  constructor(cadService, cadRuntime) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
 
     this.activeLayerId = DEFAULT_LAYER_ID;
     this.layers = new Map();
@@ -19,7 +19,7 @@ export class LayerManager {
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   subscribe(listener) {
@@ -71,8 +71,8 @@ export class LayerManager {
 
     let paperLayer = null;
     const paperInst = this._getPaper();
-    if (paperInst && this.utils?.drawLayer) {
-      this.utils.drawLayer.activate();
+    if (paperInst && this.runtime?.drawLayer) {
+      this.runtime.drawLayer.activate();
       paperLayer = new paperInst.Group();
       paperLayer.name = `layer_group_${layerId}`;
       paperLayer.visible = visible !== false;
@@ -122,7 +122,7 @@ export class LayerManager {
     const layerOrderMap = new Map();
     layerList.forEach((layer, idx) => layerOrderMap.set(String(layer.id), idx));
 
-    const pointsLayer = this.utils?.pointsLayer || paperInst?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
+    const pointsLayer = this.runtime?.pointsLayer || paperInst?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
 
     if (Array.isArray(this.service?.entities)) {
       this.service.entities.forEach((rawEnt) => {
@@ -301,7 +301,7 @@ export class LayerManager {
 
     const isPoint = entity?.type === 'point' || Boolean(item.data.isPointEntity);
     if (isPoint) {
-      const pointsLayer = this.utils?.pointsLayer || this._getPaper()?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
+      const pointsLayer = this.runtime?.pointsLayer || this._getPaper()?.project?.layers?.[CANVAS_LAYERS.POINTS] || null;
       if (pointsLayer && item.parent !== pointsLayer) {
         pointsLayer.addChild(item);
       }
@@ -315,7 +315,7 @@ export class LayerManager {
   ensureLayerGroups() {
     const paperInst = this._getPaper();
     if (!paperInst) return;
-    const drawLayer = this.utils?.drawLayer || paperInst.project?.layers?.[CANVAS_LAYERS.DRAW];
+    const drawLayer = this.runtime?.drawLayer || paperInst.project?.layers?.[CANVAS_LAYERS.DRAW];
     if (!drawLayer) return;
 
     this.layers.forEach((layer) => {

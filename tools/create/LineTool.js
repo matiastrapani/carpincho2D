@@ -1,14 +1,14 @@
 /**
- * tools/LineTool.js - Herramienta de dibujado de líneas simples y encadenadas
+ * tools/create/LineTool.js - Herramienta de dibujado de líneas simples y encadenadas
  */
 
-import { BaseTool } from './BaseTool.js';
-import { AddLineCommand } from '../services/commands/cadCommands.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { AddLineCommand } from '../../services/commands/cadCommands.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class LineTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
     this.initFromCatalog('line', { defaultPromptKey: 'start' });
     this.startPoint = null;
     this.previewLine = null;
@@ -46,25 +46,25 @@ export class LineTool extends BaseTool {
   }
 
   _refreshPreviewFromMouse() {
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
 
     if (this.startPoint && cursorPt) {
-      this.utils.hud.clear();
-      const pt = this.utils.resolveConstrainedPoint(cursorPt, {
+      this.runtime.hud.clear();
+      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: this.startPoint,
-        isShift: Boolean(this.utils.isShiftPressed),
+        isShift: Boolean(this.runtime.isShiftPressed),
         selectedPointsCoords: [this.startPoint]
       });
 
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.previewLine = this.syncLineGuide(this.previewLine, this.startPoint, pt);
-      this.utils.hud.updateFeedbackLabels(this.startPoint, pt);
+      this.runtime.hud.updateFeedbackLabels(this.startPoint, pt);
       this.paper.view.update();
       return;
     }
 
     this.clearPreviews();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
   }
 
@@ -76,11 +76,11 @@ export class LineTool extends BaseTool {
       if (vec.length >= 0.001) return vec;
     }
 
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const constrained = this.utils.resolveConstrainedPoint(cursorPt, {
+      const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: this.startPoint,
-        isShift: Boolean(this.utils.isShiftPressed)
+        isShift: Boolean(this.runtime.isShiftPressed)
       });
       const vec = constrained.subtract(this.startPoint);
       if (vec.length >= 0.001) return vec;
@@ -90,7 +90,7 @@ export class LineTool extends BaseTool {
   }
 
   _advanceToPoint(targetPt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     const logs = CAD_CATALOG.tools.line.logs;
 
     if (!this.startPoint) {
@@ -141,7 +141,7 @@ export class LineTool extends BaseTool {
       this.clearPreviews();
       this.startPoint = null;
       this.sessionVertices = [];
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.logTagged(logs.undoStart({ coords: this.formatCoords(removedPt) }));
       this._announceStep();
       this.paper.view.update();
@@ -198,11 +198,11 @@ export class LineTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.startPoint,
       isShift,
       selectedPointsCoords: this.startPoint ? [this.startPoint] : null
@@ -214,22 +214,22 @@ export class LineTool extends BaseTool {
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.startPoint,
       isShift,
       selectedPointsCoords: this.startPoint ? [this.startPoint] : null
     });
 
-    this.utils.hud.updateHUD(pt);
+    this.runtime.hud.updateHUD(pt);
 
     if (this.startPoint) {
       this.previewLine = this.syncLineGuide(this.previewLine, this.startPoint, pt);
-      this.utils.hud.updateFeedbackLabels(this.startPoint, pt);
+      this.runtime.hud.updateFeedbackLabels(this.startPoint, pt);
     }
   }
 
@@ -283,7 +283,7 @@ export class LineTool extends BaseTool {
     this.sessionVertices = [];
     this.redoVertices = [];
     this.lastCursorPoint = null;
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
     this.refreshUndoRedoUI();
@@ -308,8 +308,8 @@ export class LineTool extends BaseTool {
       return true;
     }
 
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return true;
     }
 

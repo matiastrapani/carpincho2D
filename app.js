@@ -1,9 +1,9 @@
-import { CADToolbarComponent } from './ui/ToolbarComponent.js';
+import { ToolbarComponent } from './ui/toolbar/ToolbarComponent.js';
 import { ConsoleManager } from './ui/console/ConsoleManager.js';
 
 import { CADService } from './services/CADService.js';
-import { CADUtils } from './CADUtils.js';
-import { CADUIManager } from './ui/UIManager.js';
+import { CADRuntime } from './services/CADRuntime.js';
+import { UIManager } from './ui/UIManager.js';
 import { LayerPanelUI } from './ui/LayerPanelUI.js';
 import { PropertyPanelUI } from './ui/PropertyPanelUI.js';
 import { CAD_THEME, applyThemeToDocument } from './config/cadTheme.js';
@@ -16,7 +16,7 @@ const onLoadHandler = () => {
   applyThemeToDocument(CAD_THEME);
 
   // 1. Inyectar la UI visual (Toolbar base + Consolas)
-  const toolbar = new CADToolbarComponent('fixedConsoleContainer');
+  const toolbar = new ToolbarComponent('fixedConsoleContainer');
   toolbar.render();
   const headerToolbar = new HeaderToolbarComponent('headerToolbarContainer');
   headerToolbar.render();
@@ -28,26 +28,26 @@ const onLoadHandler = () => {
   const cadService = new CADService();
   cadService.setPaper(paperInstance);
 
-  const cadUtils = new CADUtils('cadCanvas', cadService, paperInstance);
-  cadUtils.headerToolbar = headerToolbar;
-  cadUtils.tooltipManager = new TooltipManager(document.body);
-  consoleManager.setUtils(cadUtils);
+  const cadRuntime = new CADRuntime('cadCanvas', cadService, paperInstance);
+  cadRuntime.headerToolbar = headerToolbar;
+  cadRuntime.tooltipManager = new TooltipManager(document.body);
+  consoleManager.setRuntime(cadRuntime);
 
-  const canvasViewportManager = cadUtils.viewportManager;
+  const canvasViewportManager = cadRuntime.viewportManager;
 
   // 3. Inicializar Administradores de UI
-  const cadUI = new CADUIManager(cadUtils, cadService);
-  cadUtils.uiManager = cadUI;
-  cadUtils.cadUI = cadUI;
+  const cadUI = new UIManager(cadRuntime, cadService);
+  cadRuntime.uiManager = cadUI;
+  cadRuntime.cadUI = cadUI;
   cadService.onHistoryChange = () => cadUI.updateUndoRedoUI();
 
-  const layerPanelUI = new LayerPanelUI(cadUtils, 'layerPanelContainer');
-  const propertyPanelUI = new PropertyPanelUI(cadUtils, 'propertyPanelContainer', {
+  const layerPanelUI = new LayerPanelUI(cadRuntime, 'layerPanelContainer');
+  const propertyPanelUI = new PropertyPanelUI(cadRuntime, 'propertyPanelContainer', {
     layerPanelUI,
     paperInstance
   });
 
-  cadUtils.layerManager.subscribe(() => {
+  cadRuntime.layerManager.subscribe(() => {
     layerPanelUI.refresh();
     propertyPanelUI.refresh();
   });
@@ -69,8 +69,8 @@ const onLoadHandler = () => {
   layerPanelUI.refresh();
   propertyPanelUI.refresh();
 
-  cadUtils.selectionRenderEngine.renderBezierHandles();
-  cadUtils.setTool('select');
+  cadRuntime.selectionRenderer.renderBezierHandles();
+  cadRuntime.setTool('select');
   consoleManager.showWelcomeMessage();
 };
 

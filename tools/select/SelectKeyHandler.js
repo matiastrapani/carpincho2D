@@ -6,11 +6,11 @@ export class SelectKeyHandler {
   constructor(tool) {
     this.tool = tool;
     this.service = tool.service;
-    this.utils = tool.utils;
+    this.runtime = tool.runtime;
   }
 
   _getPaper() {
-    return this.utils?.paper || this.service?.utils?.paper || null;
+    return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
   onContextMenu() {
@@ -21,7 +21,20 @@ export class SelectKeyHandler {
     }
 
     if (this.service.hoveredEntity) {
-      this.utils.clearHoverHighlight();
+      this.runtime.clearHoverHighlight();
+    }
+
+    const hasActiveInteraction = Boolean(
+      this.tool.activeModule ||
+      this.tool.boxSelectHandler?.selectionStartPoint ||
+      this.tool.dragHandler?.isDragging?.() ||
+      this.tool.segmentEditHandler?.isDragging?.() ||
+      selectionMenuHandler.hasScheduledOpen?.()
+    );
+
+    const cm = this.runtime?.consoleManager;
+    if (!hasActiveInteraction && cm?.lastVisibilityLockCommand) {
+      return Boolean(cm.executeVisibilityLockCommand(cm.lastVisibilityLockCommand, { fromConsole: false }));
     }
 
     return false;
@@ -30,7 +43,7 @@ export class SelectKeyHandler {
   onKeyDown(event) {
     const key = event.key || event.code;
     const targetTag = event.target?.tagName;
-    const isConsoleInput = Boolean(this.utils?.consoleManager?.isInputElement?.(event.target));
+    const isConsoleInput = Boolean(this.runtime?.consoleManager?.isInputElement?.(event.target));
     const isOtherInputFocused = !isConsoleInput && (
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag) || event.target?.isContentEditable
     );
@@ -64,7 +77,7 @@ export class SelectKeyHandler {
 
       if (this.service.editingEntities?.length > 0) {
         this.service.selectionManager.exitEditMode();
-        this.utils.setPrompt('Comando:');
+        this.runtime.setPrompt('Comando:');
         return true;
       }
     }
@@ -101,7 +114,7 @@ export class SelectKeyHandler {
     }
 
     if (cancelled) {
-      this.utils.hud.clear();
+      this.runtime.hud.clear();
       this.tool._refreshView();
     }
 
@@ -111,13 +124,13 @@ export class SelectKeyHandler {
   cancel() {
     this.cancelActiveDrag();
     this.tool.cleanBox();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (this.service.editingEntities?.length > 0) {
       this.service.selectionManager.exitEditMode();
     } else {
       this.service.deselectAllEditingEntities();
     }
-    this.utils.setPrompt('Comando:');
+    this.runtime.setPrompt('Comando:');
     const paperInst = this._getPaper();
     if (paperInst?.view) paperInst.view.update();
   }

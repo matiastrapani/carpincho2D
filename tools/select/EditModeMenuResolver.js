@@ -5,16 +5,16 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class EditModeMenuResolver {
-  constructor(cadService, cadUtils, handleModule, segmentEditHandler, selectionMenuHandler) {
+  constructor(cadService, cadRuntime, handleModule, segmentEditHandler, selectionMenuHandler) {
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.handleModule = handleModule;
     this.segmentEditHandler = segmentEditHandler;
     this.selectionMenuHandler = selectionMenuHandler;
   }
 
   _getPaper() {
-    return this.utils?.paper || (typeof paper !== 'undefined' ? paper : null);
+    return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
   _containsEntity(list, paperItem) {
@@ -38,8 +38,8 @@ export class EditModeMenuResolver {
 
   _getEntityColor(entity) {
     const layerId = String(entity?.data?.layerId || '0');
-    const layer = this.utils.layerManager?.layers?.get(layerId);
-    return this.utils.propertyManager?.getResolvedColor(entity)
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
+    return this.runtime.propertyManager?.getResolvedColor(entity)
       || layer?.color
       || entity?.strokeColor?.toCSS?.(true)
       || CAD_THEME.handles?.anchorStrokeSelected
@@ -85,9 +85,9 @@ export class EditModeMenuResolver {
           isSelected,
           distance: dist,
           onPreview: () => {
-            this.utils.hoveredHandle = null;
-            this.utils.hoveredCurve = curve;
-            this.utils.selectionRenderEngine?.renderBezierHandles?.();
+            this.runtime.hoveredHandle = null;
+            this.runtime.hoveredCurve = curve;
+            this.runtime.selectionRenderer?.renderBezierHandles?.();
           }
         });
       }
@@ -170,15 +170,15 @@ export class EditModeMenuResolver {
       isSelected,
       distance: dist,
       onPreview: () => {
-        this.utils.hoveredCurve = null;
-        this.utils.hoveredHandle = data;
-        this.utils.selectionRenderEngine?.renderBezierHandles?.();
+        this.runtime.hoveredCurve = null;
+        this.runtime.hoveredHandle = data;
+        this.runtime.selectionRenderer?.renderBezierHandles?.();
       }
     };
   }
 
   _collectHandleCandidates(point, tolerance) {
-    const group = this.utils?.controlHandlesGroup;
+    const group = this.runtime?.controlHandlesGroup;
     if (!group) return [];
 
     const options = {

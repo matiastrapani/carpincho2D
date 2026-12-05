@@ -8,10 +8,9 @@ import { ViewportGridRenderer } from './viewport/ViewportGridRenderer.js';
 import { ViewportCameraAnimator } from './viewport/ViewportCameraAnimator.js';
 
 export class CanvasViewportManager {
-  constructor(utils) {
-    this.utils = utils;
-    this.cadUtils = utils;
-    this.paper = utils?.paper || utils?.service?.paper || null;
+  constructor(runtime) {
+    this.runtime = runtime;
+    this.paper = runtime?.paper || runtime?.service?.paper || null;
     if (!this.paper) {
       throw new Error('CanvasViewportManager requiere una instancia válida de Paper.js.');
     }
@@ -43,9 +42,9 @@ export class CanvasViewportManager {
   // --- INICIALIZACIÓN DE PAPER.JS Y EVENTOS DEL CANVAS ---
   initPaper() {
     const p = this.paper;
-    const canvas = this.utils?.canvasElement || null;
+    const canvas = this.runtime?.canvasElement || null;
     if (!canvas) {
-      throw new Error('CanvasViewportManager.initPaper: canvasElement no disponible en CADUtils.');
+      throw new Error('CanvasViewportManager.initPaper: canvasElement no disponible en CADRuntime.');
     }
 
     if (CAD_THEME.canvas?.backgroundColor) {
@@ -76,12 +75,12 @@ export class CanvasViewportManager {
     this.hudLayer.bringToFront();
 
     this.drawLayer.activate();
-    this.utils.layerManager?.ensureLayerGroups();
+    this.runtime.layerManager?.ensureLayerGroups();
 
     this.setupPaperTool();
-    this.utils?.ioService?.setupDragAndDrop?.(canvas);
+    this.runtime?.ioService?.setupDragAndDrop?.(canvas);
 
-    const viewportEl = this.utils?.viewportElement || canvas.parentElement;
+    const viewportEl = this.runtime?.viewportElement || canvas.parentElement;
     if (viewportEl) {
       this._resizeObserver = new ResizeObserver(() => this.handleCanvasResize());
       this._resizeObserver.observe(viewportEl);
@@ -94,10 +93,10 @@ export class CanvasViewportManager {
     canvas.addEventListener('contextmenu', this._contextMenuHandler);
     window.addEventListener('mouseup', this._windowMouseUpHandler);
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
 
     canvas.focus();
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
     p.view.update();
   }
 
@@ -111,7 +110,7 @@ export class CanvasViewportManager {
         this._lastClientY = event.event.clientY;
       }
 
-      if (event.event.button === 1 || this.utils.currentToolMode === 'pan') {
+      if (event.event.button === 1 || this.runtime.currentToolMode === 'pan') {
         this.isPanning = true;
         this.panStartPoint = event.event;
         return;
@@ -119,13 +118,13 @@ export class CanvasViewportManager {
 
       if (event.event.button === 0) {
         this._isPrimaryDragActive = true;
-        this.utils.isPointerDown = true;
+        this.runtime.isPointerDown = true;
         this.lastMousePoint = event.point.clone();
-        this.utils.lastMousePoint = event.point.clone();
+        this.runtime.lastMousePoint = event.point.clone();
       }
 
-      if (this.utils.toolManager.activeTool) {
-        this.utils.toolManager.onMouseDown(event);
+      if (this.runtime.toolManager.activeTool) {
+        this.runtime.toolManager.onMouseDown(event);
       }
     };
 
@@ -153,10 +152,10 @@ export class CanvasViewportManager {
       }
 
       this.lastMousePoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
 
-      if (this.utils.toolManager.activeTool) {
-        this.utils.toolManager.onMouseDrag(event);
+      if (this.runtime.toolManager.activeTool) {
+        this.runtime.toolManager.onMouseDrag(event);
       }
     };
 
@@ -166,13 +165,13 @@ export class CanvasViewportManager {
         this._lastClientY = event.event.clientY;
       }
 
-      if (event.event.button === 1 || event.event.button === 2 || this.utils.currentToolMode === 'pan') {
+      if (event.event.button === 1 || event.event.button === 2 || this.runtime.currentToolMode === 'pan') {
         this.isPanning = false;
       }
 
       if (event.event.button === 0) {
         this._isPrimaryDragActive = false;
-        this.utils.isPointerDown = false;
+        this.runtime.isPointerDown = false;
       }
 
       // Evitar cerrar un arrastre primario activo si se soltó el botón central/secundario del pan
@@ -180,8 +179,8 @@ export class CanvasViewportManager {
         return;
       }
 
-      if (this.utils.toolManager.activeTool) {
-        this.utils.toolManager.onMouseUp(event);
+      if (this.runtime.toolManager.activeTool) {
+        this.runtime.toolManager.onMouseUp(event);
       }
     };
 
@@ -192,11 +191,11 @@ export class CanvasViewportManager {
       }
 
       this.lastMousePoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
-      this.utils.hud.updateHUD(event.point);
+      this.runtime.lastMousePoint = event.point.clone();
+      this.runtime.hud.updateHUD(event.point);
 
-      if (this.utils.toolManager.activeTool) {
-        this.utils.toolManager.onMouseMove(event);
+      if (this.runtime.toolManager.activeTool) {
+        this.runtime.toolManager.onMouseMove(event);
       }
     }
   }
@@ -205,7 +204,7 @@ export class CanvasViewportManager {
     const p = this.paper;
     if (!p?.view || clientX === null || clientY === null) return null;
 
-    const canvas = this.utils?.canvasElement;
+    const canvas = this.runtime?.canvasElement;
     const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
     const viewPt = new p.Point(clientX - rect.left, clientY - rect.top);
     return p.view.viewToProject(viewPt);
@@ -218,13 +217,13 @@ export class CanvasViewportManager {
     if (!projectPt) return;
 
     this.lastMousePoint = projectPt.clone();
-    this.utils.lastMousePoint = projectPt.clone();
+    this.runtime.lastMousePoint = projectPt.clone();
 
-    const activeTool = this.utils.toolManager?.activeTool;
+    const activeTool = this.runtime.toolManager?.activeTool;
     if (activeTool && typeof activeTool.onMouseDrag === 'function') {
       const shiftKey = nativeEvent?.shiftKey !== undefined
         ? Boolean(nativeEvent.shiftKey)
-        : Boolean(this.utils.isShiftPressed);
+        : Boolean(this.runtime.isShiftPressed);
 
       activeTool.onMouseDrag({
         point: projectPt,
@@ -250,8 +249,8 @@ export class CanvasViewportManager {
     const p = this.paper;
     if (!p?.view) return;
 
-    const canvas = this.utils?.canvasElement;
-    const container = this.utils?.viewportElement || canvas?.parentElement;
+    const canvas = this.runtime?.canvasElement;
+    const container = this.runtime?.viewportElement || canvas?.parentElement;
     if (!canvas || !container) return;
 
     const newWidth = container.clientWidth;
@@ -279,11 +278,11 @@ export class CanvasViewportManager {
 
     const p = this.paper;
     const view = p.view;
-    const rect = this.utils?.canvasElement?.getBoundingClientRect() || { left: 0, top: 0 };
+    const rect = this.runtime?.canvasElement?.getBoundingClientRect() || { left: 0, top: 0 };
     const fallbackPt = () => view.viewToProject(new p.Point(e.clientX - rect.left, e.clientY - rect.top));
     const mousePosition = this._clientToProject(e.clientX, e.clientY) || fallbackPt();
-    if (typeof this.utils.hud?.updateHUD === 'function') {
-      this.utils.hud.updateHUD(mousePosition);
+    if (typeof this.runtime.hud?.updateHUD === 'function') {
+      this.runtime.hud.updateHUD(mousePosition);
     }
 
     const isZoomIntent = e.altKey || e.ctrlKey || e.metaKey || e.pinching;
@@ -314,7 +313,7 @@ export class CanvasViewportManager {
       this._syncActiveDragAfterViewportChange(e);
     } else {
       this._syncOverlaysAfterViewportChange();
-      if (typeof this.utils.refreshActivePreview !== 'function' && view) {
+      if (typeof this.runtime.refreshActivePreview !== 'function' && view) {
         view.update();
       }
     }
@@ -323,15 +322,15 @@ export class CanvasViewportManager {
   _handleWindowMouseUp(e) {
     if (e.button === 0) {
       this._isPrimaryDragActive = false;
-      if (this.utils) {
-        this.utils.isPointerDown = false;
+      if (this.runtime) {
+        this.runtime.isPointerDown = false;
       }
     }
   }
 
   toggleGrid() {
     this.isGridVisible = !this.isGridVisible;
-    this.utils?.uiManager?.syncGridButtonState?.(this.isGridVisible);
+    this.runtime?.uiManager?.syncGridButtonState?.(this.isGridVisible);
     this.drawGrid(true);
   }
 
@@ -344,17 +343,17 @@ export class CanvasViewportManager {
   }
 
   _syncOverlaysAfterViewportChange(fallbackPoint = null, { refreshPreview = true } = {}) {
-    if (typeof this.utils.selectionRenderEngine?.updateEntitiesStroke === 'function') {
-      this.utils.selectionRenderEngine.updateEntitiesStroke();
+    if (typeof this.runtime.selectionRenderer?.updateEntitiesStroke === 'function') {
+      this.runtime.selectionRenderer.updateEntitiesStroke();
     }
-    if (typeof this.utils.selectionRenderEngine?.updatePointEntitiesScale === 'function') {
-      this.utils.selectionRenderEngine.updatePointEntitiesScale();
+    if (typeof this.runtime.selectionRenderer?.updatePointEntitiesScale === 'function') {
+      this.runtime.selectionRenderer.updatePointEntitiesScale();
     }
-    if (typeof this.utils.selectionRenderEngine?.renderBezierHandles === 'function') {
-      this.utils.selectionRenderEngine.renderBezierHandles();
+    if (typeof this.runtime.selectionRenderer?.renderBezierHandles === 'function') {
+      this.runtime.selectionRenderer.renderBezierHandles();
     }
-    if (typeof this.utils.hud?.refreshSnapMarkerScale === 'function') {
-      this.utils.hud.refreshSnapMarkerScale();
+    if (typeof this.runtime.hud?.refreshSnapMarkerScale === 'function') {
+      this.runtime.hud.refreshSnapMarkerScale();
     }
 
     let updatedProjectPt = null;
@@ -363,17 +362,17 @@ export class CanvasViewportManager {
       if (candidate && Number.isFinite(candidate.x) && Number.isFinite(candidate.y)) {
         updatedProjectPt = candidate;
         this.lastMousePoint = candidate.clone();
-        this.utils.lastMousePoint = candidate.clone();
+        this.runtime.lastMousePoint = candidate.clone();
       }
     }
 
     const hudPt = updatedProjectPt || this.lastMousePoint || fallbackPoint || this.paper.view.center;
-    if (typeof this.utils.hud?.updateHUD === 'function') {
-      this.utils.hud.updateHUD(hudPt);
+    if (typeof this.runtime.hud?.updateHUD === 'function') {
+      this.runtime.hud.updateHUD(hudPt);
     }
 
-    if (refreshPreview && typeof this.utils.refreshActivePreview === 'function') {
-      this.utils.refreshActivePreview();
+    if (refreshPreview && typeof this.runtime.refreshActivePreview === 'function') {
+      this.runtime.refreshActivePreview();
     }
   }
 
@@ -384,14 +383,14 @@ export class CanvasViewportManager {
   _handleContextMenu(e) {
     e.preventDefault();
 
-    const previousTool = this.utils.currentToolMode;
+    const previousTool = this.runtime.currentToolMode;
 
-    if (this.utils.toolManager.activeTool && typeof this.utils.toolManager.activeTool.onContextMenu === 'function') {
-      const handled = this.utils.toolManager.activeTool.onContextMenu(e);
+    if (this.runtime.toolManager.activeTool && typeof this.runtime.toolManager.activeTool.onContextMenu === 'function') {
+      const handled = this.runtime.toolManager.activeTool.onContextMenu(e);
       if (handled) return;
     }
 
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     const activeInput = cm?.getActiveInput?.() || cm?.fixedUI?.input;
     const pendingText = (activeInput?.value || cm?.fixedUI?.input?.value || '').trim();
     if (pendingText && typeof cm?.handleExecute === 'function') {
@@ -400,10 +399,10 @@ export class CanvasViewportManager {
       return;
     }
 
-    if (previousTool === 'select' && this.utils.lastActiveToolMode && this.utils.lastActiveToolMode !== 'select') {
-      this.utils.setTool(this.utils.lastActiveToolMode);
+    if (previousTool === 'select' && this.runtime.lastActiveToolMode && this.runtime.lastActiveToolMode !== 'select') {
+      this.runtime.setTool(this.runtime.lastActiveToolMode);
     } else {
-      this.utils.setTool('select');
+      this.runtime.setTool('select');
     }
   }
 
@@ -418,7 +417,7 @@ export class CanvasViewportManager {
       this._resizeObserver = null;
     }
 
-    const canvas = this.utils?.canvasElement;
+    const canvas = this.runtime?.canvasElement;
     if (canvas) {
       canvas.removeEventListener('wheel', this._wheelHandler);
       canvas.removeEventListener('contextmenu', this._contextMenuHandler);

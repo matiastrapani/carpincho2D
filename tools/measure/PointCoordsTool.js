@@ -1,17 +1,14 @@
 /**
- * tools/PointCoordsTool.js - Herramienta de consulta de coordenadas X, Y de un punto (ID)
+ * tools/measure/PointCoordsTool.js - Herramienta de consulta de coordenadas X, Y de un punto (ID)
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class PointCoordsTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.point_coords;
-    this.commandName = meta?.displayName || 'POSICIÓN DE PUNTO';
-    this.commandAliases = meta?.aliases || ['ID', 'PUNTOID', 'COORDENADAS'];
-    this.promptText = `${meta?.prompts?.pick || 'Especifique el punto a consultar'}:`;
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    this.initFromCatalog('point_coords', { defaultPromptKey: 'pick' });
     this.preservesSelection = 'all';
     this.preservesEditMode = true;
   }
@@ -30,35 +27,35 @@ export class PointCoordsTool extends BaseTool {
 
     const logs = CAD_CATALOG.tools.point_coords.logs;
     if (logInput) {
-      this.utils.consoleManager?.logStepInput?.(this.formatCoords(pt));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pt));
     }
 
     const x = this._formatHighPrecision(pt.x);
     const y = this._formatHighPrecision(-pt.y);
 
     this.logTaggedResult(logs.measured({ x, y }));
-    this.utils.hud.clear();
-    this.exitToSelect();
+    this.runtime.hud.clear();
+    this.completeTool();
   }
 
   onMouseDown(event) {
     if (event.event && event.event.button !== 0) return;
 
-    const pt = this.utils.resolveConstrainedPoint(event.point);
+    const pt = this.runtime.resolveConstrainedPoint(event.point);
     this._inspectPoint(pt, { logInput: true });
   }
 
   onMouseMove(event) {
-    const pt = this.utils.resolveConstrainedPoint(event.point);
-    this.utils.hud.updateHUD(pt);
+    const pt = this.runtime.resolveConstrainedPoint(event.point);
+    this.runtime.hud.updateHUD(pt);
   }
 
   _finishOrCancel() {
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return;
     }
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.exitToSelect();
   }
 
@@ -100,6 +97,6 @@ export class PointCoordsTool extends BaseTool {
   }
 
   cancel() {
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
   }
 }

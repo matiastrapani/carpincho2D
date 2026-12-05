@@ -1,17 +1,14 @@
 /**
- * tools/DistanceTool.js - Herramienta de consulta de distancia, deltas y ángulo entre dos puntos
+ * tools/measure/DistanceTool.js - Herramienta de consulta de distancia, deltas y ángulo entre dos puntos
  */
 
-import { BaseTool } from './BaseTool.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { BaseTool } from '../BaseTool.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class DistanceTool extends BaseTool {
-  constructor(cadService, cadUtils) {
-    super(cadService, cadUtils);
-    const meta = CAD_CATALOG.tools.distance;
-    this.commandName = meta?.displayName || 'DISTANCIA';
-    this.commandAliases = meta?.aliases || ['DISTANCIA', 'DIST', 'MEDIR'];
-    this.promptText = `${meta?.prompts?.start || 'Especifique primer punto'}:`;
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    this.initFromCatalog('distance', { defaultPromptKey: 'start' });
     this.preservesSelection = 'all';
     this.preservesEditMode = true;
     this.startPoint = null;
@@ -29,34 +26,30 @@ export class DistanceTool extends BaseTool {
   }
 
   _computeMetrics(fromPt, toPt) {
-    const distance = fromPt.getDistance(toPt);
-    const dx = toPt.x - fromPt.x;
-    const dy = -(toPt.y - fromPt.y);
-    let angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    if (angleDeg < 0) angleDeg += 360;
+    const { length: distance, dx, dy, angleDeg } = this.computeSegmentMetrics(fromPt, toPt);
     return { distance, dx, dy, angleDeg };
   }
 
   _refreshPreviewFromMouse() {
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
 
     if (this.startPoint && cursorPt) {
-      this.utils.hud.clear();
-      const pt = this.utils.resolveConstrainedPoint(cursorPt, {
+      this.runtime.hud.clear();
+      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: this.startPoint,
-        isShift: Boolean(this.utils.isShiftPressed),
+        isShift: Boolean(this.runtime.isShiftPressed),
         selectedPointsCoords: [this.startPoint]
       });
 
-      this.utils.hud.updateHUD(pt);
+      this.runtime.hud.updateHUD(pt);
       this.previewLine = this.syncLineGuide(this.previewLine, this.startPoint, pt);
-      this.utils.hud.updateFeedbackLabels(this.startPoint, pt);
+      this.runtime.hud.updateFeedbackLabels(this.startPoint, pt);
       this.paper.view.update();
       return;
     }
 
     this.clearPreviews();
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.paper.view.update();
   }
 
@@ -68,11 +61,11 @@ export class DistanceTool extends BaseTool {
       if (vec.length >= 0.001) return vec;
     }
 
-    const cursorPt = this.utils?.lastMousePoint || this.lastCursorPoint;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (cursorPt) {
-      const constrained = this.utils.resolveConstrainedPoint(cursorPt, {
+      const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: this.startPoint,
-        isShift: Boolean(this.utils.isShiftPressed)
+        isShift: Boolean(this.runtime.isShiftPressed)
       });
       const vec = constrained.subtract(this.startPoint);
       if (vec.length >= 0.001) return vec;
@@ -87,7 +80,7 @@ export class DistanceTool extends BaseTool {
   }
 
   _advanceToPoint(targetPt, { logInput = false } = {}) {
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     const logs = CAD_CATALOG.tools.distance.logs;
 
     if (!this.startPoint) {
@@ -115,7 +108,7 @@ export class DistanceTool extends BaseTool {
     }));
 
     this.resetMeasurement(false);
-    this.exitToSelect();
+    this.completeTool();
   }
 
   onMouseDown(event) {
@@ -123,11 +116,11 @@ export class DistanceTool extends BaseTool {
 
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.startPoint,
       isShift,
       selectedPointsCoords: this.startPoint ? [this.startPoint] : null
@@ -139,28 +132,28 @@ export class DistanceTool extends BaseTool {
   onMouseMove(event) {
     if (event.point) {
       this.lastCursorPoint = event.point.clone();
-      this.utils.lastMousePoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.utils.resolveConstrainedPoint(event.point, {
+    const pt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.startPoint,
       isShift,
       selectedPointsCoords: this.startPoint ? [this.startPoint] : null
     });
 
-    this.utils.hud.updateHUD(pt);
+    this.runtime.hud.updateHUD(pt);
 
     if (this.startPoint) {
       this.previewLine = this.syncLineGuide(this.previewLine, this.startPoint, pt);
-      this.utils.hud.updateFeedbackLabels(this.startPoint, pt);
+      this.runtime.hud.updateFeedbackLabels(this.startPoint, pt);
     }
   }
 
   _finishOrCancel() {
-    if (this.utils.consoleManager) {
-      this.utils.consoleManager.handleCancel();
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
       return;
     }
     this.resetMeasurement(false);
@@ -218,7 +211,7 @@ export class DistanceTool extends BaseTool {
     this.clearPreviews();
     this.startPoint = null;
     this.lastCursorPoint = null;
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
   }

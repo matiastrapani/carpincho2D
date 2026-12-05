@@ -26,7 +26,7 @@ export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
 
 export class DivideCommand {
   constructor(cadService, pointsCreated) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.pointsCreated = (pointsCreated || []).map((pt) => BaseEntity.from(pt) || pt);
   }
 
@@ -36,24 +36,24 @@ export class DivideCommand {
   }
 
   _getRuntime() {
-    const utils = this.cadService?.utils || null;
-    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
-    return { utils, paperInst };
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+    return { runtime, paperInst };
   }
 
   execute() {
-    const { utils, paperInst } = this._getRuntime();
-    const layerManager = utils?.layerManager;
+    const { runtime, paperInst } = this._getRuntime();
+    const layerManager = runtime?.layerManager;
 
     this.pointsCreated.forEach((pt) => {
-      this.cadService.restoreEntity(pt);
+      this.service.restoreEntity(pt);
     });
 
     if (layerManager) {
       layerManager.syncZOrder();
     }
 
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine?.renderBezierHandles) {
       renderEngine.renderBezierHandles();
     }
@@ -63,13 +63,13 @@ export class DivideCommand {
   }
 
   undo() {
-    const { utils, paperInst } = this._getRuntime();
+    const { runtime, paperInst } = this._getRuntime();
 
     this.pointsCreated.forEach((pt) => {
-      this.cadService.removeEntity(pt, { dispose: false });
+      this.service.removeEntity(pt, { dispose: false });
     });
 
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine?.renderBezierHandles) {
       renderEngine.renderBezierHandles();
     }
@@ -81,7 +81,7 @@ export class DivideCommand {
 
 export class TrimCommand {
   constructor(cadService, originalPath, remainingPaths, originalIndex) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.originalPath = BaseEntity.from(originalPath) || originalPath;
     this.remainingPaths = (remainingPaths || []).map((p) => BaseEntity.from(p) || p);
     this.originalIndex = originalIndex;
@@ -93,43 +93,43 @@ export class TrimCommand {
   }
 
   _getRuntime() {
-    const utils = this.cadService?.utils || null;
-    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
-    return { utils, paperInst };
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+    return { runtime, paperInst };
   }
 
   cleanupEditState() {
-    const { utils } = this._getRuntime();
+    const { runtime } = this._getRuntime();
 
-    this.cadService.editingEntities = [];
-    this.cadService.deselectAllSegments();
-    this.cadService.deselectAllHandles();
+    this.service.editingEntities = [];
+    this.service.deselectAllSegments();
+    this.service.deselectAllHandles();
 
-    if (Array.isArray(this.cadService.selectedCurves)) {
-      this.cadService.selectedCurves = [];
+    if (Array.isArray(this.service.selectedCurves)) {
+      this.service.selectedCurves = [];
     }
 
-    if (utils) {
-      utils.hoveredCurve = null;
-      utils.hoveredHandle = null;
-      utils.clearHoverHighlight();
-      utils.selectionRenderEngine?.updateEntitiesStroke();
+    if (runtime) {
+      runtime.hoveredCurve = null;
+      runtime.hoveredHandle = null;
+      runtime.clearHoverHighlight();
+      runtime.selectionRenderer?.updateEntitiesStroke();
     }
   }
 
   execute() {
-    const { utils, paperInst } = this._getRuntime();
-    const layerManager = utils?.layerManager;
+    const { runtime, paperInst } = this._getRuntime();
+    const layerManager = runtime?.layerManager;
 
-    this.cadService.removeEntity(this.originalPath, { dispose: false });
+    this.service.removeEntity(this.originalPath, { dispose: false });
 
     this.remainingPaths.forEach((p) => {
-      this.cadService.restoreEntity(p);
+      this.service.restoreEntity(p);
     });
 
     layerManager?.syncZOrder();
     this.cleanupEditState();
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine?.renderBezierHandles) {
       renderEngine.renderBezierHandles();
     }
@@ -139,26 +139,26 @@ export class TrimCommand {
   }
 
   undo() {
-    const { utils, paperInst } = this._getRuntime();
-    const layerManager = utils?.layerManager;
+    const { runtime, paperInst } = this._getRuntime();
+    const layerManager = runtime?.layerManager;
     const origDomain = BaseEntity.from(this.originalPath) || this.originalPath;
 
     this.remainingPaths.forEach((p) => {
-      this.cadService.removeEntity(p, { dispose: false });
+      this.service.removeEntity(p, { dispose: false });
     });
 
-    this.cadService.restoreEntity(origDomain);
-    if (this.originalIndex !== -1 && this.originalIndex < this.cadService.entities.length) {
-      const currentIdx = this.cadService.entities.indexOf(origDomain);
+    this.service.restoreEntity(origDomain);
+    if (this.originalIndex !== -1 && this.originalIndex < this.service.entities.length) {
+      const currentIdx = this.service.entities.indexOf(origDomain);
       if (currentIdx !== -1 && currentIdx !== this.originalIndex) {
-        this.cadService.entities.splice(currentIdx, 1);
-        this.cadService.entities.splice(this.originalIndex, 0, origDomain);
+        this.service.entities.splice(currentIdx, 1);
+        this.service.entities.splice(this.originalIndex, 0, origDomain);
       }
     }
 
     layerManager?.syncZOrder();
     this.cleanupEditState();
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine?.renderBezierHandles) {
       renderEngine.renderBezierHandles();
     }
@@ -170,7 +170,7 @@ export class TrimCommand {
 
 export class ExtendCommand {
   constructor(cadService, path, initialSegments, finalSegments) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.path = path;
     this.initialSegments = initialSegments;
     this.finalSegments = finalSegments;
@@ -192,12 +192,12 @@ export class ExtendCommand {
   applySegments(segmentsData) {
     if (!this.path) return;
 
-    const utils = this.cadService?.utils || null;
-    const paperInst = this.cadService?._getPaper?.() || utils?.paper || null;
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
 
     applyPathSegmentsSnapshot(paperInst, this.path, segmentsData);
 
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine) {
       renderEngine.updateEntitiesStroke();
       renderEngine.renderBezierHandles();

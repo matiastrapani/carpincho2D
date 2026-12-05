@@ -7,12 +7,12 @@ import { CAD_THEME } from '../config/cadTheme.js';
 import { CAD_CATALOG, getToolCatalogEntry, normalizeCommandKey } from '../config/cadCatalog.js';
 
 export class BaseTool {
-  constructor(cadService, cadUtils) {
-    if (!cadService || !cadUtils) {
-      throw new Error('BaseTool requiere instancias válidas de cadService y cadUtils.');
+  constructor(cadService, cadRuntime) {
+    if (!cadService || !cadRuntime) {
+      throw new Error('BaseTool requiere instancias válidas de cadService y cadRuntime.');
     }
     this.service = cadService;
-    this.utils = cadUtils;
+    this.runtime = cadRuntime;
     this.catalogId = null;
     this.commandName = '';
     this.commandAliases = [];
@@ -49,7 +49,7 @@ export class BaseTool {
   }
 
   refreshCursorMode() {
-    this.utils.syncToolCursor?.();
+    this.runtime.syncToolCursor?.();
   }
 
   setToolOption(key, value) {
@@ -96,11 +96,11 @@ export class BaseTool {
   logTagged(message) {
     const tag = this.getCommandTag();
     const fullMsg = tag ? `${tag} ${message}` : message;
-    this.utils.consoleManager?.logSystem(fullMsg);
+    this.runtime.consoleManager?.logSystem(fullMsg);
   }
 
   logTaggedResult(message) {
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     if (!cm) return;
 
     const tag = this.getCommandTag();
@@ -119,7 +119,7 @@ export class BaseTool {
 
   setStep(instruction, options = {}) {
     this.promptText = `${instruction}:`;
-    const cm = this.utils.consoleManager;
+    const cm = this.runtime.consoleManager;
     if (cm?.setStepPrompt) {
       cm.setStepPrompt(instruction, options);
     } else {
@@ -128,20 +128,20 @@ export class BaseTool {
   }
 
   refreshUndoRedoUI() {
-    this.utils.cadUI?.updateUndoRedoUI?.();
+    this.runtime.cadUI?.updateUndoRedoUI?.();
   }
   
   get paper() {
-    const paperInstance = this.utils.paper || (typeof paper !== 'undefined' ? paper : null);
+    const paperInstance = this.runtime.paper || (typeof paper !== 'undefined' ? paper : null);
     if (!paperInstance) {
-      throw new Error('Instancia de Paper.js no disponible en cadUtils.');
+      throw new Error('Instancia de Paper.js no disponible en cadRuntime.');
     }
     return paperInstance;
   }
 
   getHudLayer() {
-    if (this.utils.hudLayer) {
-      return this.utils.hudLayer;
+    if (this.runtime.hudLayer) {
+      return this.runtime.hudLayer;
     }
     const project = this.paper.project;
     const hudLayer = project && project.layers ? project.layers['hudLayer'] : null;
@@ -156,8 +156,8 @@ export class BaseTool {
   }
 
   _beginActivePath(initialPoint, nextPrompt, pathOptions = {}) {
-    if (!this.utils.drawLayer || !this.utils.propertyManager || !this.utils.selectionRenderEngine) {
-      throw new Error('drawLayer, propertyManager y selectionRenderEngine son obligatorios en cadUtils.');
+    if (!this.runtime.drawLayer || !this.runtime.propertyManager || !this.runtime.selectionRenderer) {
+      throw new Error('drawLayer, propertyManager y selectionRenderer son obligatorios en cadRuntime.');
     }
 
     const path = this.service.createPathEntity([initialPoint], {
@@ -166,10 +166,10 @@ export class BaseTool {
       ...pathOptions
     });
 
-    this.utils.propertyManager.applyDefaultSettings(path);
-    this.utils.drawLayer.addChild(path);
-    this.utils.activePath = path;
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.propertyManager.applyDefaultSettings(path);
+    this.runtime.drawLayer.addChild(path);
+    this.runtime.activePath = path;
+    this.runtime.selectionRenderer.updateEntitiesStroke();
 
     if (nextPrompt) {
       this.setPrompt(nextPrompt);
@@ -179,8 +179,8 @@ export class BaseTool {
   }
 
   _commitOrDiscardActivePath(entityBaseName) {
-    const path = this.utils.activePath;
-    this.utils.activePath = null;
+    const path = this.runtime.activePath;
+    this.runtime.activePath = null;
 
     if (path) {
       if (path.segments && path.segments.length >= 2 && path.length >= 0.001) {
@@ -190,16 +190,16 @@ export class BaseTool {
       }
     }
 
-    this.utils.hud.clear();
+    this.runtime.hud.clear();
     this.setPrompt(this.promptText);
     this.paper.view.update();
   }
 
   resolvePreviewStyle({ valid = true } = {}) {
-    const propMgr = this.utils.propertyManager;
-    const layerManager = this.utils.layerManager;
+    const propMgr = this.runtime.propertyManager;
+    const layerManager = this.runtime.layerManager;
     if (!propMgr || !layerManager) {
-      throw new Error('propertyManager y layerManager son obligatorios en cadUtils.');
+      throw new Error('propertyManager y layerManager son obligatorios en cadRuntime.');
     }
 
     const defaults = propMgr.defaultSettings;
@@ -257,8 +257,8 @@ export class BaseTool {
   }
 
   setPrompt(text) {
-    if (this.utils && typeof this.utils.setPrompt === 'function') {
-      this.utils.setPrompt(text);
+    if (this.runtime && typeof this.runtime.setPrompt === 'function') {
+      this.runtime.setPrompt(text);
       return;
     }
     const cmdPrompt = document.getElementById('commandPrompt');
@@ -391,9 +391,9 @@ export class BaseTool {
    * Se ejecuta al desinstalar/limpiar la herramienta (cada subclase limpia su previsualización)
    */
   cancel() {
-    if (this.utils.activePath) {
-      this.utils.activePath.remove();
-      this.utils.activePath = null;
+    if (this.runtime.activePath) {
+      this.runtime.activePath.remove();
+      this.runtime.activePath = null;
     }
   }
 
@@ -418,11 +418,11 @@ export class BaseTool {
     const canvas = document.getElementById('cadCanvas');
     if (canvas) canvas.focus();
 
-    if (typeof this.utils.setTool !== 'function') {
-      throw new Error('cadUtils.setTool no está disponible.');
+    if (typeof this.runtime.setTool !== 'function') {
+      throw new Error('cadRuntime.setTool no está disponible.');
     }
 
-    this.utils.setTool('select', { reason });
+    this.runtime.setTool('select', { reason });
   }
 
   commitNewEntity(entity, baseName, CommandClass = AddEntityCommand) {
@@ -434,28 +434,28 @@ export class BaseTool {
 
     // 1. Asignar nombre correlativo único
     if (baseName) {
-      if (typeof this.utils.generateNextEntityName !== 'function') {
-        throw new Error('cadUtils.generateNextEntityName no está disponible.');
+      if (typeof this.runtime.generateNextEntityName !== 'function') {
+        throw new Error('cadRuntime.generateNextEntityName no está disponible.');
       }
-      const entityName = this.utils.generateNextEntityName(baseName);
+      const entityName = this.runtime.generateNextEntityName(baseName);
       entity.name = entityName;
       entity.data.name = entityName;
     }
 
     // 2. Aplicar propiedades por defecto y capa activa
-    if (!this.utils.propertyManager) {
-      throw new Error('cadUtils.propertyManager no está disponible.');
+    if (!this.runtime.propertyManager) {
+      throw new Error('cadRuntime.propertyManager no está disponible.');
     }
-    this.utils.propertyManager.applyDefaultSettings(entity);
+    this.runtime.propertyManager.applyDefaultSettings(entity);
 
     // 3. Ejecutar un único comando de historial (inserta en entities, asigna capa y actualiza Z-Order)
     const cmd = new CommandClass(this.service, entity);
     this.service.executeCommand(cmd);
     // 4. Sincronizar renderizado
-    if (!this.utils.selectionRenderEngine) {
-      throw new Error('cadUtils.selectionRenderEngine no está disponible.');
+    if (!this.runtime.selectionRenderer) {
+      throw new Error('cadRuntime.selectionRenderer no está disponible.');
     }
-    this.utils.selectionRenderEngine.updateEntitiesStroke();
+    this.runtime.selectionRenderer.updateEntitiesStroke();
 
     return entity;
   }

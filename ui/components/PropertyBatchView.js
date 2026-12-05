@@ -9,7 +9,7 @@ import { analyzeBatchSelection } from './BatchSelectionAnalyzer.js';
 
 export class PropertyBatchView {
   constructor({
-    utils,
+    runtime,
     colorHandler,
     onDispatchCommand,
     onPreviewStateChange,
@@ -19,7 +19,7 @@ export class PropertyBatchView {
     isPresetWidth,
     getWidthTextColorClass
   }) {
-    this.utils = utils;
+    this.runtime = runtime;
     this.colorHandler = colorHandler;
     this.onDispatchCommand = onDispatchCommand;
     this.onPreviewStateChange = onPreviewStateChange;
@@ -41,8 +41,8 @@ export class PropertyBatchView {
 
   render(container, selectedEntities) {
     const { defaultColor, strokeWidthPresets } = CAD_THEME.properties;
-    const layerManager = this.utils.layerManager;
-    const propManager = this.utils.propertyManager;
+    const layerManager = this.runtime.layerManager;
+    const propManager = this.runtime.propertyManager;
     const layers = layerManager ? Array.from(layerManager.layers.values()) : [];
     const activeLayer = layerManager ? layerManager.getActiveLayer() : null;
     const defaults = propManager ? propManager.defaultSettings : null;
@@ -209,7 +209,7 @@ export class PropertyBatchView {
   }
 
   _bindBatchOpacityEvents(container, selectedEntities) {
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const batchOpacityModeSelect = container.querySelector('#propBatchOpacityModeSelect');
     const batchOpacityContainer = container.querySelector('#propBatchOpacityContainer');
     const batchOpacityInput = container.querySelector('#propBatchOpacityInput');
@@ -276,7 +276,7 @@ export class PropertyBatchView {
   }
 
   _bindBatchWidthEvents(container, selectedEntities) {
-    const propManager = this.utils.propertyManager;
+    const propManager = this.runtime.propertyManager;
     const batchWidthModeSelect = container.querySelector('#propBatchWidthModeSelect');
     const batchWidthContainer = container.querySelector('#propBatchWidthContainer');
     const batchWidthInput = container.querySelector('#propBatchWidthInput');

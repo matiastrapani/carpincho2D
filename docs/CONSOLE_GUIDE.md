@@ -38,7 +38,7 @@ Ninguna herramienta puede implementar por su cuenta cómo se parsean entradas de
 Toda herramienta (`CAD_CATALOG.tools.<id>`) y comando global (`CAD_CATALOG.commands.<id>`) registra en un único lugar:
 - `displayName` y `aliases` (resueltos por `ToolManager.resolveCommand` y `resolveCatalogEntry`).
 - `prompts` (mensajes de cada paso), `options` (`{ key, label }`) y `logs` (plantillas de salida).
-- `ui` (`buttonId`, `iconId`, `iconName`) para sincronizar la barra de herramientas desde `CADUtils.setTool`.
+- `ui` (`buttonId`, `iconId`, `iconName`) para sincronizar la barra de herramientas desde `CADRuntime.setTool`.
 
 ### B. Lector Único de Entradas (`services/input/CommandInputParser.js`)
 Centraliza la interpretación de todo texto ingresado mientras una herramienta está activa:
@@ -64,7 +64,7 @@ El flujo entre `InputDispatcher.js` y `ConsoleManager.js` sigue cuatro reglas in
    - `ConsoleManager._handleInputKeyDown` debe ejecutar `e.preventDefault()` y `e.stopPropagation()` en `Enter`, `Espacio` (`' '`) y `Escape`.
    - **Por qué es crítico:** Si `Enter` burbujea hasta `window`, `InputDispatcher` vuelve a capturarlo en el mismo ciclo de evento y lo interpreta como un segundo `Enter` vacío, confirmando valores por defecto o cerrando la herramienta prematuramente.
 3. **Repetición de la última herramienta en `Select`:**
-   - Cuando `utils.currentToolMode === 'select'` y el usuario presiona `Enter` o `Espacio` con la consola vacía, `ConsoleManager.handleExecute('')` reactiva `utils.lastActiveToolMode` (igual que el clic derecho en `SelectTool`), funcionando sin importar si la herramienta anterior se activó por botón, atajo o consola.
+   - Cuando `runtime.currentToolMode === 'select'` y el usuario presiona `Enter` o `Espacio` con la consola vacía, `ConsoleManager.handleExecute('')` reactiva `runtime.lastActiveToolMode` (igual que el clic derecho en `SelectTool`), funcionando sin importar si la herramienta anterior se activó por botón, atajo o consola.
 4. **`Undo` / `Redo` contextual dentro de herramientas:**
    - Al ejecutar `deshacer` (`u`) / `rehacer` o presionar `Ctrl+Z` / `Ctrl+Y` durante un comando activo, `ConsoleManager._runHistoryAction` consulta primero `activeTool.onUndo()` / `activeTool.onRedo()` (por ejemplo, para deshacer el último vértice en `LineTool` o `PolylineTool`). Si la herramienta no lo soporta o no tiene pasos internos, cancela el comando activo y ejecuta el `undo`/`redo` global.
 
@@ -73,7 +73,7 @@ El flujo entre `InputDispatcher.js` y `ConsoleManager.js` sigue cuatro reglas in
 ## 5. Agrupación Visual y Trazabilidad de `Undo / Redo`
 
 - **Agrupación por sesión de comando (`beginCommandGroup` / `endCommandGroup`):**
-  - Al activar una herramienta desde `CADUtils.setTool`, se imprime `Comando: <Nombre>` fuera de grupo (`grouped: false`) y se abre un contenedor `.cad-console-group` tanto en la consola fija como en la flotante.
+  - Al activar una herramienta desde `CADRuntime.setTool`, se imprime `Comando: <Nombre>` fuera de grupo (`grouped: false`) y se abre un contenedor `.cad-console-group` tanto en la consola fija como en la flotante.
   - Todas las entradas del usuario (`logStepInput`) y mensajes del sistema (`logTagged` / `logSystem`) ocurridos mientras la herramienta está activa se insertan dentro de ese bloque agrupado (activando `.is-multiline` cuando contiene más de una línea).
   - Al salir a `Seleccionar`, cancelar (`Esc` / clic derecho) o cambiar de herramienta, se cierra el grupo (`endCommandGroup`).
 - **Logs unificados de transacciones (`CADService._handleHistoryTransaction`):**

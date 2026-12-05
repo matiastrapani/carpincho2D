@@ -7,7 +7,7 @@ import { getShortcutLabel } from './ShortcutResolver.js';
 
 export class InputDispatcher {
   constructor(cadService) {
-    this._cadService = cadService;
+    this._service = cadService;
 
     this._onKeyDown = this.handleGlobalKeydown.bind(this);
     this._onKeyUp = this.handleGlobalKeyup.bind(this);
@@ -29,28 +29,28 @@ export class InputDispatcher {
     if (this.service) {
       this.service.isSnapSuspendedByAlt = false;
     }
-    this._cadService = null;
+    this._service = null;
   }
 
   get service() {
-    return this._cadService;
+    return this._service;
   }
 
-  get utils() {
-    return this._cadService?.utils || null;
+  get runtime() {
+    return this._service?.runtime || null;
   }
 
-  _updatePaperView(cadUtils) {
-    const paperLib = cadUtils?.paper || this.service?.paper || null;
+  _updatePaperView(cadRuntime) {
+    const paperLib = cadRuntime?.paper || this.service?.paper || null;
     if (paperLib?.view) {
       paperLib.view.update();
     }
   }
 
   handleGlobalKeydown(e) {
-    const cadUtils = this.utils;
-    const consoleManager = cadUtils?.consoleManager;
-    const toolManager = cadUtils?.toolManager;
+    const cadRuntime = this.runtime;
+    const consoleManager = cadRuntime?.consoleManager;
+    const toolManager = cadRuntime?.toolManager;
     const activeTool = toolManager?.activeTool;
 
     const activeElement = document.activeElement;
@@ -78,7 +78,7 @@ export class InputDispatcher {
     }
 
     // 2. Teclas de función hardware (F2 Consola, F3 Snap, F4 Extents, F7 Grid, F8 Ortho, F9 Grid Snap, F10/F11 Nodos)
-    if (this._handleFunctionKeys(e, cadUtils)) {
+    if (this._handleFunctionKeys(e, cadRuntime)) {
       return;
     }
 
@@ -87,8 +87,8 @@ export class InputDispatcher {
       e.preventDefault();
       if (!e.repeat && this.service) {
         this.service.isSnapSuspendedByAlt = true;
-        if (cadUtils?.refreshActivePreview) {
-          cadUtils.refreshActivePreview();
+        if (cadRuntime?.refreshActivePreview) {
+          cadRuntime.refreshActivePreview();
         }
       }
       return;
@@ -106,8 +106,8 @@ export class InputDispatcher {
 
       e.preventDefault();
 
-      if (cadUtils?.currentToolMode !== 'select' && typeof cadUtils?.setTool === 'function') {
-        cadUtils.setTool('select');
+      if (cadRuntime?.currentToolMode !== 'select' && typeof cadRuntime?.setTool === 'function') {
+        cadRuntime.setTool('select');
       }
 
       this.service?.selectionManager?.selectAll?.();
@@ -122,9 +122,9 @@ export class InputDispatcher {
         return;
       }
       this.service?.undo();
-      cadUtils?.selectionRenderEngine?.updateEntitiesStroke();
-      cadUtils?.selectionRenderEngine?.renderBezierHandles();
-      this._updatePaperView(cadUtils);
+      cadRuntime?.selectionRenderer?.updateEntitiesStroke();
+      cadRuntime?.selectionRenderer?.renderBezierHandles();
+      this._updatePaperView(cadRuntime);
       return;
     }
 
@@ -135,43 +135,43 @@ export class InputDispatcher {
         return;
       }
       this.service?.redo();
-      cadUtils?.selectionRenderEngine?.updateEntitiesStroke();
-      cadUtils?.selectionRenderEngine?.renderBezierHandles();
-      this._updatePaperView(cadUtils);
+      cadRuntime?.selectionRenderer?.updateEntitiesStroke();
+      cadRuntime?.selectionRenderer?.renderBezierHandles();
+      this._updatePaperView(cadRuntime);
       return;
     }
 
     // 4b. Zoom 100% al origen (Ctrl+0 / Cmd+0) y Colapsar/Expandir panel lateral (Ctrl+B / Cmd+B)
     if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
       e.preventDefault();
-      cadUtils?.viewportManager?.zoomReset?.();
+      cadRuntime?.viewportManager?.zoomReset?.();
       return;
     }
 
     if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
       e.preventDefault();
-      (cadUtils?.uiManager || cadUtils?.cadUI)?.toggleSidebar?.();
+      (cadRuntime?.uiManager || cadRuntime?.cadUI)?.toggleSidebar?.();
       return;
     }
 
     // 4c. Escape siempre cancela el comando o arrastre activo incluso con el input de consola enfocado
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (cadUtils?.closeAllMenus) cadUtils.closeAllMenus();
+      if (cadRuntime?.closeAllMenus) cadRuntime.closeAllMenus();
       if (consoleManager?.fixedUI?.input) consoleManager.fixedUI.input.value = '';
       if (consoleManager?.floatingUI?.input) consoleManager.floatingUI.input.value = '';
 
-      if (cadUtils?.currentToolMode === 'select' && activeTool && typeof activeTool.onKeyDown === 'function') {
+      if (cadRuntime?.currentToolMode === 'select' && activeTool && typeof activeTool.onKeyDown === 'function') {
         if (activeTool.onKeyDown(e)) {
           return;
         }
       }
 
-      if (cadUtils) cadUtils.selectedHandle = null;
+      if (cadRuntime) cadRuntime.selectedHandle = null;
       if (typeof consoleManager?.handleCancel === 'function') {
         consoleManager.handleCancel();
       } else {
-        cadUtils?.setTool?.('select');
+        cadRuntime?.setTool?.('select');
       }
       return;
     }
@@ -179,7 +179,7 @@ export class InputDispatcher {
     // 4d. Zoom Extents alternativo (Shift+Z)
     if (!isCtrlOrCmd && !e.altKey && e.shiftKey && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ')) {
       e.preventDefault();
-      cadUtils?.viewportManager?.resetView?.();
+      cadRuntime?.viewportManager?.resetView?.();
       return;
     }
 
@@ -195,8 +195,8 @@ export class InputDispatcher {
 
     // 6. Re-evaluar cursor dinámico al presionar Shift (Ortho)
     if (e.key === 'Shift' || e.keyCode === 16) {
-      if (cadUtils?.refreshActivePreview) {
-        cadUtils.refreshActivePreview(true);
+      if (cadRuntime?.refreshActivePreview) {
+        cadRuntime.refreshActivePreview(true);
       }
       return;
     }
@@ -205,11 +205,11 @@ export class InputDispatcher {
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (isConsoleInput) return;
       e.preventDefault();
-      if (cadUtils?.currentToolMode && cadUtils.currentToolMode !== 'select') {
+      if (cadRuntime?.currentToolMode && cadRuntime.currentToolMode !== 'select') {
         return;
       }
-      if (cadUtils?.deleteSelectedHandleOrSegment) {
-        cadUtils.deleteSelectedHandleOrSegment();
+      if (cadRuntime?.deleteSelectedHandleOrSegment) {
+        cadRuntime.deleteSelectedHandleOrSegment();
       } else {
         this.service?.deleteSelectedElements();
       }
@@ -245,22 +245,22 @@ export class InputDispatcher {
   }
 
   handleGlobalKeyup(e) {
-    const cadUtils = this.utils;
+    const cadRuntime = this.runtime;
 
     if (e.key === 'Alt' || e.keyCode === 18) {
       e.preventDefault();
       if (this.service) {
         this.service.isSnapSuspendedByAlt = false;
       }
-      if (cadUtils?.refreshActivePreview) {
-        cadUtils.refreshActivePreview();
+      if (cadRuntime?.refreshActivePreview) {
+        cadRuntime.refreshActivePreview();
       }
       return;
     }
 
     if (e.key === 'Shift' || e.keyCode === 16) {
-      if (cadUtils?.refreshActivePreview) {
-        cadUtils.refreshActivePreview(false);
+      if (cadRuntime?.refreshActivePreview) {
+        cadRuntime.refreshActivePreview(false);
       }
     }
   }
@@ -268,14 +268,14 @@ export class InputDispatcher {
   _handleWindowBlur() {
     if (this.service && this.service.isSnapSuspendedByAlt) {
       this.service.isSnapSuspendedByAlt = false;
-      const cadUtils = this.utils;
-      if (cadUtils && typeof cadUtils.refreshActivePreview === 'function') {
-        cadUtils.refreshActivePreview();
+      const cadRuntime = this.runtime;
+      if (cadRuntime && typeof cadRuntime.refreshActivePreview === 'function') {
+        cadRuntime.refreshActivePreview();
       }
     }
   }
 
-  _handleFunctionKeys(e, cadUtils) {
+  _handleFunctionKeys(e, cadRuntime) {
     const shortcuts = CAD_THEME?.shortcuts || {};
     const consoleKey = shortcuts.console || 'F2';
     const osnapKey = shortcuts.osnap || 'F3';
@@ -290,7 +290,7 @@ export class InputDispatcher {
 
     if (e.key === consoleKey) {
       e.preventDefault();
-      const consoleManager = cadUtils?.consoleManager;
+      const consoleManager = cadRuntime?.consoleManager;
       if (consoleManager && typeof consoleManager.toggleFloating === 'function') {
         consoleManager.toggleFloating();
       }
@@ -298,32 +298,32 @@ export class InputDispatcher {
     }
     if (e.key === osnapKey) {
       e.preventDefault();
-      if (cadUtils?.toggleSnapMaster) cadUtils.toggleSnapMaster();
+      if (cadRuntime?.toggleSnapMaster) cadRuntime.toggleSnapMaster();
       else this.service?.toggleSnapMaster();
       return true;
     }
     if (e.key === zoomExtentsFnKey) {
       e.preventDefault();
-      cadUtils?.viewportManager?.resetView?.();
+      cadRuntime?.viewportManager?.resetView?.();
       return true;
     }
     if (e.key === gridKey) {
       e.preventDefault();
-      if (cadUtils?.toggleGrid) cadUtils.toggleGrid();
+      if (cadRuntime?.toggleGrid) cadRuntime.toggleGrid();
       else this.service?.viewportManager?.toggleGrid();
       return true;
     }
     if (e.key === orthoKey) {
       e.preventDefault();
-      if (cadUtils?.toggleOrtho) cadUtils.toggleOrtho();
+      if (cadRuntime?.toggleOrtho) cadRuntime.toggleOrtho();
       else this.service?.toggleOrtho();
       return true;
     }
     if (e.key === gridSnapKey) {
       e.preventDefault();
-      if (cadUtils?.toggleSnapFilter) cadUtils.toggleSnapFilter('grid');
+      if (cadRuntime?.toggleSnapFilter) cadRuntime.toggleSnapFilter('grid');
       else this.service?.toggleSnapFilter('grid');
-      if (cadUtils?.refreshActivePreview) cadUtils.refreshActivePreview();
+      if (cadRuntime?.refreshActivePreview) cadRuntime.refreshActivePreview();
       return true;
     }
     if (e.key === pointsOnKey) {
@@ -333,8 +333,8 @@ export class InputDispatcher {
         return true;
       }
 
-      if (cadUtils?.currentToolMode !== 'select' && typeof cadUtils?.setTool === 'function') {
-        cadUtils.setTool('select');
+      if (cadRuntime?.currentToolMode !== 'select' && typeof cadRuntime?.setTool === 'function') {
+        cadRuntime.setTool('select');
       }
 
       const append = (this.service?.editingEntities?.length || 0) > 0;

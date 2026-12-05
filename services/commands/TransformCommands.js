@@ -6,12 +6,12 @@ import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class MoveCommand {
   constructor(cadService, moveData) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.moveData = moveData;
   }
 
   _getPaper() {
-    return this.cadService?.utils?.paper || null;
+    return this.service?.runtime?.paper || null;
   }
 
   _formatEntityContext(items) {
@@ -144,8 +144,8 @@ export class MoveCommand {
       });
     }
 
-    if (this.cadService?.selectionRenderEngine?.renderBezierHandles) {
-      this.cadService.selectionRenderEngine.renderBezierHandles();
+    if (this.service?.selectionRenderer?.renderBezierHandles) {
+      this.service.selectionRenderer.renderBezierHandles();
     }
     this._getPaper()?.view?.update?.();
   }
@@ -206,12 +206,12 @@ export class MoveCommand {
 
 export class DeleteCommand {
   constructor(cadService, deleteData) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.deleteData = deleteData;
   }
 
   _getPaper() {
-    return this.cadService?.utils?.paper || null;
+    return this.service?.runtime?.paper || null;
   }
 
   getDescription() {
@@ -257,7 +257,7 @@ export class DeleteCommand {
         });
 
         if (pathItem.segments.length < 2) {
-          this.cadService.removeEntity(pathItem, { dispose: false });
+          this.service.removeEntity(pathItem, { dispose: false });
         }
       });
     } else if (this.deleteData.type === 'entities') {
@@ -265,13 +265,13 @@ export class DeleteCommand {
         const paperItem = BaseEntity.unwrap(ent);
         if (!paperItem) return;
 
-        this.cadService.removeEntity(ent, { dispose: false });
+        this.service.removeEntity(ent, { dispose: false });
       });
     }
 
-    this.cadService.deselectAllEditingEntities();
-    if (this.cadService?.selectionRenderEngine?.renderBezierHandles) {
-      this.cadService.selectionRenderEngine.renderBezierHandles();
+    this.service.deselectAllEditingEntities();
+    if (this.service?.selectionRenderer?.renderBezierHandles) {
+      this.service.selectionRenderer.renderBezierHandles();
     }
     paperInst?.view?.update?.();
   }
@@ -280,9 +280,9 @@ export class DeleteCommand {
     if (!this.deleteData) return;
 
     const paperInst = this._getPaper();
-    const utils = this.cadService.utils;
-    const layerManager = utils?.layerManager;
-    const drawLayer = utils?.drawLayer || paperInst?.project?.activeLayer;
+    const runtime = this.service.runtime;
+    const layerManager = runtime?.layerManager;
+    const drawLayer = runtime?.drawLayer || paperInst?.project?.activeLayer;
 
     if (this.deleteData.type === 'handle') {
       const { segment, handleType, originalVector } = this.deleteData;
@@ -294,7 +294,7 @@ export class DeleteCommand {
       this.deleteData.pathsAffected.forEach((item) => {
         const pathItem = BaseEntity.unwrap(item.path);
         if (!pathItem) return;
-        this.cadService.restoreEntity(pathItem);
+        this.service.restoreEntity(pathItem);
 
         if (paperInst) {
           pathItem.segments = item.originalSegmentsState.map((s) => new paperInst.Segment({
@@ -308,7 +308,7 @@ export class DeleteCommand {
       this.deleteData.entities.forEach((ent) => {
         const paperItem = BaseEntity.unwrap(ent);
         if (!paperItem) return;
-        this.cadService.restoreEntity(ent);
+        this.service.restoreEntity(ent);
       });
     }
 
@@ -316,7 +316,7 @@ export class DeleteCommand {
       layerManager.syncZOrder();
     }
 
-    const renderEngine = this.cadService.selectionRenderEngine || utils?.selectionRenderEngine;
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine) {
       renderEngine.updateEntitiesStroke();
       renderEngine.renderBezierHandles();
@@ -327,7 +327,7 @@ export class DeleteCommand {
 
 export class TransformEntityCommand {
   constructor(cadService, entity, initialState, finalState) {
-    this.cadService = cadService;
+    this.service = cadService;
     this.entity = BaseEntity.from(entity) || entity;
     this.initialState = initialState;
     this.finalState = finalState;
@@ -375,14 +375,14 @@ export class TransformEntityCommand {
       }
     }
 
-    const utils = this.cadService?.utils || null;
-    const renderEngine = this.cadService?.selectionRenderEngine || utils?.selectionRenderEngine;
+    const runtime = this.service?.runtime || null;
+    const renderEngine = this.service?.selectionRenderer || runtime?.selectionRenderer;
     if (renderEngine) {
       renderEngine.updateEntitiesStroke();
       renderEngine.renderBezierHandles();
     }
 
-    const paperInst = utils?.paper || null;
+    const paperInst = runtime?.paper || null;
     paperInst?.view?.update?.();
   }
 }

@@ -1,5 +1,5 @@
 /**
- * services/renderers/SelectionRenderEngine.js - Renderizado visual de tiradores Bézier, grips paramétricos y grosores dinámicos
+ * services/renderers/SelectionRenderer.js - Renderizado visual de tiradores Bézier, grips paramétricos y grosores dinámicos
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
@@ -8,28 +8,28 @@ import { ParametricGripRenderer } from './ParametricGripRenderer.js';
 import { PointLayerRenderer } from './PointLayerRenderer.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
-export class SelectionRenderEngine {
-  constructor(cadService, cadUtils = null, paperInst = null) {
-    this._cadService = cadService;
-    this._cadUtils = cadUtils;
-    this._paper = paperInst || cadUtils?.paper || cadService?.utils?.paper || null;
+export class SelectionRenderer {
+  constructor(cadService, cadRuntime = null, paperInst = null) {
+    this._service = cadService;
+    this._runtime = cadRuntime;
+    this._paper = paperInst || cadRuntime?.paper || cadService?.runtime?.paper || null;
     if (!this._paper) {
-      throw new Error('SelectionRenderEngine requiere una instancia válida de Paper.js.');
+      throw new Error('SelectionRenderer requiere una instancia válida de Paper.js.');
     }
 
     this.controlHandlesGroup = null;
     this.bezierHandlesRenderer = new BezierHandlesRenderer();
     this.parametricGripRenderer = new ParametricGripRenderer();
-    this.pointLayerRenderer = new PointLayerRenderer(cadService, cadUtils, this._paper);
+    this.pointLayerRenderer = new PointLayerRenderer(cadService, cadRuntime, this._paper);
     this._lastHoveredParametric = null;
   }
 
   get service() {
-    return this._cadService;
+    return this._service;
   }
 
-  get utils() {
-    return this._cadUtils || this.service?.utils || null;
+  get runtime() {
+    return this._runtime || this.service?.runtime || null;
   }
 
   _getPaper() {
@@ -58,7 +58,7 @@ export class SelectionRenderEngine {
   }
 
   _getResolvedStrokeWidth(entity, mult = 1, zoom = 1) {
-    const propertyManager = this.service?.propertyManager || this.utils?.propertyManager;
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
     const effectiveBaseWidth = propertyManager
       ? propertyManager.getResolvedStrokeWidth(entity)
       : (entity?.data?.baseStrokeWidth !== undefined ? entity.data.baseStrokeWidth : 0);
@@ -84,9 +84,9 @@ export class SelectionRenderEngine {
 
 
     const zoom = paperInst.view.zoom;
-    const layerManager = this.service?.layerManager || this.utils?.layerManager;
-    const propertyManager = this.service?.propertyManager || this.utils?.propertyManager;
-    const activePath = this.utils?.activePath;
+    const layerManager = this.service?.layerManager || this.runtime?.layerManager;
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
+    const activePath = this.runtime?.activePath;
 
     const entitiesToUpdate = [...(this.service?.entities || [])];
     if (activePath) entitiesToUpdate.push(activePath);
@@ -225,8 +225,8 @@ export class SelectionRenderEngine {
     if (this.controlHandlesGroup) this.controlHandlesGroup.remove();
     this.controlHandlesGroup = new paperInst.Group({ insert: false });
 
-    const cadUtils = this.utils || {};
-    const nodesLayer = cadUtils.nodesLayer || paperInst.project?.layers.find((l) => l.name === CANVAS_LAYERS.NODES);
+    const cadRuntime = this.runtime || {};
+    const nodesLayer = cadRuntime.nodesLayer || paperInst.project?.layers.find((l) => l.name === CANVAS_LAYERS.NODES);
     if (nodesLayer) {
       nodesLayer.addChild(this.controlHandlesGroup);
     } else if (paperInst.project?.activeLayer) {
@@ -236,9 +236,9 @@ export class SelectionRenderEngine {
     const service = this.service;
     if (!service) return;
 
-    const layerManager = service.layerManager || cadUtils.layerManager;
-    const propertyManager = service.propertyManager || cadUtils.propertyManager;
-    const { hoveredCurve, hoveredHandle, hoveredParametricGrip, activeParametricGrip } = cadUtils;
+    const layerManager = service.layerManager || cadRuntime.layerManager;
+    const propertyManager = service.propertyManager || cadRuntime.propertyManager;
+    const { hoveredCurve, hoveredHandle, hoveredParametricGrip, activeParametricGrip } = cadRuntime;
 
     if (service.editingEntities?.length > 0) {
       const invalidEditing = service.editingEntities.filter((rawEnt) => {
