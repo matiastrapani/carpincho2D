@@ -3,7 +3,6 @@
  */
 
 import { SelectionMenuPopover } from './SelectionMenuPopover.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SelectionMenuHandler {
@@ -33,13 +32,18 @@ export class SelectionMenuHandler {
     return this.popover.isOpen();
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   getRootEntity(item) {
     const entities = this.service.entities || [];
     let current = item;
     while (current) {
       for (let i = 0; i < entities.length; i++) {
         const entry = entities[i];
-        if (BaseEntity.unwrap(entry) === current) {
+        if (this._resolvePaperItem(entry) === current) {
           return current;
         }
       }
@@ -49,9 +53,9 @@ export class SelectionMenuHandler {
   }
 
   _isItemInList(list, item) {
-    const raw = BaseEntity.unwrap(item);
+    const raw = this._resolvePaperItem(item);
     if (!raw) return false;
-    return (list || []).some((entry) => BaseEntity.unwrap(entry) === raw);
+    return (list || []).some((entry) => this._resolvePaperItem(entry) === raw);
   }
 
   _getPaper() {
@@ -133,7 +137,7 @@ export class SelectionMenuHandler {
     // Respaldo geométrico exacto para CompoundPath o trazados rellenos donde hitTestAll(tolerance: 0) no devuelve fill
     const allEntities = this.service.entities || [];
     for (let i = 0; i < allEntities.length; i++) {
-      const root = BaseEntity.unwrap(allEntities[i]);
+      const root = this._resolvePaperItem(allEntities[i]);
       if (!root || fillMap.has(root) || !isInteractiveRoot(root)) continue;
       if (root.data?.isPointEntity || (paperInst.Raster && root instanceof paperInst.Raster)) continue;
 
@@ -306,7 +310,7 @@ export class SelectionMenuHandler {
         this.runtime.hoveredCurve = null;
         this.runtime.selectionRenderer?.renderBezierHandles?.();
       }
-      if (BaseEntity.unwrap(this.service.hoveredEntity) !== hit.entity) {
+      if (this._resolvePaperItem(this.service.hoveredEntity) !== hit.entity) {
         this.runtime.clearHoverHighlight();
         this.service.hoveredEntity = hit.entity;
         this.runtime.selectionRenderer?.updateEntitiesStroke?.();
@@ -348,7 +352,7 @@ export class SelectionMenuHandler {
         this._isItemInList(this.service.selectedEntities, targetItem);
 
       if (!isEditingOrSelected) {
-        if (BaseEntity.unwrap(this.service.hoveredEntity) !== targetItem) {
+        if (this._resolvePaperItem(this.service.hoveredEntity) !== targetItem) {
           this.runtime.clearHoverHighlight();
           this.service.hoveredEntity = targetItem;
           this.runtime.selectionRenderer?.updateEntitiesStroke?.();

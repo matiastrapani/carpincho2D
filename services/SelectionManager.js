@@ -4,7 +4,6 @@
 import { DeleteCommand } from './commands/cadCommands.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class SelectionManager {
   constructor(cadService, cadRuntime = null) {
@@ -61,25 +60,32 @@ export class SelectionManager {
   }
 
   _resolveDomain(entityOrItem) {
-    return BaseEntity.from(entityOrItem);
+    if (!entityOrItem) return null;
+    if (entityOrItem.paperItem) return entityOrItem;
+    if (entityOrItem.data?.entity) return entityOrItem.data.entity;
+    return null;
   }
 
   _resolvePaperItem(entityOrItem) {
-    return BaseEntity.unwrap(entityOrItem);
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   _resolveEntity(entityOrItem) {
     if (!entityOrItem) return null;
     const domain = this._resolveDomain(entityOrItem);
     if (domain) return domain;
-    return this.service?.entityFactory?.wrapPaperItem?.(entityOrItem) || null;
+    return this._resolvePaperItem(entityOrItem);
   }
 
-  _isLayerEditable(entity) {
-    const domain = this._resolveEntity(entity);
-    if (domain) {
-      return domain.isInteractive;
+  _isEntityInteractive(entityOrItem) {
+    const paperItem = this._resolvePaperItem(entityOrItem);
+    const layerManager = this._getLayerManager();
+    if (layerManager && typeof layerManager.isEntityInteractive === 'function' && paperItem) {
+      return Boolean(layerManager.isEntityInteractive(paperItem));
     }
+    const domain = this._resolveEntity(entityOrItem);
+    if (typeof domain?.isInteractive === 'boolean') return domain.isInteractive;
     return false;
   }
 
@@ -106,10 +112,11 @@ export class SelectionManager {
   selectEntity(entity, addToSelection = false) {
     const target = this._resolveEntity(entity);
     const paperItem = this._resolvePaperItem(target);
+    const interactive = this._isEntityInteractive(target);
     if (!target || !paperItem) return;
     this._invalidateViewportCache();
 
-    if (!target.isInteractive) return;
+    if (!interactive) return;
 
     if (!addToSelection) {
       this._selectedEntities = [];
@@ -118,7 +125,9 @@ export class SelectionManager {
     }
 
     if (!this._selectedEntities.includes(target)) {
-      target.captureOriginalStyles();
+      if (typeof target.captureOriginalStyles === 'function') {
+        target.captureOriginalStyles();
+      }
 
       this._selectedEntities.push(target);
       paperItem.selected = false;
@@ -144,9 +153,11 @@ export class SelectionManager {
     for (let i = 0; i < list.length; i++) {
       const target = this._resolveEntity(list[i]);
       const paperItem = this._resolvePaperItem(target);
-      if (!target || !paperItem || selectedSet.has(target) || !target.isInteractive) continue;
+      if (!target || !paperItem || selectedSet.has(target) || !this._isEntityInteractive(target)) continue;
 
-      target.captureOriginalStyles();
+      if (typeof target.captureOriginalStyles === 'function') {
+        target.captureOriginalStyles();
+      }
 
       this._selectedEntities.push(target);
       selectedSet.add(target);
@@ -170,7 +181,7 @@ export class SelectionManager {
       const domain = this._resolveEntity(ent);
       const paperItem = this._resolvePaperItem(domain);
       if (!domain || !paperItem || !paperItem.visible) return false;
-      return domain.isInteractive;
+      return this._isEntityInteractive(domain);
     });
 
     this.editingEntities = [];
@@ -196,7 +207,7 @@ export class SelectionManager {
 
   selectHandle(segment, type, addToSelection = false) {
     if (!segment || !segment.path || !type) return;
-    if (!this._isLayerEditable(segment.path)) return;
+    if (!this._isEntityInteractive(segment.path)) return;
 
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
@@ -227,7 +238,7 @@ export class SelectionManager {
       const segment = item?.segment;
       const type = item?.type;
       if (!segment || !segment.path || !type) continue;
-      if (!this._isLayerEditable(segment.path)) continue;
+      if (!this._isEntityInteractive(segment.path)) continue;
 
       const exists = this.selectedHandles.some((h) => h.segment === segment && h.type === type);
       if (exists) continue;
@@ -323,7 +334,7 @@ export class SelectionManager {
 
   selectSegment(segment, addToSelection = false) {
     if (!segment || !segment.path) return;
-    if (!this._isLayerEditable(segment.path)) return;
+    if (!this._isEntityInteractive(segment.path)) return;
 
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
@@ -354,7 +365,7 @@ export class SelectionManager {
     for (let i = 0; i < list.length; i++) {
       const segment = list[i];
       if (!segment || !segment.path || selectedSet.has(segment)) continue;
-      if (!this._isLayerEditable(segment.path)) continue;
+      if (!this._isEntityInteractive(segment.path)) continue;
 
       this.selectedSegments.push(segment);
       selectedSet.add(segment);
@@ -455,7 +466,7 @@ export class SelectionManager {
   selectCurve(curve, addToSelection = false) {
     if (!curve) return;
     const parentPath = curve.segment1?.path || curve.segment2?.path;
-    if (!parentPath || !this._isLayerEditable(parentPath)) return;
+    if (!parentPath || !this._isEntityInteractive(parentPath)) return;
 
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
@@ -636,7 +647,10 @@ export class SelectionManager {
 
     const editableTargets = sourceList
       .map((ent) => this._resolveEntity(ent))
-      .filter((target) => Boolean(target && target.isEditable()));
+      .filter((target) => {
+        if (!target || !this._isEntityInteractive(target)) return false;
+        return typeof target.isEditable === 'function' ? target.isEditable() : true;
+      });
 
     if (editableTargets.length === 0) return [];
 
@@ -668,7 +682,11 @@ export class SelectionManager {
     const cm = this._getRuntime()?.consoleManager;
     if (cm && newlyAdded.length > 0) {
       const summary = newlyAdded
-        .map((target) => target.getEditModeSummary())
+        .map((target) => (
+          typeof target.getEditModeSummary === 'function'
+            ? target.getEditModeSummary()
+            : (target.data?.name || target.name || 'Entidad')
+        ))
         .join(', ');
       const msg = CAD_CATALOG.system.editModeStarted({
         summary,

@@ -4,7 +4,6 @@
 
 import { TransformEntityCommand } from '../../services/commands/cadCommands.js';
 import { MixedDragSession } from './MixedDragSession.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class ParametricGripHandler {
   constructor(cadService, cadRuntime) {
@@ -20,9 +19,14 @@ export class ParametricGripHandler {
     return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
+  _resolveDomainTarget(entity) {
+    if (!entity) return null;
+    return entity.data?.entity || (entity.paperItem ? entity : null) || entity;
+  }
+
   _isEntityEditableByGrips(entity) {
     if (!entity) return false;
-    const domainEntity = BaseEntity.from(entity) || entity;
+    const domainEntity = this._resolveDomainTarget(entity);
     return Boolean(this.service.editingEntities?.includes(domainEntity));
   }
 
@@ -120,7 +124,7 @@ export class ParametricGripHandler {
       this.runtime.selectionRenderer.renderBezierHandles();
     }
 
-    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const target = this._resolveDomainTarget(this.activeGripEntity);
     if (typeof target?.startTransform === 'function') {
       target.startTransform();
     } else if (typeof target?.data?.controller?.startTransform === 'function') {
@@ -137,7 +141,7 @@ export class ParametricGripHandler {
       return true;
     }
 
-    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const target = this._resolveDomainTarget(this.activeGripEntity);
     const hasDomainDrag = typeof target?.onGripDrag === 'function';
     const controller = target?.data?.controller;
     if (!hasDomainDrag && (!controller || typeof controller.onGripDrag !== 'function')) {
@@ -178,7 +182,7 @@ export class ParametricGripHandler {
   onMouseUp() {
     if (!this.activeGripEntity || !this.activeGripId) return false;
 
-    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     if (this.session.isConfirmed) {
       const initialState = typeof target?.getInitialTransformState === 'function'
@@ -214,7 +218,7 @@ export class ParametricGripHandler {
   cancelDrag() {
     if (!this.activeGripEntity) return false;
 
-    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     if (this.session?.isConfirmed) {
       if (typeof target?.cancelTransform === 'function') {
@@ -236,7 +240,7 @@ export class ParametricGripHandler {
   }
 
   reset() {
-    const target = BaseEntity.from(this.activeGripEntity) || this.activeGripEntity;
+    const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     if (typeof target?.endTransform === 'function') {
       target.endTransform();

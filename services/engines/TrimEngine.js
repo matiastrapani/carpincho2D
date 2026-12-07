@@ -6,7 +6,6 @@
 import { TrimCommand, BatchTrimCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import {
   intersectCircleCircle,
   intersectCircleWithPath
@@ -29,9 +28,19 @@ export class TrimEngine {
     return this.service.layerManager || this.service.runtime?.layerManager || null;
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+  }
+
   performTrim(targetPath, clickPt, renderBezierFn) {
     const p = this._getPaper();
-    const targetItem = BaseEntity.unwrap(targetPath);
+    const targetItem = this._resolvePaperItem(targetPath);
     if (!this.service.trimCuttingBoundaries.length || !(targetItem instanceof p.Path)) return;
 
     const layerId = String(targetItem.data?.layerId || DEFAULT_LAYER_ID);
@@ -47,11 +56,11 @@ export class TrimEngine {
     if (cuts.length === 0) return;
     if (targetItem.closed && cuts.length < 2) return;
 
-    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === targetItem);
-    const wasSelected = this.service.selectedEntities.some((entry) => BaseEntity.unwrap(entry) === targetItem);
-    const targetDomain = BaseEntity.from(targetItem);
+    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const targetDomain = this._resolveDomainEntity(targetItem);
     const origIdx = this.service.entities.findIndex(
-      (entry) => BaseEntity.unwrap(entry) === targetItem || (targetDomain && entry === targetDomain)
+      (entry) => this._resolvePaperItem(entry) === targetItem || (targetDomain && entry === targetDomain)
     );
 
     const remainingPaths = extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
@@ -80,9 +89,9 @@ export class TrimEngine {
     const paddedBox = boxBounds.expand(1e-3);
 
     const candidates = (this.service.entities || [])
-      .map((rawEnt) => BaseEntity.unwrap(rawEnt))
+      .map((rawEnt) => this._resolvePaperItem(rawEnt))
       .filter((ent) => {
-        const domain = BaseEntity.from(ent);
+        const domain = this._resolveDomainEntity(ent);
         const isPoint = domain?.type === 'point' || Boolean(ent?.data?.isPointEntity);
         if (!(ent instanceof p.Path) || isPoint || ent.visible === false) return false;
         if (!ent.bounds || (!paddedBox.intersects(ent.bounds) && !paddedBox.contains(ent.bounds))) return false;
@@ -106,11 +115,11 @@ export class TrimEngine {
       const remainingPaths = extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
       if (remainingPaths === null) return;
 
-      const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === targetPath);
-      const wasSelected = this.service.selectedEntities.some((entry) => BaseEntity.unwrap(entry) === targetPath);
-      const targetDomain = BaseEntity.from(targetPath);
+      const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);
+      const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetPath);
+      const targetDomain = this._resolveDomainEntity(targetPath);
       const origIdx = this.service.entities.findIndex(
-        (entry) => BaseEntity.unwrap(entry) === targetPath || (targetDomain && entry === targetDomain)
+        (entry) => this._resolvePaperItem(entry) === targetPath || (targetDomain && entry === targetDomain)
       );
 
       const remainingDomains = this._applyTrimMetadata(targetPath, remainingPaths);
@@ -156,24 +165,22 @@ export class TrimEngine {
       segPath.strokeColor = resolvedOrigColor;
       segPath.strokeWidth = origStrokeWidth;
       segPath.closed = false;
+      segPath.data.layerId = layerId;
 
-      if (this.service.entityFactory && typeof this.service.entityFactory.wrapPaperItem === 'function') {
-        return this.service.entityFactory.wrapPaperItem(segPath, { layerId }) || segPath;
-      }
       return segPath;
     });
   }
 
   _replaceBoundary(oldPath, newEntities) {
-    const oldItem = BaseEntity.unwrap(oldPath);
-    const normalizedNew = (newEntities || []).map((ent) => BaseEntity.from(ent) || ent);
-    const bIdx = this.service.trimCuttingBoundaries.findIndex((entry) => BaseEntity.unwrap(entry) === oldItem);
+    const oldItem = this._resolvePaperItem(oldPath);
+    const normalizedNew = (newEntities || []).map((ent) => this._resolveDomainEntity(ent) || ent);
+    const bIdx = this.service.trimCuttingBoundaries.findIndex((entry) => this._resolvePaperItem(entry) === oldItem);
     if (bIdx !== -1) {
       this.service.trimCuttingBoundaries.splice(bIdx, 1, ...normalizedNew);
     } else {
       normalizedNew.forEach((ent) => {
-        const item = BaseEntity.unwrap(ent);
-        const exists = this.service.trimCuttingBoundaries.some((entry) => BaseEntity.unwrap(entry) === item);
+        const item = this._resolvePaperItem(ent);
+        const exists = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === item);
         if (!exists) this.service.trimCuttingBoundaries.push(ent);
       });
     }
@@ -187,8 +194,8 @@ export class TrimEngine {
     const seen = new Set();
 
     [...currentSelected, ...(newEntities || [])].forEach((ent) => {
-      const domain = BaseEntity.from(ent) || ent;
-      const item = BaseEntity.unwrap(domain);
+      const domain = this._resolveDomainEntity(ent) || ent;
+      const item = this._resolvePaperItem(domain);
       if (!domain || !item || !item.parent || seen.has(item)) return;
       seen.add(item);
       merged.push(domain);
@@ -204,12 +211,12 @@ export class TrimEngine {
     const OFFSET_EPSILON = 1e-4;
     const TJUNCTION_TOL = 1e-3;
     const totalLen = targetPath.length;
-    const targetDomain = BaseEntity.from(targetPath);
+    const targetDomain = this._resolveDomainEntity(targetPath);
     const isCircleTarget = targetDomain?.type === 'circle' || Boolean(targetPath.data?.isCircleEntity);
     const rawCuts = [];
 
     boundariesList.forEach((rawBoundary) => {
-      const boundary = BaseEntity.unwrap(rawBoundary);
+      const boundary = this._resolvePaperItem(rawBoundary);
       if (!boundary || !boundary.parent) return;
 
       if (boundary === targetPath) {
@@ -235,7 +242,7 @@ export class TrimEngine {
         return;
       }
 
-      const boundaryDomain = BaseEntity.from(boundary);
+      const boundaryDomain = this._resolveDomainEntity(boundary);
       const isCircleBoundary = boundaryDomain?.type === 'circle' || Boolean(boundary.data?.isCircleEntity);
       if (isCircleTarget || isCircleBoundary) {
         const exactPts = (isCircleTarget && isCircleBoundary)

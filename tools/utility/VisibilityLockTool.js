@@ -7,7 +7,6 @@ import { BaseTool } from '../BaseTool.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 const MODE_CONFIG = {
   hide: {
@@ -48,7 +47,7 @@ export class VisibilityLockTool extends BaseTool {
   }
 
   _isEntityTargetable(entity) {
-    const item = BaseEntity.unwrap(entity);
+    const item = entity?.paperItem || entity;
     if (!item || !item.parent) return false;
 
     if (this.mode === 'hide') {

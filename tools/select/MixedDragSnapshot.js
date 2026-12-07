@@ -56,16 +56,24 @@ export class MixedDragSnapshot {
       };
     });
 
+    const selectedHandles = this.service.selectedHandles || [];
+
     this.segmentsStart = (this.service.selectedSegments || [])
       .filter((s) => s && s.path && !this.service.selectedEntities.includes(s.path))
-      .map((s) => ({
-        segment: s,
-        path: s.path,
-        segmentIndex: s.index,
-        initialPt: s.point.clone(),
-        initialHandleIn: s.handleIn.clone(),
-        initialHandleOut: s.handleOut.clone()
-      }));
+      .map((s) => {
+        const hasHandleIn = selectedHandles.some((h) => h?.segment === s && h.type === 'handleIn');
+        const hasHandleOut = selectedHandles.some((h) => h?.segment === s && h.type === 'handleOut');
+        return {
+          segment: s,
+          path: s.path,
+          segmentIndex: s.index,
+          initialPt: s.point.clone(),
+          initialHandleIn: s.handleIn.clone(),
+          initialHandleOut: s.handleOut.clone(),
+          hasHandleIn,
+          hasHandleOut
+        };
+      });
 
     this.handlesStart = (this.service.selectedHandles || [])
       .filter(
@@ -116,7 +124,19 @@ export class MixedDragSnapshot {
     });
 
     (this.segmentsStart || []).forEach((item) => {
-      if (item.segment) item.segment.point = item.initialPt.add(globalDelta);
+      if (!item.segment) return;
+      item.segment.point = item.initialPt.add(globalDelta);
+
+      const keepHandleInFixed = item.hasHandleOut && !item.hasHandleIn;
+      const keepHandleOutFixed = item.hasHandleIn && !item.hasHandleOut;
+
+      item.segment.handleIn = keepHandleInFixed && !item.initialHandleIn.isZero()
+        ? item.initialHandleIn.subtract(globalDelta)
+        : item.initialHandleIn.clone();
+
+      item.segment.handleOut = keepHandleOutFixed && !item.initialHandleOut.isZero()
+        ? item.initialHandleOut.subtract(globalDelta)
+        : item.initialHandleOut.clone();
     });
 
     (this.handlesStart || []).forEach((item) => {

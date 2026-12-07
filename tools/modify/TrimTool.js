@@ -6,7 +6,6 @@ import { BaseTool } from '../BaseTool.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -29,8 +28,18 @@ export class TrimTool extends BaseTool {
     });
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+  }
+
   _isEntitySelectable(entity) {
-    const item = BaseEntity.unwrap(entity);
+    const item = this._resolvePaperItem(entity);
     if (!item || item.data?.isPointEntity || item.visible === false) {
       return false;
     }
@@ -143,7 +152,7 @@ export class TrimTool extends BaseTool {
 
   _captureTrimStateSnapshot() {
     const normalizeList = (list = []) => list
-      .map((ent) => BaseEntity.from(ent) || ent)
+      .map((ent) => this._resolveDomainEntity(ent) || ent)
       .filter(Boolean);
 
     return {
@@ -156,21 +165,21 @@ export class TrimTool extends BaseTool {
     if (!snapshot) return;
 
     const isAlive = (ent) => {
-      const item = BaseEntity.unwrap(ent);
+      const item = this._resolvePaperItem(ent);
       if (!item || !item.parent) return false;
       return (this.service.entities || []).some(
-        (entry) => BaseEntity.unwrap(entry) === item || entry === ent
+        (entry) => this._resolvePaperItem(entry) === item || entry === ent
       );
     };
 
     const boundaries = (snapshot.trimCuttingBoundaries || [])
       .filter(isAlive)
-      .map((ent) => BaseEntity.from(ent) || ent);
+      .map((ent) => this._resolveDomainEntity(ent) || ent);
     this.service.trimCuttingBoundaries = boundaries;
 
     const selected = (snapshot.selectedEntities || [])
       .filter(isAlive)
-      .map((ent) => BaseEntity.from(ent) || ent);
+      .map((ent) => this._resolveDomainEntity(ent) || ent);
 
     this.service.deselectAllEntities();
     selected.forEach((ent) => this.service.selectEntity(ent, true));
@@ -382,11 +391,11 @@ export class TrimTool extends BaseTool {
     if (!boundaries.length) return;
 
     const affectedSet = new Set(
-      affectedEntities.map((ent) => BaseEntity.unwrap(ent)).filter(Boolean)
+      affectedEntities.map((ent) => this._resolvePaperItem(ent)).filter(Boolean)
     );
     if (!affectedSet.size) return;
 
-    const remaining = boundaries.filter((ent) => !affectedSet.has(BaseEntity.unwrap(ent)));
+    const remaining = boundaries.filter((ent) => !affectedSet.has(this._resolvePaperItem(ent)));
     if (remaining.length === boundaries.length) return;
 
     this.service.trimCuttingBoundaries = remaining;

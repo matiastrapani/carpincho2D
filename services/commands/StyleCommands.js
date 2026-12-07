@@ -3,7 +3,6 @@
  */
 
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class UpdateEntityPropertyCommand {
   constructor(cadService, entities, oldState, newState, cadRuntime) {
@@ -125,11 +124,16 @@ export class EntityVisibilityLockCommand {
     this.runtime = cadRuntime || cadService?.runtime || null;
     this.action = action;
 
+    const resolveItem = (rawEntity) => {
+      if (!rawEntity) return null;
+      return rawEntity.paperItem || rawEntity;
+    };
+
     const list = Array.isArray(entities) ? entities : (entities ? [entities] : []);
     this.entries = list.map((rawEntity) => {
-      const entity = BaseEntity.unwrap(rawEntity);
-      const prevHidden = Boolean(entity.data?.isHidden);
-      const prevLocked = Boolean(entity.data?.isLocked);
+      const entity = resolveItem(rawEntity);
+      const prevHidden = Boolean(entity?.data?.isHidden);
+      const prevLocked = Boolean(entity?.data?.isLocked);
       let nextHidden = prevHidden;
       let nextLocked = prevLocked;
 
@@ -172,13 +176,18 @@ export class EntityVisibilityLockCommand {
     const entitiesToPurge = [];
     const entitiesToSelect = [];
 
+    const resolveItem = (rawEntity) => {
+      if (!rawEntity) return null;
+      return rawEntity.paperItem || rawEntity;
+    };
+
     const targetItems = this.entries
-      .map((entry) => BaseEntity.unwrap(entry.entity))
+      .map((entry) => resolveItem(entry.entity))
       .filter(Boolean);
     this.runtime?.toolManager?.activeTool?.onBeforeDocumentMutation?.(targetItems, this.action);
 
     this.entries.forEach(({ entity: rawEntity, prevHidden, prevLocked, nextHidden, nextLocked }) => {
-      const entity = BaseEntity.unwrap(rawEntity);
+      const entity = resolveItem(rawEntity);
       if (!entity) return;
       if (!entity.data) entity.data = {};
 

@@ -3,7 +3,6 @@
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class PointLayerRenderer {
   constructor(cadService, cadRuntime = null, paperInst = null) {
@@ -22,6 +21,11 @@ export class PointLayerRenderer {
 
   _getPaper() {
     return this._paper || this.runtime?.paper || null;
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   ensurePointsLayer() {
@@ -70,14 +74,14 @@ export class PointLayerRenderer {
 
     const entities = this.service?.entities || [];
     const selectedSet = new Set(
-      (this.service?.selectedEntities || []).map((s) => BaseEntity.unwrap(s)).filter(Boolean)
+      (this.service?.selectedEntities || []).map((s) => this._resolvePaperItem(s)).filter(Boolean)
     );
-    const hoveredItem = BaseEntity.unwrap(this.service?.hoveredEntity);
+    const hoveredItem = this._resolvePaperItem(this.service?.hoveredEntity);
     const hoveredPoints = [];
     const selectedPoints = [];
 
     entities.forEach((rawEnt) => {
-      const ent = BaseEntity.unwrap(rawEnt);
+      const ent = this._resolvePaperItem(rawEnt);
       const isPoint = rawEnt?.type === 'point' || Boolean(ent?.data?.isPointEntity);
       if (!ent || !isPoint || !ent.bounds) return;
 

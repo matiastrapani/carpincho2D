@@ -109,7 +109,8 @@ export class ToolManager {
       ? {
           editingEntities: [...(this.service.editingEntities || [])],
           selectedSegments: [...(this.service.selectedSegments || [])],
-          selectedHandles: [...(this.service.selectedHandles || [])]
+          selectedHandles: [...(this.service.selectedHandles || [])],
+          selectedCurves: [...(this.service.selectedCurves || [])]
         }
       : null;
 
@@ -153,6 +154,7 @@ export class ToolManager {
       this.service.editingEntities = preservedEditState.editingEntities;
       this.service.selectedSegments = preservedEditState.selectedSegments;
       this.service.selectedHandles = preservedEditState.selectedHandles;
+      this.service.selectedCurves = preservedEditState.selectedCurves;
     }
 
     // 6. Cambiar a la nueva herramienta y ejecutar su onActivate

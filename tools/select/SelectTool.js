@@ -11,7 +11,6 @@ import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { SelectionDragHandler } from './SelectionDragHandler.js';
 import { EditModeMenuResolver } from './EditModeMenuResolver.js';
 import { SelectKeyHandler } from './SelectKeyHandler.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -57,14 +56,19 @@ export class SelectTool extends BaseTool {
     if (paperInst?.view) paperInst.view.update();
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   _isEntitySelected(item) {
-    const raw = BaseEntity.unwrap(item);
+    const raw = this._resolvePaperItem(item);
     if (!raw) return false;
-    return (this.service.selectedEntities || []).some((entry) => BaseEntity.unwrap(entry) === raw);
+    return (this.service.selectedEntities || []).some((entry) => this._resolvePaperItem(entry) === raw);
   }
 
   _applyEntitySelection(targetItem, point, isShift, enableDrag = true, nativeEvent = null) {
-    const domainEntity = BaseEntity.from(targetItem) || targetItem;
+    const domainEntity = targetItem?.data?.entity || (targetItem?.paperItem ? targetItem : null) || targetItem;
     const isAlreadySelected = this._isEntitySelected(domainEntity);
 
     if (isShift) {
@@ -201,6 +205,7 @@ export class SelectTool extends BaseTool {
       }
 
       this._applyEntitySelection(targetItem, event.point, isShift, true, event.event);
+      
     } else {
       this.segmentEditHandler.resetClickHistory();
       if (!isShift) {

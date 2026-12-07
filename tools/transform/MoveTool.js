@@ -2,53 +2,14 @@
  * tools/transform/MoveTool.js - Herramienta Mover con selección previa o interactiva y punto base explícito
  */
 
-import { BaseTool } from '../BaseTool.js';
+import { BaseTransformTool } from './BaseTransformTool.js';
 import { MixedDragSession } from '../select/MixedDragSession.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
-export class MoveTool extends BaseTool {
+export class MoveTool extends BaseTransformTool {
   constructor(cadService, cadRuntime) {
-    super(cadService, cadRuntime);
-    if (!cadService || !cadRuntime) {
-      throw new Error('MoveTool requiere instancias válidas de cadService y cadRuntime.');
-    }
-
-    this.initFromCatalog('move', { defaultPromptKey: 'select' });
-
-    this.preservesSelection = 'all';
-    this.preservesEditMode = true;
-    this.clearsHudOnActivate = true;
-    this.highlightGripsOnSelect = true;
-
+    super(cadService, cadRuntime, 'move', { allowSubElements: true });
     this.session = new MixedDragSession(cadService, cadRuntime);
-    this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
-      commandLabel: CAD_CATALOG.tools.move.displayName,
-      setPrompt: (text) => this._setStepFromSelectionPrompt(text),
-      onRefresh: () => this._refreshView()
-    });
-    this.phase = 'SELECT_OBJECTS';
-    this.basePoint = null;
-    this.lastCursorPoint = null;
-  }
-
-  getCursorMode() {
-    return this.phase === 'SELECT_OBJECTS' ? 'pick' : 'draw';
-  }
-
-  _setStepFromSelectionPrompt(rawText) {
-    const clean = String(rawText || '')
-      .replace(/^Mover\s*[—:-]\s*/i, '')
-      .replace(/:\s*$/, '')
-      .trim();
-    this.setStep(clean || CAD_CATALOG.tools.move.prompts.select, {
-      options: this._getCurrentOptions()
-    });
-  }
-
-  _getCurrentOptions() {
-    const cancelOpt = CAD_CATALOG.tools.move.options.cancel;
-    return [{ ...cancelOpt, active: false }];
   }
 
   _announceStep() {
@@ -63,15 +24,6 @@ export class MoveTool extends BaseTool {
       return;
     }
     this.setStep(prompts.destPoint, { options });
-  }
-
-  _refreshView() {
-    this.runtime.selectionRenderer.updateEntitiesStroke();
-    this.runtime.selectionRenderer.renderBezierHandles();
-    const paperInst = this.paper;
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
   }
 
   onActivate() {
@@ -90,53 +42,6 @@ export class MoveTool extends BaseTool {
     }
   }
 
-  _getSelectionSummary() {
-    const entities = this.service.selectedEntities || [];
-    if (entities.length === 1) {
-      return entities[0]?.name || entities[0]?.data?.name || '1 entidad';
-    }
-    if (entities.length > 1) {
-      return `${entities.length} entidades`;
-    }
-
-    const segments = this.service.selectedSegments || [];
-    if (segments.length > 0) {
-      return segments.length === 1 ? '1 nodo' : `${segments.length} nodos`;
-    }
-
-    const handles = this.service.selectedHandles || [];
-    if (handles.length > 0) {
-      return handles.length === 1 ? '1 tirador' : `${handles.length} tiradores`;
-    }
-
-    return '1 entidad';
-  }
-
-  _enterBasePointPhase() {
-    this._clearVisualGuides();
-    this.selectionPhase.reset();
-    this.phase = 'PICK_BASE_POINT';
-    this.basePoint = null;
-    this.refreshCursorMode();
-    this._refreshView();
-
-    const summary = this._getSelectionSummary();
-    const emitInsideGroup = () => {
-      const cm = this.runtime?.consoleManager;
-      if (cm && !cm.hasActiveCommandGroup?.()) {
-        cm.beginCommandGroup();
-      }
-      this.logTagged(summary);
-      this._announceStep();
-    };
-
-    if (this.runtime?.isChangingTool) {
-      queueMicrotask(emitInsideGroup);
-    } else {
-      emitInsideGroup();
-    }
-  }
-
   _beginMoveFromBasePoint(pt, pointerEvent = null) {
     this.basePoint = pt.clone();
     this.session.begin(this.basePoint, pointerEvent);
@@ -147,23 +52,6 @@ export class MoveTool extends BaseTool {
 
     this.phase = 'PICK_DEST_POINT';
     this._announceStep();
-  }
-
-  _hasValidSelection() {
-    return this.selectionPhase.hasValidSelection();
-  }
-
-  _resolveOsnapPoint(rawPoint) {
-    let snapped = rawPoint;
-    const osnap = this.service.calculateOsnap(rawPoint);
-    if (osnap && osnap.type) {
-      this.runtime.hud.renderSnapMarker(osnap.point, osnap.type);
-      snapped = osnap.point;
-    } else {
-      this.runtime.hud.renderSnapMarker(null, null);
-    }
-    this.runtime.hud.updateHUD(snapped);
-    return snapped;
   }
 
   _getCursorDirection() {
@@ -264,12 +152,7 @@ export class MoveTool extends BaseTool {
 
     if (parsed.type === 'OPTION') {
       if (this._isOption(parsed, options.cancel)) {
-        if (this.runtime.consoleManager) {
-          this.runtime.consoleManager.handleCancel();
-        } else {
-          this.cancel();
-          this.exitToSelect();
-        }
+        this._handleCancelOption();
       }
       return true;
     }
@@ -304,7 +187,7 @@ export class MoveTool extends BaseTool {
     }
 
     if (this.phase === 'PICK_BASE_POINT') {
-      const pickedBase = this._resolveOsnapPoint(event.point);
+      const pickedBase = this._resolveBaseOsnapPoint(event.point);
       this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pickedBase));
       this._beginMoveFromBasePoint(pickedBase, event.event || null);
       return;
@@ -332,7 +215,7 @@ export class MoveTool extends BaseTool {
     }
 
     if (this.phase === 'PICK_BASE_POINT') {
-      this._resolveOsnapPoint(event.point);
+      this._resolveBaseOsnapPoint(event.point);
       return;
     }
 
@@ -390,53 +273,6 @@ export class MoveTool extends BaseTool {
     }
   }
 
-  _clearVisualGuides() {
-    if (typeof this.runtime.clearPivotMarker === 'function') {
-      this.runtime.clearPivotMarker();
-    }
-    if (typeof this.runtime.hud?.clearDragRubberBand === 'function') {
-      this.runtime.hud.clearDragRubberBand();
-    }
-    if (typeof this.runtime.hud?.clearSnapMarker === 'function') {
-      this.runtime.hud.clearSnapMarker();
-    }
-  }
-
-  onKeyDown(event) {
-    if (this.phase === 'SELECT_OBJECTS') {
-      const handled = this.selectionPhase.onKeyDown(event, {
-        onConfirm: () => this._enterBasePointPhase()
-      });
-      if (handled) return true;
-    }
-
-    return super.onKeyDown(event);
-  }
-
-  onContextMenu(event) {
-    if (event?.preventDefault) event.preventDefault();
-    if (event?.event?.preventDefault) event.event.preventDefault();
-
-    if (this.selectionPhase.isMenuOpen()) {
-      this.selectionPhase.closeMenu();
-      return true;
-    }
-
-    if (this.phase === 'SELECT_OBJECTS' && this._hasValidSelection()) {
-      this._enterBasePointPhase();
-      return true;
-    }
-
-    if (this.runtime.consoleManager) {
-      this.runtime.consoleManager.handleCancel();
-      return true;
-    }
-
-    this.cancel();
-    this.exitToSelect();
-    return true;
-  }
-
   cancel() {
     this._clearVisualGuides();
     this.selectionPhase.reset();
@@ -449,11 +285,5 @@ export class MoveTool extends BaseTool {
     this.phase = 'SELECT_OBJECTS';
 
     this._refreshView();
-  }
-
-  cleanup() {
-    this.selectionPhase.cleanup();
-    this.cancel();
-    super.cleanup();
   }
 }

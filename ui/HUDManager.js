@@ -104,29 +104,43 @@ export class HUDManager {
     this.feedbackTextAngle = secondaryLine;
   }
 
-  _resolveFeedbackColors(explicitColor = null) {
-    let rawColor = explicitColor;
+  resolveSelectionRubberBandColor(explicitColor = null) {
+    if (explicitColor) return explicitColor;
 
-    if (!rawColor) {
-      const service = this.runtime?.service;
-      const targetEnt = service?.editingEntities?.[0] || service?.selectedEntities?.[0] || null;
+    const pm = this.runtime?.propertyManager;
+    const service = this.runtime?.service;
+    const paperInstance = this._getPaper();
+    const toNormalizedCss = (raw) => {
+      if (!raw) return null;
+      const c = paperInstance ? new paperInstance.Color(raw) : null;
+      return (c?.toCSS ? c.toCSS(false) : String(raw)).toLowerCase();
+    };
 
-      if (targetEnt) {
-        const layerId = String(targetEnt.data?.layerId || DEFAULT_LAYER_ID);
-        const layer = this.runtime?.layerManager?.layers?.get(layerId);
-        const isByLayer = !targetEnt.data?.color || targetEnt.data?.color === 'BYLAYER';
-        rawColor = isByLayer
-          ? (layer?.color || targetEnt.strokeColor)
-          : targetEnt.data.color;
-      } else {
-        const defaults = this.runtime?.propertyManager?.defaultSettings;
-        const activeLayer = this.runtime?.layerManager?.getActiveLayer?.();
-        const isColorByLayer = !defaults?.color || defaults.color === 'BYLAYER';
-        rawColor = isColorByLayer
-          ? (activeLayer?.color || CAD_THEME.properties.customFallbackColor)
-          : defaults.color;
+    const candidates = [
+      ...(service?.editingEntities || []),
+      ...(service?.selectedEntities || [])
+    ];
+
+    if (pm && candidates.length > 0) {
+      const uniqueColors = new Set();
+      candidates.forEach((ent) => {
+        const css = toNormalizedCss(pm.getResolvedColor(ent));
+        if (css) uniqueColors.add(css);
+      });
+
+      if (uniqueColors.size === 1) {
+        return [...uniqueColors][0];
       }
     }
+
+    // Varios colores distintos o sin selección: usar el color por defecto definido en PropertyManager
+    return pm
+      ? pm.getResolvedColor(null)
+      : (CAD_THEME.rubberBand?.strokeColor || CAD_THEME.properties.customFallbackColor);
+  }
+
+  _resolveFeedbackColors(explicitColor = null) {
+    const rawColor = this.resolveSelectionRubberBandColor(explicitColor);
 
     const paperInstance = this._getPaper();
     const primaryColor = new paperInstance.Color(rawColor || CAD_THEME.properties.defaultColor);
@@ -258,7 +272,7 @@ export class HUDManager {
     if (!this.hudZoom || !this.hudZoom.isConnected) this.hudZoom = document.getElementById('hudZoom');
   }
 
-  updateDragRubberBand(fromPt, toPt) {
+  updateDragRubberBand(fromPt, toPt, options = {}) {
     if (!fromPt || !toPt) return;
 
     const paperInstance = this._getPaper();
@@ -268,12 +282,13 @@ export class HUDManager {
     const zoom = paperInstance.view?.zoom || 1;
     const strokeWidth = (CAD_THEME.rubberBand?.strokeWidthPx ?? 1) / zoom;
     const dashArray = (CAD_THEME.rubberBand?.dashArrayPx || [6, 4]).map((v) => v / zoom);
+    const strokeColor = this.resolveSelectionRubberBandColor(options.color || null);
 
     if (!this.dragRubberBand) {
       const line = new paperInstance.Path.Line({
         from: fromPt,
         to: toPt,
-        strokeColor: CAD_THEME.rubberBand?.strokeColor ?? CAD_THEME.selection.line.strokeColor,
+        strokeColor,
         strokeWidth,
         dashArray,
         data: { isAuxiliary: true },
@@ -284,6 +299,7 @@ export class HUDManager {
     } else {
       this.dragRubberBand.segments[0].point = fromPt;
       this.dragRubberBand.segments[1].point = toPt;
+      this.dragRubberBand.strokeColor = new paperInstance.Color(strokeColor);
       this.dragRubberBand.strokeWidth = strokeWidth;
       this.dragRubberBand.dashArray = dashArray;
     }

@@ -7,18 +7,22 @@ import { SelectTool } from '../tools/select/SelectTool.js';
 import { LineTool } from '../tools/create/LineTool.js';
 import { TangentLineTool } from '../tools/create/TangentLineTool.js';
 import { PolylineTool } from '../tools/create/PolylineTool.js';
+import { RectangleTool } from '../tools/create/RectangleTool.js';
 import { CircleTool } from '../tools/create/CircleTool.js';
 import { SplineTool } from '../tools/curve/SplineTool.js';
 import { BezierTool } from '../tools/curve/BezierTool.js';
 import { PointTool } from '../tools/point/PointTool.js';
 
 import { DistanceTool } from '../tools/measure/DistanceTool.js';
+import { AngleTool } from '../tools/measure/AngleTool.js';
 import { PointCoordsTool } from '../tools/measure/PointCoordsTool.js';
 
 import { TrimTool } from '../tools/modify/TrimTool.js';
 import { ExtendTool } from '../tools/modify/ExtendTool.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { MoveTool } from '../tools/transform/MoveTool.js';
+import { CopyTool } from '../tools/transform/CopyTool.js';
+import { RotateTool } from '../tools/transform/RotateTool.js';
 import { VisibilityLockTool } from '../tools/utility/VisibilityLockTool.js';
 import { DeleteCommand } from './commands/cadCommands.js';
 
@@ -158,6 +162,7 @@ export class CADRuntime {
     this.toolManager.registerTool('line', new LineTool(this.service, this));
     this.toolManager.registerTool('line_tangent', new TangentLineTool(this.service, this));
     this.toolManager.registerTool('polyline', new PolylineTool(this.service, this));
+    this.toolManager.registerTool('rectangle', new RectangleTool(this.service, this));
     this.toolManager.registerTool('circle', new CircleTool(this.service, this));
 
     // Curvas Complejas
@@ -171,6 +176,8 @@ export class CADRuntime {
 
     // Modificación y Edición
     this.toolManager.registerTool('move', new MoveTool(this.service, this));
+    this.toolManager.registerTool('copy', new CopyTool(this.service, this));
+    this.toolManager.registerTool('rotate', new RotateTool(this.service, this));
     this.toolManager.registerTool('trim', new TrimTool(this.service, this));
     this.toolManager.registerTool('extend', new ExtendTool(this.service, this));
     this.toolManager.registerTool('hide', new VisibilityLockTool(this.service, this, 'hide'));
@@ -178,6 +185,7 @@ export class CADRuntime {
 
     // Consulta y Medición
     this.toolManager.registerTool('distance', new DistanceTool(this.service, this));
+    this.toolManager.registerTool('measure_angle', new AngleTool(this.service, this));
     this.toolManager.registerTool('point_coords', new PointCoordsTool(this.service, this));
   }
 
@@ -280,6 +288,11 @@ export class CADRuntime {
 
     if (toolName !== 'select' && !isPanMode && !isTransientUtilityTool) {
       this.lastActiveToolMode = toolName;
+      if (this.consoleManager) {
+        this.consoleManager.lastVisibilityLockCommand = null;
+        const rawLabel = this.toolManager?.getToolDisplayName?.(toolName) || toolName;
+        this.consoleManager.lastCommand = rawLabel;
+      }
     }
 
     // 1. Limpiar y cerrar la herramienta saliente ANTES de abrir el grupo de consola de la entrante

@@ -3,6 +3,7 @@
  */
 
 import { MixedDragSnapshot, isPointEntityItem } from './MixedDragSnapshot.js';
+import { hasExceededDragHold } from '../transform/BaseTransformTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class MixedDragSession {
@@ -52,22 +53,11 @@ export class MixedDragSession {
     if (!this.mouseStartPt) return false;
 
     const nativeEvt = event?.event;
-    let screenDistPx = null;
+    const fallbackDistPx = event?.point
+      ? this.mouseStartPt.getDistance(event.point) * (this._getPaper()?.view?.zoom || 1)
+      : null;
 
-    if (this.mouseStartClient && nativeEvt && typeof nativeEvt.clientX === 'number') {
-      screenDistPx = Math.hypot(
-        nativeEvt.clientX - this.mouseStartClient.x,
-        nativeEvt.clientY - this.mouseStartClient.y
-      );
-    } else if (event?.point) {
-      const zoom = this._getPaper()?.view?.zoom || 1;
-      screenDistPx = this.mouseStartPt.getDistance(event.point) * zoom;
-    }
-
-    if (screenDistPx === null) return false;
-
-    const elapsedMs = Date.now() - this.mouseDownTime;
-    if ((elapsedMs >= 140 && screenDistPx >= 7) || (elapsedMs >= 260 && screenDistPx >= 4)) {
+    if (hasExceededDragHold(this.mouseStartClient, this.mouseDownTime, nativeEvt, fallbackDistPx)) {
       this.isConfirmed = true;
       return true;
     }
@@ -150,8 +140,10 @@ export class MixedDragSession {
     }
 
     if (updateHud) {
+      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
       this.runtime.hud.updateHUD(finalPoint);
-      this.runtime.hud.updateDragRubberBand(startPt, finalPoint);
+      this.runtime.hud.updateDragRubberBand(startPt, finalPoint, { color: rbColor });
+      this.runtime.hud.updateFeedbackLabels(startPt, finalPoint, { color: rbColor });
     }
 
     return finalPoint;
@@ -165,6 +157,11 @@ export class MixedDragSession {
     this.snapshot.restore();
   }
 
+  _formatHighPrecision(value) {
+    const clean = Math.abs(value) < 1e-10 ? 0 : value;
+    return String(Number(clean.toFixed(8)));
+  }
+
   commitMoveCommand({ skipTargetLog = false, targetSummary = null, dragMeta = null } = {}) {
     const cm = this.runtime?.consoleManager;
     const useCompactBlock = Boolean(cm && !cm.hasActiveCommandGroup?.());
@@ -176,14 +173,24 @@ export class MixedDragSession {
       const { hasMoved, delta } = this.snapshot.commitMoveCommand({ skipTargetLog, dragMeta });
 
       if (hasMoved && delta) {
-        const movedText = CAD_CATALOG.tools.move?.logs?.moved?.({
-          dx: delta.x.toFixed(2),
-          dy: delta.y.toFixed(2),
-          distance: delta.length.toFixed(2)
-        }) || `Desplazamiento aplicado: ΔX = ${delta.x.toFixed(2)}, ΔY = ${delta.y.toFixed(2)}, Distancia = ${delta.length.toFixed(2)}`;
+        const dx = this._formatHighPrecision(delta.x);
+        const dy = this._formatHighPrecision(delta.y === 0 ? 0 : -delta.y);
+        const distance = this._formatHighPrecision(delta.length);
 
         const prefix = targetSummary ? `${targetSummary} — ` : '';
-        cm?.logSystem(`[MOVER] ${prefix}${movedText}`, { grouped: true });
+        const esc = cm?.renderer?.escapeHtml?.bind(cm.renderer);
+
+        if (cm?.logInteractive && esc) {
+          const headerText = `[MOVER] ${prefix}Desplazamiento aplicado: `;
+          const metricsText = `ΔX = ${dx}, ΔY = ${dy}, Distancia = ${distance}`;
+          const prefixHtml = `<span class="cad-console-entry--system font-normal">${esc(headerText)}</span>`;
+          const valueHtml = `<span class="text-zinc-100 font-bold">${esc(metricsText)}</span>`;
+          cm.logInteractive(`${prefixHtml}${valueHtml}`);
+        } else {
+          const movedText = CAD_CATALOG.tools.move?.logs?.moved?.({ dx, dy, distance }) ||
+            `Desplazamiento aplicado: ΔX = ${dx}, ΔY = ${dy}, Distancia = ${distance}`;
+          cm?.logSystem(`[MOVER] ${prefix}${movedText}`, { grouped: true });
+        }
       }
 
       return hasMoved;

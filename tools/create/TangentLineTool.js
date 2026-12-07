@@ -8,7 +8,6 @@ import { TangentSolver } from '../../services/engines/TangentSolver.js';
 import { TangentPreviewRenderer } from '../../services/renderers/TangentPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TangentLineTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -32,6 +31,11 @@ export class TangentLineTool extends BaseTool {
       this.paper,
       () => this.getHudLayer()
     );
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   onActivate() {
@@ -332,9 +336,10 @@ export class TangentLineTool extends BaseTool {
       const tol = 14 / (this.paper.view?.zoom || 1);
       const clickPt = event.point.clone();
 
-      const matchesTarget = (hit, candidate) => (
-        Boolean(hit?.entity) && BaseEntity.unwrap(hit.entity) === BaseEntity.unwrap(candidate)
-      );
+      const matchesTarget = (hit, candidate) => {
+        if (!hit?.entity) return false;
+        return this._resolvePaperItem(hit.entity) === this._resolvePaperItem(candidate);
+      };
 
       const resolvedByMenu = this.selectionHandler.pickSingleEntity(event, {
         filter: (ent) => {

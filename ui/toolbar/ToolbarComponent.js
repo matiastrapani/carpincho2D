@@ -255,11 +255,11 @@ export class ToolbarComponent {
           </div>
 
           <div class="relative">
-            <button id="btnRectGroup" class="cad-button cad-button-square has-flyout disabled" data-default-tool="rectangle" data-tooltip="Rectángulo">
+            <button id="btnRectGroup" class="cad-button cad-button-square has-flyout" data-default-tool="rectangle" data-tooltip="Rectángulo">
               <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulo"></span>
             </button>
             <div class="flyout-menu">
-              <div class="flyout-item disabled" data-tool="rectangle">
+              <div class="flyout-item" data-tool="rectangle">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulo"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Rectángulo por extremos</span>
@@ -449,11 +449,11 @@ export class ToolbarComponent {
             <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:mover"></span>
           </button>
 
-          <button id="btnCopy" class="cad-button cad-button-square disabled" data-tooltip="Copiar">
+          <button id="btnCopy" class="cad-button cad-button-square" data-tooltip="Copiar">
             <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:copiar"></span>
           </button>
 
-          <button id="btnRotate" class="cad-button cad-button-square disabled" data-tooltip="Rotar">
+          <button id="btnRotate" class="cad-button cad-button-square" data-tooltip="Rotar">
             <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rotar"></span>
           </button>
 
@@ -633,7 +633,7 @@ export class ToolbarComponent {
                   <span class="text-[10px] text-zinc-400">Distancia entre dos puntos</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="measure_angle">
+              <div class="flyout-item" data-tool="measure_angle">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:anguloid"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Medir ángulo</span>

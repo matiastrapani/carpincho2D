@@ -1,0 +1,147 @@
+/**
+ * config/catalog/modifyCatalog.js - Catálogo de herramientas de transformación y modificación
+ */
+
+export const MODIFY_CATALOG = {
+  move: {
+    id: 'move',
+    displayName: 'Mover',
+    aliases: ['MOVER', 'M'],
+    ui: { buttonId: 'btnMove' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique punto base',
+      destPoint: 'Especifique segundo punto o desplazamiento'
+    },
+    options: {
+      cancel: { key: 'C', label: 'Cancelar' }
+    },
+    logs: {
+      moved: ({ dx, dy, distance }) =>
+        `Desplazamiento aplicado: ΔX = ${dx}, ΔY = ${dy}, Distancia = ${distance}`,
+      undoBasePoint: 'Deshacer: Punto base reiniciado.',
+      samePoint: 'El punto destino coincide con el punto base.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el punto base (clic o coordenadas X,Y).',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
+  copy: {
+    id: 'copy',
+    displayName: 'Copiar',
+    aliases: ['COPIAR', 'COPY', 'CP', 'CO'],
+    ui: { buttonId: 'btnCopy' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique punto base',
+      destPoint: 'Especifique segundo punto o desplazamiento'
+    },
+    options: {
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      copied: ({ count, dx, dy, distance }) =>
+        `${count === 1 ? '1 copia creada' : `${count} copias creadas`}: ΔX = ${dx}, ΔY = ${dy}, Distancia = ${distance}`,
+      undoCopy: 'Deshacer: Última copia revertida.',
+      undoBasePoint: 'Deshacer: Punto base reiniciado.',
+      samePoint: 'El punto destino coincide con el punto base.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el punto base (clic o coordenadas X,Y).',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia.`
+    }
+  },
+  rotate: {
+    id: 'rotate',
+    displayName: 'Rotar',
+    aliases: ['ROTAR', 'GIRAR', 'ROTATE', 'RO', 'GI'],
+    ui: { buttonId: 'btnRotate' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique centro de rotación',
+      refPoint: 'Especifique punto de referencia o ángulo de rotación',
+      destPoint: 'Especifique segundo punto de rotación'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      rotated: ({ count, angle, copied }) =>
+        `${copied ? 'Copia rotada' : 'Rotación aplicada'} (${count === 1 ? '1 entidad' : `${count} entidades`}): Ángulo = ${angle}°`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en rotación: ${enabled ? 'Activado' : 'Desactivado'}`,
+      undoCopy: 'Deshacer: Última copia rotada revertida.',
+      undoBasePoint: 'Deshacer: Centro de rotación reiniciado.',
+      undoRefPoint: 'Deshacer: Punto de referencia reiniciado.',
+      samePoint: 'El punto coincide con el centro de rotación.',
+      zeroAngle: 'El ángulo de rotación debe ser distinto de cero.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el centro de rotación (clic o coordenadas X,Y).',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos en rotación; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia rotada.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia rotada.`
+    }
+  },
+  trim: {
+    id: 'trim',
+    displayName: 'Recortar',
+    aliases: ['RECORTAR', 'TRIM', 'RR', 'R'],
+    ui: { buttonId: 'btnTrim', iconId: 'currentModifyIcon', iconName: 'custom:trim' },
+    prompts: {
+      select: 'Seleccione entidades límite de corte y presione Enter o clic derecho',
+      selectedCount: (count) => `Límites seleccionados: ${count}. Presione Enter o clic derecho para recortar`,
+      selectedSummary: (count) => count === 1
+        ? '1 entidad límite seleccionada.'
+        : `${count} entidades límite seleccionadas.`,
+      cut: 'Seleccione o encuadre los tramos a recortar'
+    },
+    options: {
+      undo: { key: 'D', label: 'Deshacer' },
+      redo: { key: 'R', label: 'Rehacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
+      undone: 'Deshacer: Último recorte revertido.',
+      redone: 'Recorte rehecho.'
+    }
+  },
+  extend: {
+    id: 'extend',
+    displayName: 'Extender',
+    aliases: ['EXTENDER', 'EXTEND', 'AL', 'EXT'],
+    ui: { buttonId: 'btnExtend', iconId: 'currentModifyIcon', iconName: 'custom:extend' },
+    prompts: {
+      pick: 'Seleccione el extremo a extender',
+      extend: 'Especifique longitud o punto destino'
+    },
+    options: {
+      modeSmooth: { key: 'M', label: 'Modo=Suave' },
+      modeLine: { key: 'M', label: 'Modo=Lineal' },
+      undo: { key: 'D', label: 'Deshacer' },
+      redo: { key: 'R', label: 'Rehacer' }
+    },
+    logs: {
+      picked: ({ name }) => `Entidad seleccionada: ${name}.`,
+      modeChanged: ({ modeLabel }) => `Modo de extensión: ${modeLabel}`,
+      created: ({ name }) => `Extensión aplicada en ${name}.`,
+      undone: 'Deshacer: Última extensión revertida.',
+      redone: 'Extensión rehecha.',
+      cancelled: 'Extensión cancelada.',
+      needTarget: 'Seleccione primero el extremo de una entidad abierta.',
+      invalidDistance: 'La distancia debe ser mayor a cero.'
+    }
+  }
+};

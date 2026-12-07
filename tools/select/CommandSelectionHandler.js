@@ -6,7 +6,6 @@ import { BoxSelectHandler } from './BoxSelectHandler.js';
 import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { HandleSelectionHandler } from './HandleSelectionHandler.js';
 import { SegmentEditHandler } from './SegmentEditHandler.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class CommandSelectionHandler {
@@ -46,8 +45,13 @@ export class CommandSelectionHandler {
     this.onSelectionChangedFn?.(this.service.selectedEntities || []);
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   _isLayerEditable(entity) {
-    const paperItem = BaseEntity.unwrap(entity);
+    const paperItem = this._resolvePaperItem(entity);
     if (!paperItem || !paperItem.parent) return false;
     const layerId = String(paperItem.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.service.layerManager?.layers?.get(layerId);
@@ -60,13 +64,14 @@ export class CommandSelectionHandler {
   }
 
   _isEntityInList(list, entity) {
-    const targetItem = BaseEntity.unwrap(entity);
+    const targetItem = this._resolvePaperItem(entity);
     if (!targetItem) return false;
-    return (list || []).some((entry) => BaseEntity.unwrap(entry) === targetItem);
+    return (list || []).some((entry) => this._resolvePaperItem(entry) === targetItem);
   }
 
   _toDomainEntity(entity) {
-    return BaseEntity.from(entity) || entity;
+    if (!entity) return entity;
+    return entity.data?.entity || (entity.paperItem ? entity : null) || entity;
   }
 
   hasValidSelection() {

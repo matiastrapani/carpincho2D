@@ -6,7 +6,6 @@ import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BezierHandlesRenderer } from './BezierHandlesRenderer.js';
 import { ParametricGripRenderer } from './ParametricGripRenderer.js';
 import { PointLayerRenderer } from './PointLayerRenderer.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectionRenderer {
   constructor(cadService, cadRuntime = null, paperInst = null) {
@@ -40,8 +39,14 @@ export class SelectionRenderer {
     this.pointLayerRenderer.updatePointEntitiesScale();
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   _getDomainEntity(entity) {
-    return BaseEntity.from(entity);
+    if (!entity) return null;
+    return entity.data?.entity || (entity.paperItem ? entity : null);
   }
 
   _getSelectionStyleConfig(entity) {
@@ -68,7 +73,7 @@ export class SelectionRenderer {
 
   _filterUnlockedEntities(entities, layerManager) {
     return (entities || [])
-      .map((rawEnt) => BaseEntity.unwrap(rawEnt))
+      .map((rawEnt) => this._resolvePaperItem(rawEnt))
       .filter((ent) => {
         if (!ent || !ent.parent) return false;
         if (layerManager) {
@@ -92,18 +97,18 @@ export class SelectionRenderer {
     if (activePath) entitiesToUpdate.push(activePath);
 
     const editingSet = new Set(
-      (this.service?.editingEntities || []).map((e) => BaseEntity.unwrap(e)).filter(Boolean)
+      (this.service?.editingEntities || []).map((e) => this._resolvePaperItem(e)).filter(Boolean)
     );
     const selectedSet = new Set(
-      (this.service?.selectedEntities || []).map((e) => BaseEntity.unwrap(e)).filter(Boolean)
+      (this.service?.selectedEntities || []).map((e) => this._resolvePaperItem(e)).filter(Boolean)
     );
-    const hoveredItem = BaseEntity.unwrap(this.service?.hoveredEntity);
+    const hoveredItem = this._resolvePaperItem(this.service?.hoveredEntity);
     const lockedColor = CAD_THEME?.locked?.strokeColor || '#71717a';
     const lockedRasterOpacity = CAD_THEME?.locked?.rasterOpacity ?? 0.45;
     const nonInteractiveSelected = [];
 
     entitiesToUpdate.forEach((rawEnt) => {
-      const ent = BaseEntity.unwrap(rawEnt);
+      const ent = this._resolvePaperItem(rawEnt);
       if (!ent) return;
       if (!ent.data) ent.data = {};
       const domain = this._getDomainEntity(ent);
@@ -242,9 +247,9 @@ export class SelectionRenderer {
 
     if (service.editingEntities?.length > 0) {
       const invalidEditing = service.editingEntities.filter((rawEnt) => {
-        const ent = BaseEntity.unwrap(rawEnt);
+        const ent = this._resolvePaperItem(rawEnt);
         if (!ent || !ent.parent) return true;
-        return !service.entities?.some((entry) => BaseEntity.unwrap(entry) === ent);
+        return !service.entities?.some((entry) => this._resolvePaperItem(entry) === ent);
       });
 
       if (invalidEditing.length > 0) {
@@ -291,7 +296,7 @@ export class SelectionRenderer {
     activeEntities.forEach((entity) => {
       if (entity.visible && entity.data?.controller) {
         renderedParametric.add(entity);
-        const domainEntity = BaseEntity.from(entity) || entity;
+        const domainEntity = this._getDomainEntity(entity) || entity;
         this.parametricGripRenderer.render(domainEntity, this.controlHandlesGroup, {
           paper: paperInst,
           zoom,
@@ -309,7 +314,7 @@ export class SelectionRenderer {
     selectableEntities.forEach((entity) => {
       if (entity.visible && entity.data?.controller && !renderedParametric.has(entity)) {
         renderedParametric.add(entity);
-        const domainEntity = BaseEntity.from(entity) || entity;
+        const domainEntity = this._getDomainEntity(entity) || entity;
         this.parametricGripRenderer.render(domainEntity, this.controlHandlesGroup, {
           paper: paperInst,
           zoom,
@@ -324,8 +329,8 @@ export class SelectionRenderer {
       }
     });
 
-    const hoveredEntity = BaseEntity.unwrap(service.hoveredEntity);
-    const hoveredDomain = hoveredEntity?.data?.controller ? (BaseEntity.from(hoveredEntity) || hoveredEntity) : null;
+    const hoveredEntity = this._resolvePaperItem(service.hoveredEntity);
+    const hoveredDomain = hoveredEntity?.data?.controller ? (this._getDomainEntity(hoveredEntity) || hoveredEntity) : null;
     this._lastHoveredParametric = hoveredDomain;
 
     if (hoveredEntity?.visible && hoveredEntity.data?.controller && !renderedParametric.has(hoveredEntity)) {

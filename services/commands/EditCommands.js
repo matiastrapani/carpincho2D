@@ -2,10 +2,18 @@
  * services/commands/EditCommands.js - Comandos de edición topológica (División, Recorte y Extensión)
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
+function _resolvePaperItem(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.paperItem || entityOrItem;
+}
+
+function _resolveDomainEntity(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+}
 
 export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
-  const pathItem = BaseEntity.unwrap(path);
+  const pathItem = _resolvePaperItem(path);
   if (!pathItem || !Array.isArray(segmentsData)) return;
 
   const PointCtor = paperInst?.Point || pathItem._project?._scope?.Point || null;
@@ -27,7 +35,7 @@ export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
 export class DivideCommand {
   constructor(cadService, pointsCreated) {
     this.service = cadService;
-    this.pointsCreated = (pointsCreated || []).map((pt) => BaseEntity.from(pt) || pt);
+    this.pointsCreated = (pointsCreated || []).map((pt) => _resolveDomainEntity(pt) || pt);
   }
 
   getDescription() {
@@ -82,8 +90,8 @@ export class DivideCommand {
 export class TrimCommand {
   constructor(cadService, originalPath, remainingPaths, originalIndex) {
     this.service = cadService;
-    this.originalPath = BaseEntity.from(originalPath) || originalPath;
-    this.remainingPaths = (remainingPaths || []).map((p) => BaseEntity.from(p) || p);
+    this.originalPath = _resolveDomainEntity(originalPath) || originalPath;
+    this.remainingPaths = (remainingPaths || []).map((p) => _resolveDomainEntity(p) || p);
     this.originalIndex = originalIndex;
   }
 
@@ -141,7 +149,7 @@ export class TrimCommand {
   undo() {
     const { runtime, paperInst } = this._getRuntime();
     const layerManager = runtime?.layerManager;
-    const origDomain = BaseEntity.from(this.originalPath) || this.originalPath;
+    const origDomain = _resolveDomainEntity(this.originalPath) || this.originalPath;
 
     this.remainingPaths.forEach((p) => {
       this.service.removeEntity(p, { dispose: false });

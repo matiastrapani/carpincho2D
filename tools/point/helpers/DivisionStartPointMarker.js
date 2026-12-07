@@ -4,7 +4,6 @@
 
 import { CAD_THEME } from '../../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../../config/cadConstants.js';
-import { BaseEntity } from '../../../entities/BaseEntity.js';
 
 export class DivisionStartPointMarker {
   constructor({ cadService, cadRuntime, getPaper, getTargets }) {
@@ -17,7 +16,8 @@ export class DivisionStartPointMarker {
   }
 
   _resolvePaperItem(entityOrItem) {
-    return BaseEntity.unwrap(entityOrItem);
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   _getHudLayer() {

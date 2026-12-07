@@ -2,7 +2,6 @@
  * tools/select/BoxSelectHandler.js - Gestor de Selección por Cuadro Elástico (Window vs Crossing)
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 import { curveIntersectsRect } from '../../services/engines/OsnapGeometryMath.js';
 
@@ -19,7 +18,8 @@ export class BoxSelectHandler {
   }
 
   _resolvePaperItem(rawEntity) {
-    return BaseEntity.unwrap(rawEntity);
+    if (!rawEntity) return null;
+    return rawEntity.paperItem || rawEntity;
   }
 
   _getHudLayer() {

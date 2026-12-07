@@ -4,15 +4,14 @@
  */
 
 import { CAD_THEME } from '../config/cadTheme.js';
-import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 import { PointEntity } from '../entities/PointEntity.js';
 import { CircleEntity } from '../entities/CircleEntity.js';
 import { LineEntity } from '../entities/LineEntity.js';
+import { RectangleEntity } from '../entities/RectangleEntity.js';
 import { PolylineEntity } from '../entities/PolylineEntity.js';
 import { SplineEntity } from '../entities/SplineEntity.js';
 import { BezierEntity } from '../entities/BezierEntity.js';
 import { ImageEntity } from '../entities/ImageEntity.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
 
 const EPSILON = 0.001;
 
@@ -52,6 +51,14 @@ export class EntityFactory {
       return null;
     }
     const entity = CircleEntity.create(centerPt, radius, this._buildBaseOptions({ isDynamic, baseWidth }));
+    return entity ? entity.paperItem : null;
+  }
+
+  createRectangleEntity(fromPt, toPt, options = {}) {
+    if (!fromPt || !toPt) {
+      return null;
+    }
+    const entity = RectangleEntity.create(fromPt, toPt, this._buildBaseOptions(options));
     return entity ? entity.paperItem : null;
   }
 
@@ -106,54 +113,5 @@ export class EntityFactory {
     }
 
     return path;
-  }
-
-  wrapPaperItem(paperItem) {
-    if (!paperItem || typeof paperItem !== 'object') return null;
-    if (paperItem.data?.entity) {
-      return paperItem.data.entity;
-    }
-
-    const p = this._getPaper();
-    const baseOpts = this._buildBaseOptions();
-
-    if (p.Raster && paperItem instanceof p.Raster) {
-      return new ImageEntity(paperItem, baseOpts);
-    }
-
-    if (p.CompoundPath && paperItem instanceof p.CompoundPath) {
-      return new BaseEntity(paperItem, { ...baseOpts, type: 'compound' });
-    }
-
-    if (!(paperItem instanceof p.Path)) {
-      return null;
-    }
-
-    const data = paperItem.data || {};
-    const segCount = paperItem.segments?.length || 0;
-
-    if (data.isPointEntity) {
-      return new PointEntity(paperItem, baseOpts);
-    }
-    if (data.isCircleEntity) {
-      return new CircleEntity(paperItem, baseOpts);
-    }
-    if (data.isSpline && segCount >= SplineEntity.MIN_VERTICES) {
-      return new SplineEntity(paperItem, baseOpts);
-    }
-    if (data.isBezier && segCount >= BezierEntity.MIN_ANCHORS) {
-      return new BezierEntity(paperItem, baseOpts);
-    }
-    if (segCount === 2 && !paperItem.closed && !paperItem.hasHandles?.()) {
-      return new LineEntity(paperItem, baseOpts);
-    }
-    if (segCount >= PolylineEntity.MIN_VERTICES) {
-      if (paperItem.hasHandles?.()) {
-        return new BezierEntity(paperItem, baseOpts);
-      }
-      return new PolylineEntity(paperItem, baseOpts);
-    }
-
-    return null;
   }
 }

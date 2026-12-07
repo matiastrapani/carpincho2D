@@ -6,7 +6,6 @@ import { CAD_CATALOG, normalizeCommandKey } from '../../../config/cadCatalog.js'
 import { CommandSelectionHandler } from '../../select/CommandSelectionHandler.js';
 import { DivideCommand } from '../../../services/commands/cadCommands.js';
 import { CommandInputParser } from '../../../services/input/CommandInputParser.js';
-import { BaseEntity } from '../../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../../config/cadConstants.js';
 import { DivisionStartPointMarker } from './DivisionStartPointMarker.js';
 
@@ -100,7 +99,8 @@ export class DivisionSelectionHandler {
   }
 
   _resolvePaperItem(entityOrItem) {
-    return BaseEntity.unwrap(entityOrItem);
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   _isSelected(paperItem) {

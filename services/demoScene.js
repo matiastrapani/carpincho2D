@@ -1,5 +1,4 @@
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
 
 export function populateEntities(cadService) {
   if (!cadService || !cadService.runtime) {
@@ -26,13 +25,13 @@ export function populateEntities(cadService) {
   const registerDemoEntity = (entity, baseName) => {
     if (!entity || !cadService.registerEntity(entity)) return;
 
-    const domainEntity = BaseEntity.from(entity);
-    const paperItem = BaseEntity.unwrap(domainEntity);
+    const paperItem = entity.paperItem || entity;
+    const domainEntity = paperItem.data?.entity || (entity.paperItem ? entity : null);
     if (!paperItem.data) paperItem.data = {};
 
     if (baseName && typeof runtime.generateNextEntityName === 'function') {
       const entityName = runtime.generateNextEntityName(baseName);
-      domainEntity.name = entityName;
+      if (domainEntity) domainEntity.name = entityName;
       paperItem.data.name = entityName;
     }
 

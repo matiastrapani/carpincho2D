@@ -2,7 +2,6 @@
  * services/commands/EntityCommands.js - Comandos de creación e importación de entidades
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class AddEntityCommand {
@@ -23,6 +22,11 @@ export class AddEntityCommand {
     return this.service._getPaper ? this.service._getPaper() : runtime?.paper;
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   execute() {
     if (this.entities.length === 0) return;
 
@@ -31,7 +35,7 @@ export class AddEntityCommand {
     const p = this._getPaper(runtime);
 
     this.entities.forEach((rawEnt) => {
-      const paperItem = BaseEntity.unwrap(rawEnt);
+      const paperItem = this._resolvePaperItem(rawEnt);
       if (!paperItem) return;
 
       this.service.registerEntity(rawEnt);
@@ -84,6 +88,13 @@ export class AddPointCommand extends AddEntityCommand {
   }
 }
 
+export class AddRectangleCommand extends AddEntityCommand {
+  constructor(cadService, rectangleEntity) {
+    super(cadService, rectangleEntity);
+    this.rectangleEntity = rectangleEntity;
+  }
+}
+
 export class ImportSVGCommand {
   constructor(cadService, cadRuntime, importedEntities, createdLayers) {
     this.service = cadService;
@@ -113,7 +124,7 @@ export class ImportSVGCommand {
     }
 
     this.entities.forEach((rawEnt) => {
-      const paperItem = BaseEntity.unwrap(rawEnt);
+      const paperItem = rawEnt?.paperItem || rawEnt;
       if (!paperItem) return;
 
       this.service.registerEntity(rawEnt);

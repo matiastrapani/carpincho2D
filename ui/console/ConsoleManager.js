@@ -160,6 +160,9 @@ export class ConsoleManager {
           activeTool.onConfirmDefault();
         }
         this.focusInput();
+      } else if (this.runtime.currentToolMode === 'select' && this.lastVisibilityLockCommand) {
+        this.executeVisibilityLockCommand(this.lastVisibilityLockCommand, { fromConsole: true });
+        this.focusInput();
       } else if (
         this.runtime.currentToolMode === 'select' &&
         this.runtime.lastActiveToolMode &&
@@ -215,6 +218,7 @@ export class ConsoleManager {
   }
 
   _executeCatalogCommand(commandId, isCommandRunning) {
+    this.lastVisibilityLockCommand = null;
     if (commandId === 'undo' || commandId === 'redo') {
       if (commandId === 'undo') this.triggerUndo();
       else this.triggerRedo();

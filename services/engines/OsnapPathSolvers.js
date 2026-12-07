@@ -3,7 +3,6 @@
  * sobre trazados (endpoints, midpoints, cuadrantes), intersecciones y tiradores Bézier.
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { getCurveQuadrantCandidates } from './OsnapGeometryMath.js';
 import {
   intersectCircleCircle,
@@ -13,6 +12,11 @@ import {
 function requirePaper(paperInst, caller) {
   if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
   return paperInst;
+}
+
+function resolvePaperItem(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.paperItem || entityOrItem;
 }
 
 export function collectPathGeometryCandidates({
@@ -181,13 +185,13 @@ export function collectEditingHandleCandidates({
 
   const p = requirePaper(paperInst, 'collectEditingHandleCandidates');
   const candidates = [];
-  const unwrappedDragged = BaseEntity.unwrap(draggedPath);
+  const unwrappedDragged = resolvePaperItem(draggedPath);
   const ignoredSet = new Set(
-    (ignoreEntities || []).map((e) => BaseEntity.unwrap(e)).filter(Boolean)
+    (ignoreEntities || []).map((e) => resolvePaperItem(e)).filter(Boolean)
   );
 
   editingEntities.forEach((rawEnt) => {
-    const ent = BaseEntity.unwrap(rawEnt);
+    const ent = resolvePaperItem(rawEnt);
     if (!ent || !ent.parent || ent.visible === false) return;
     if (!(ent instanceof p.Path) || ent.data?.isPointEntity) return;
     if (!ent.segments || ent.segments.length < 2) return;

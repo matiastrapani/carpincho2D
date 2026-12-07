@@ -4,7 +4,6 @@
 
 import { CAD_THEME } from '../config/cadTheme.js';
 import { DEFAULT_LAYER_ID, CANVAS_LAYERS } from '../config/cadConstants.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class LayerManager {
   constructor(cadService, cadRuntime) {
@@ -111,7 +110,8 @@ export class LayerManager {
   }
 
   _resolvePaperItem(entityOrItem) {
-    return BaseEntity.unwrap(entityOrItem);
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
   }
 
   syncZOrder() {

@@ -9,7 +9,6 @@ import { SelectionManager } from './SelectionManager.js';
 import { EntityFactory } from './EntityFactory.js';
 import { EntityRegistryManager } from './EntityRegistryManager.js';
 import { DeleteCommand } from './commands/TransformCommands.js';
-import { BaseEntity } from '../entities/BaseEntity.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 
 export class CADService {
@@ -335,6 +334,10 @@ export class CADService {
 
   createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1) {
     return this.entityFactory.createCircleEntity(centerPt, radius, isDynamic, baseWidth);
+  }
+
+  createRectangleEntity(fromPt, toPt, options = {}) {
+    return this.entityFactory.createRectangleEntity(fromPt, toPt, options);
   }
 
   createPathEntity(segments = [], options = {}) {

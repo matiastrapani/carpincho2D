@@ -3,8 +3,6 @@
  * Helpers geométricos puros para particionar trazados abiertos/cerrados en operaciones Trim.
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
-
 export function extractTrimRemainingPaths(targetPath, cuts, clickOffset) {
   const nextCutIdx = cuts.findIndex((c) => clickOffset < c.offset);
 
@@ -273,7 +271,7 @@ function isSubIntervalSelectedByBox(targetPath, startOffset, endOffset, boxBound
 
 function resolveExactCutPoint(cut, targetPath) {
   if (!cut || !cut.point) return null;
-  const boundaryDomain = BaseEntity.from(cut.boundary);
+  const boundaryDomain = cut.boundary?.data?.entity || (cut.boundary?.paperItem ? cut.boundary : null);
   if (cut.isExactAnalytic || boundaryDomain?.type === 'circle' || cut.boundary?.data?.isCircleEntity) {
     return cut.point.clone();
   }

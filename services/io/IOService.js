@@ -4,7 +4,6 @@
 import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class IOService {
@@ -180,7 +179,7 @@ export class IOService {
 
       raster.data.baseOpacity = raster.opacity;
       raster.data.controller = new ImageGripHelper(raster, layerManager);
-      const imageEntity = cadService.entityFactory?.wrapPaperItem?.(raster) || raster;
+      const imageEntity = raster;
 
       cadService.executeCommand(new AddEntityCommand(cadService, imageEntity));
       layerManager?.syncZOrder?.();
@@ -298,7 +297,7 @@ export class IOService {
             ent.remove();
             return;
           }
-          const domainEntity = BaseEntity.from(ent) || ent;
+          const domainEntity = ent?.data?.entity || (ent?.paperItem ? ent : null) || ent;
           importedEntities.push(domainEntity);
         };
 
@@ -333,7 +332,7 @@ export class IOService {
         layerManager?.syncZOrder?.();
         if (targetLayer?.paperGroup) {
           importedEntities.forEach((domainEnt) => {
-            const paperEnt = BaseEntity.unwrap(domainEnt);
+            const paperEnt = domainEnt?.paperItem || domainEnt;
             if (paperEnt && paperEnt.parent === targetLayer.paperGroup) {
               paperEnt.bringToFront();
             }

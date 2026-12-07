@@ -14,7 +14,6 @@ import {
   collectPathGeometryCandidates, collectIntersectionCandidates, collectEditingHandleCandidates
 } from './OsnapPathSolvers.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class OsnapEngine {
   constructor(cadService) {
@@ -30,6 +29,16 @@ export class OsnapEngine {
     if (!p) throw new Error('OsnapEngine requiere una instancia válida de Paper.js.');
     this.paper = p;
     return p;
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   calculateOsnap(mousePoint, activePath = null, ignoreContext = null) {
@@ -147,8 +156,8 @@ export class OsnapEngine {
 
         const selfEndpointEntity = ignoreContext?.selfEndpointEntity || null;
         if (selfEndpointEntity) {
-          const selfPaperItem = BaseEntity.unwrap(selfEndpointEntity);
-          const selfDomain = BaseEntity.from(selfEndpointEntity);
+          const selfPaperItem = this._resolvePaperItem(selfEndpointEntity);
+          const selfDomain = this._resolveDomainEntity(selfPaperItem);
 
           if (snapFilters.endpoint && selfPaperItem.segments?.length > 0) {
             selfPaperItem.segments.forEach((seg) => {
@@ -283,10 +292,10 @@ export class OsnapEngine {
     );
 
     const restrictedSet = restrictToEntities
-      ? new Set(restrictToEntities.map((e) => BaseEntity.unwrap(e)).filter(Boolean))
+      ? new Set(restrictToEntities.map((e) => this._resolvePaperItem(e)).filter(Boolean))
       : null;
     const ignoredSet = ignoreEntities.length > 0
-      ? new Set(ignoreEntities.map((e) => BaseEntity.unwrap(e)).filter(Boolean))
+      ? new Set(ignoreEntities.map((e) => this._resolvePaperItem(e)).filter(Boolean))
       : null;
 
     const canEvaluate = (ent) => {
@@ -302,7 +311,7 @@ export class OsnapEngine {
     const rasterTargets = [];
 
     for (const rawEnt of this.service.entities) {
-      const ent = BaseEntity.unwrap(rawEnt);
+      const ent = this._resolvePaperItem(rawEnt);
       if (!isValidSnapEntity(ent) || !canEvaluate(ent)) continue;
 
       const domainType = ent.data?.entity?.type;
@@ -317,7 +326,7 @@ export class OsnapEngine {
       }
     }
 
-    const activePaperItem = BaseEntity.unwrap(activePath);
+    const activePaperItem = this._resolvePaperItem(activePath);
     if (
       !restrictToEntities &&
       activePaperItem instanceof p.Path &&

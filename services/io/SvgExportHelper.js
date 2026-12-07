@@ -4,7 +4,6 @@
  * o completa, restaurando los estilos reales de cada entidad sin colores de selección.
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export class SvgExportHelper {
@@ -14,7 +13,7 @@ export class SvgExportHelper {
     const selectionManager = service?.selectionManager || runtime?.selectionManager;
     const selectedRaw = selectionManager?.selectedEntities || service?.selectedEntities || [];
     const targetEntities = selectedRaw
-      .map((raw) => BaseEntity.unwrap(raw))
+      .map((raw) => raw?.paperItem || raw)
       .filter((ent) => ent && ent.parent);
     const isSelective = targetEntities.length > 0;
 
@@ -113,7 +112,7 @@ export class SvgExportHelper {
       }
 
       (service?.entities || []).forEach((rawEnt) => {
-        const ent = BaseEntity.unwrap(rawEnt);
+        const ent = rawEnt?.paperItem || rawEnt;
         if (!ent) return;
 
         if (selectedSet && !selectedSet.has(ent)) {

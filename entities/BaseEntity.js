@@ -1,6 +1,6 @@
 /**
  * entities/BaseEntity.js
- * Clase base de dominio para entidades CAD compuesta sobre paper.Item (paperItem.data.entity = this).
+ * Clase base de dominio para entidades CAD compuesta sobre paper.Item.
  */
 
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
@@ -159,19 +159,6 @@ export class BaseEntity {
     if (this.paperItem) {
       this.paperItem.selected = Boolean(value);
     }
-  }
-
-  static unwrap(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  static from(entityOrItem) {
-    if (!entityOrItem) return null;
-    if (entityOrItem instanceof BaseEntity || entityOrItem.paperItem) {
-      return entityOrItem;
-    }
-    return entityOrItem.data?.entity || null;
   }
 
   setLayer(layerId) {

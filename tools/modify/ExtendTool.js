@@ -10,7 +10,6 @@ import { applyPathSegmentsSnapshot } from '../../services/commands/EditCommands.
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
 import {
   solveBezierFactorForArcLength,
   computeExtendInfo,
@@ -38,6 +37,16 @@ export class ExtendTool extends BaseTool {
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntityEditable(ent)
     });
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   getCursorMode() {
@@ -185,10 +194,10 @@ export class ExtendTool extends BaseTool {
   }
 
   _isEntityEditable(item) {
-    const paperItem = BaseEntity.unwrap(item);
+    const paperItem = this._resolvePaperItem(item);
     if (!paperItem || paperItem.closed) return false;
     const inService = this.service.entities.some(
-      (entry) => BaseEntity.unwrap(entry) === paperItem
+      (entry) => this._resolvePaperItem(entry) === paperItem
     );
     if (!inService) return false;
     if (paperItem.data?.isCircleEntity || paperItem.data?.isPointEntity) return false;
@@ -201,13 +210,13 @@ export class ExtendTool extends BaseTool {
   }
 
   _activatePickedEntity(entity, pickPoint) {
-    const pathItem = BaseEntity.unwrap(entity);
+    const pathItem = this._resolvePaperItem(entity);
     if (!pathItem || !pickPoint) return false;
     const extendInfo = computeExtendInfo(this.paper, pathItem, pickPoint);
     if (!extendInfo) return false;
 
     this.extendData = extendInfo;
-    const domainEntity = BaseEntity.from(pathItem) || entity;
+    const domainEntity = this._resolveDomainEntity(pathItem) || entity;
     this.service.selectEntity(domainEntity, false);
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.refreshCursorMode();
@@ -505,7 +514,7 @@ export class ExtendTool extends BaseTool {
       handleOut: s.handleOut.clone()
     }));
 
-    const targetDomain = BaseEntity.from(path) || path;
+    const targetDomain = this._resolveDomainEntity(path) || path;
     const extendCmd = new ExtendCommand(this.service, targetDomain, initialControls.segmentsBackup, finalSegments);
     this.service.executeCommand(extendCmd);
     this.extensionCount += 1;
@@ -569,9 +578,9 @@ export class ExtendTool extends BaseTool {
 
   onBeforeDocumentMutation(affectedEntities = []) {
     if (!this.extendData) return;
-    const activePath = BaseEntity.unwrap(this.extendData.path);
+    const activePath = this._resolvePaperItem(this.extendData.path);
     const affectsTarget = !affectedEntities.length ||
-      affectedEntities.some((ent) => BaseEntity.unwrap(ent) === activePath);
+      affectedEntities.some((ent) => this._resolvePaperItem(ent) === activePath);
 
     if (affectsTarget) {
       this.cancel();

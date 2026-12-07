@@ -2,7 +2,6 @@
  * EntityRegistryManager.js - Gestión del ciclo de vida, registro y reseteo de entidades CAD.
  */
 
-import { BaseEntity } from '../entities/BaseEntity.js';
 import { CANVAS_LAYERS } from '../config/cadConstants.js';
 
 const ENTITY_LENGTH_EPSILON = 0.001;
@@ -15,23 +14,30 @@ export class EntityRegistryManager {
     this.service = cadService;
   }
 
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
   resolveDomainEntity(entityOrItem) {
     if (!entityOrItem) return null;
-    const existing = BaseEntity.from(entityOrItem);
-    if (existing) return existing;
-    return this.service.entityFactory?.wrapPaperItem?.(entityOrItem) || null;
+    if (entityOrItem.paperItem) return entityOrItem;
+    if (entityOrItem.data?.entity) return entityOrItem.data.entity;
+    const p = this.service._getPaper?.();
+    if (p?.Item && entityOrItem instanceof p.Item) return entityOrItem;
+    return null;
   }
 
   isEntityRegistered(domainEntity, paperItem) {
     return this.service.entities.some(
-      (entry) => entry === domainEntity || BaseEntity.unwrap(entry) === paperItem
+      (entry) => entry === domainEntity || this._resolvePaperItem(entry) === paperItem
     );
   }
 
   registerEntity(entity) {
     if (!entity) return false;
 
-    const paperItem = BaseEntity.unwrap(entity);
+    const paperItem = this._resolvePaperItem(entity);
     const p = this.service._getPaper();
     const isPoint = entity.type === 'point' || Boolean(paperItem?.data?.isPointEntity);
 
@@ -66,23 +72,25 @@ export class EntityRegistryManager {
 
   removeEntity(entity, { dispose = true } = {}) {
     if (!entity) return false;
-    const paperItem = BaseEntity.unwrap(entity);
+    const paperItem = this._resolvePaperItem(entity);
     const domainEntity = this.resolveDomainEntity(entity);
 
     this.service.selectionManager.purgeEntitiesSelection([domainEntity || paperItem]);
 
     if (domainEntity) {
-      if (dispose) {
+      if (dispose && typeof domainEntity.dispose === 'function') {
         domainEntity.dispose();
-      } else {
+      } else if (typeof domainEntity.removeFromCanvas === 'function') {
         domainEntity.removeFromCanvas();
+      } else if (typeof paperItem?.remove === 'function') {
+        paperItem.remove();
       }
     } else if (typeof paperItem?.remove === 'function') {
       paperItem.remove();
     }
 
     const idx = this.service.entities.findIndex(
-      (entry) => entry === domainEntity || BaseEntity.unwrap(entry) === paperItem
+      (entry) => entry === domainEntity || this._resolvePaperItem(entry) === paperItem
     );
     if (idx !== -1) {
       this.service.entities.splice(idx, 1);
@@ -92,17 +100,30 @@ export class EntityRegistryManager {
 
   restoreEntity(entity, layerId = null) {
     if (!entity) return false;
-    const paperItem = BaseEntity.unwrap(entity);
+    const paperItem = this._resolvePaperItem(entity);
     const domainEntity = this.resolveDomainEntity(entity);
     if (!domainEntity) return false;
 
     const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
-    const effectiveLayerId = layerId || layerManager?.activeLayerId || layerManager?.getActiveLayer?.()?.id || null;
+    const effectiveLayerId = layerId
+      || paperItem?.data?.layerId
+      || layerManager?.activeLayerId
+      || layerManager?.getActiveLayer?.()?.id
+      || null;
     if (effectiveLayerId && layerManager) {
-      domainEntity.setLayer(effectiveLayerId);
+      const target = paperItem || domainEntity;
+      if (typeof layerManager.assignEntityToLayer === 'function') {
+        layerManager.assignEntityToLayer(target, effectiveLayerId);
+      } else if (typeof domainEntity.setLayer === 'function') {
+        domainEntity.setLayer(effectiveLayerId);
+      }
     } else {
       const fallbackLayer = this.service.runtime?.drawLayer || this.service._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
-      domainEntity.restoreToLayer(layerManager, fallbackLayer);
+      if (typeof domainEntity.restoreToLayer === 'function') {
+        domainEntity.restoreToLayer(layerManager, fallbackLayer);
+      } else if (paperItem && fallbackLayer && paperItem.parent !== fallbackLayer) {
+        fallbackLayer.addChild(paperItem);
+      }
     }
 
     if (!this.isEntityRegistered(domainEntity, paperItem)) {
@@ -126,11 +147,11 @@ export class EntityRegistryManager {
     service._suppressedExitSnapPoint = null;
 
     service.entities.forEach((ent) => {
-      const domain = BaseEntity.from(ent);
-      if (domain) {
+      const domain = this.resolveDomainEntity(ent);
+      if (domain && typeof domain.dispose === 'function') {
         domain.dispose();
       } else {
-        BaseEntity.unwrap(ent)?.remove?.();
+        this._resolvePaperItem(ent)?.remove?.();
       }
     });
     service.entities = [];
