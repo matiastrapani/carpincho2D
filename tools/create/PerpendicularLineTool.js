@@ -89,7 +89,7 @@ export class PerpendicularLineTool extends BaseTool {
     this.runtime.hud.updateFeedbackLabels(null, null);
   }
 
-  _resolvePerpendicularPair(rawPt, isShift = false, { cycleNext = false } = {}) {
+  _resolvePerpendicularPair(rawPt, _isShift = false, { cycleDirection = 0 } = {}) {
     const tracker = this.perpTracker;
     if (!tracker || !rawPt) return null;
 
@@ -101,14 +101,14 @@ export class PerpendicularLineTool extends BaseTool {
     for (let i = 0; i < 3; i++) {
       endPt = this.runtime.resolveConstrainedPoint(rawPt, {
         fromPoint: startPt,
-        isShift
+        disableOrtho: true
       });
       const converged = prevEndPt && endPt.getDistance(prevEndPt) < 1e-6;
       const isFinalPass = i === 2 || converged;
 
       lastSolved = PerpendicularSolver.solveAllSteps(tracker, endPt, {
         commit: isFinalPass,
-        cycleNext: i === 0 && cycleNext
+        cycleDirection: i === 0 ? cycleDirection : 0
       });
 
       if (!lastSolved) {
@@ -216,7 +216,7 @@ export class PerpendicularLineTool extends BaseTool {
     if (cursorPt) {
       const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: origin,
-        isShift: Boolean(this.runtime.isShiftPressed)
+        disableOrtho: true
       });
       const vec = constrained.subtract(origin);
       if (vec.length >= 0.001) return vec;
@@ -256,13 +256,15 @@ export class PerpendicularLineTool extends BaseTool {
     this.completeTool();
   }
 
-  cycleSolution() {
+  cycleSolution(direction = 1) {
     if (this.step !== 'track' || this.lastSolutionCount <= 1) return false;
     const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (!cursorPt) return false;
 
     this.runtime.hud.clear();
-    const pair = this._resolvePerpendicularPair(cursorPt, Boolean(this.runtime.isShiftPressed), { cycleNext: true });
+    const pair = this._resolvePerpendicularPair(cursorPt, false, {
+      cycleDirection: direction
+    });
     this._renderTrackPair(pair);
     this.paper.view.update();
     return true;
@@ -289,11 +291,6 @@ export class PerpendicularLineTool extends BaseTool {
     const key = event.key || event.code;
     if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
       this.selectionHandler.closeMenu();
-      return true;
-    }
-    if (key === 'Tab' && this.step === 'track') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      this.cycleSolution();
       return true;
     }
     return super.onKeyDown(event);

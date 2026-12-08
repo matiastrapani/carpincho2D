@@ -6,6 +6,14 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { PropertyControls } from './PropertyControls.js';
 import { analyzeBatchSelection } from './BatchSelectionAnalyzer.js';
+import {
+  buildLayerOptions,
+  buildWidthPresetOptions,
+  renderLayerRow,
+  renderColorRow,
+  renderOpacityRow,
+  renderWidthRow
+} from './PropertyViewHelpers.js';
 
 export class PropertyBatchView {
   constructor({
@@ -28,15 +36,6 @@ export class PropertyBatchView {
     this.formatWidthDisplay = formatWidthDisplay;
     this.isPresetWidth = isPresetWidth;
     this.getWidthTextColorClass = getWidthTextColorClass;
-  }
-
-  _escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
   }
 
   render(container, selectedEntities) {
@@ -79,93 +78,55 @@ export class PropertyBatchView {
     const opacityDisplay = s.allSameOpacity && s.sharedOpacity !== null ? `${Math.round(s.sharedOpacity * 100)}` : '?';
     const widthDisplay = s.allSameWidth && s.sharedWidth !== null ? this.formatWidthDisplay(s.sharedWidth) : '?';
 
-    const layerOptions = layers
-      .map((l) => `<option value="${this._escapeHtml(l.id)}" ${s.allSameLayer && String(l.id) === String(s.sharedLayerId) ? 'selected' : ''}>${this._escapeHtml(l.name)}</option>`)
-      .join('');
-
-    const widthPresetOptions = strokeWidthPresets.map((preset) => {
-      const label = preset === 0 ? '-' : preset.toFixed(1);
-      const selected = isWidthCustomMode && s.sharedWidth === preset ? 'selected' : '';
-      return `<option value="${preset}" ${selected}>${label}</option>`;
-    }).join('');
+    const layerOptions = buildLayerOptions(layers, s.allSameLayer ? s.sharedLayerId : null, {
+      includeMixedOption: !s.allSameLayer
+    });
+    const widthPresetOptions = buildWidthPresetOptions(strokeWidthPresets, s.sharedWidth, isWidthCustomMode);
 
     container.innerHTML = `
       <div class="pb-6">
-        <!-- Nombres (Solo lectura) -->
         <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
           <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Nombres</span>
           <input type="text" id="propBatchNameInput" value="-- Varios --" disabled class="w-full bg-[#121215] text-zinc-500 text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
         </div>
-
-        <!-- Capa en lote -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Capa</span>
-          <div class="relative flex items-center flex-1 min-w-0">
-            <select id="propBatchLayerSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-              ${!s.allSameLayer ? '<option value="" disabled selected>-- Varias --</option>' : ''}
-              ${layerOptions}
-            </select>
-          </div>
-        </div>
-
-        <!-- Color (Múltiple) -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Color</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            ${!s.allSameColor ? `
-              <div class="tooltip-bottom flex items-center shrink-0" data-tooltip="Cambiar color en lote">
-                <button type="button" id="propBatchColorPicker" class="w-[23px] h-[23px] p-0 rounded cursor-pointer bg-[#17171c] hover:bg-[#27272a] flex items-center justify-center ${colorQuestionClass} text-[11px] font-sans font-bold select-none shrink-0 border-0 outline-none transition-colors">?</button>
-              </div>
-            ` : `
-              <div class="tooltip-bottom flex items-center shrink-0" data-tooltip="Cambiar color en lote">
-                <button type="button" id="propBatchColorPicker" data-color="${batchHexColor}" style="background-color: ${batchHexColor}" class="w-[23px] h-[23px] rounded cursor-pointer border-0 outline-none p-0"></button>
-              </div>
-            `}
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="propBatchColorModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                ${isColorMixedMode ? '<option value="" disabled selected>-- Varios --</option>' : ''}
-                <option value="BYLAYER" ${s.allColorByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${isColorCustomMode ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Opacidad (Múltiple) -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Opacidad</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div id="propBatchOpacityContainer" class="tooltip-bottom flex items-center justify-end w-[62px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-              <input type="text" id="propBatchOpacityInput" value="${opacityDisplay}" class="w-9 bg-transparent text-right outline-none border-0 ${opacityColorClass} ${opacityWeightClass} text-[11px] font-sans tabular-nums p-0 cursor-ew-resize focus:cursor-text">
-              <span id="propBatchOpacityPercent" class="text-[11px] ${opacityColorClass} font-sans tabular-nums ml-0.5 pointer-events-none ${s.allSameOpacity ? '' : 'hidden'}">%</span>
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="propBatchOpacityModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                ${isOpacityMixedMode ? '<option value="" disabled selected>-- Varios --</option>' : ''}
-                <option value="BYLAYER" ${s.allOpacityByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${isOpacityCustomMode ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Grosor (Múltiple) -->
-        <div class="flex items-center justify-between gap-2 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Grosor</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div id="propBatchWidthContainer" class="tooltip-bottom flex items-center justify-end w-[62px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-              <input type="text" id="propBatchWidthInput" value="${widthDisplay}" class="w-9 bg-transparent text-right outline-none border-0 ${widthColorClass} ${widthWeightClass} text-[11px] font-sans tabular-nums p-0 cursor-ew-resize focus:cursor-text">
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="propBatchWidthModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                ${isWidthMixedMode ? '<option value="" disabled selected>-- Varios --</option>' : ''}
-                <option value="BYLAYER" ${s.allWidthByLayer ? 'selected' : ''}>Por Capa</option>
-                ${widthPresetOptions}
-                <option value="CUSTOM" ${isWidthCustomMode && !strokeWidthPresets.includes(s.sharedWidth) ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
+        ${renderLayerRow({ selectId: 'propBatchLayerSelect', layerOptions })}
+        ${renderColorRow({
+          pickerId: 'propBatchColorPicker',
+          selectId: 'propBatchColorModeSelect',
+          hexColor: batchHexColor,
+          isByLayer: s.allColorByLayer,
+          isCustom: isColorCustomMode,
+          isMixed: isColorMixedMode,
+          unknownColor: !s.allSameColor,
+          unknownColorClass: colorQuestionClass,
+          tooltip: 'Cambiar color en lote'
+        })}
+        ${renderOpacityRow({
+          containerId: 'propBatchOpacityContainer',
+          inputId: 'propBatchOpacityInput',
+          percentId: 'propBatchOpacityPercent',
+          selectId: 'propBatchOpacityModeSelect',
+          inputType: 'text',
+          value: opacityDisplay,
+          textColorClass: opacityColorClass,
+          textWeightClass: opacityWeightClass,
+          hidePercent: !s.allSameOpacity,
+          isByLayer: s.allOpacityByLayer,
+          isCustom: isOpacityCustomMode,
+          isMixed: isOpacityMixedMode
+        })}
+        ${renderWidthRow({
+          containerId: 'propBatchWidthContainer',
+          inputId: 'propBatchWidthInput',
+          selectId: 'propBatchWidthModeSelect',
+          value: widthDisplay,
+          textColorClass: widthColorClass,
+          textWeightClass: widthWeightClass,
+          isByLayer: s.allWidthByLayer,
+          isCustomSelected: isWidthCustomMode && !strokeWidthPresets.includes(s.sharedWidth),
+          isMixed: isWidthMixedMode,
+          presetOptionsHtml: widthPresetOptions
+        })}
       </div>
     `;
 
@@ -286,7 +247,8 @@ export class PropertyBatchView {
       if (val === 'BYLAYER') {
         this.onDispatchCommand({ widthByLayer: true, baseStrokeWidth: undefined });
       } else if (val === 'CUSTOM') {
-        const num = parseFloat(batchWidthInput ? batchWidthInput.value : 1.0) || 1.0;
+        const parsed = batchWidthInput ? parseFloat(batchWidthInput.value) : NaN;
+        const num = Number.isFinite(parsed) ? parsed : 0;
         this.onDispatchCommand({ widthByLayer: false, baseStrokeWidth: num, strokeWidth: num });
       } else {
         const num = parseFloat(val);

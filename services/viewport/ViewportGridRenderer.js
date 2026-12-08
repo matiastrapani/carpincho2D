@@ -72,6 +72,7 @@ export class ViewportGridRenderer {
 
     this.gridGroup = new p.Group({ insert: false });
     this.gridGroup.name = 'gridGroup';
+    this.gridGroup.data = { isAuxiliary: true };
 
     const layer = targetLayer || p.project?.layers?.[CANVAS_LAYERS.DRAW];
     if (layer) {
@@ -95,7 +96,7 @@ export class ViewportGridRenderer {
 
     for (let x = startX; x <= endX; x += subStep) {
       const isMain = Math.abs(Math.round(x)) % mainStep === 0;
-      const line = new p.Path.Line(new p.Point(x, minY), new p.Point(x, maxY));
+      const line = new p.Path.Line({ from: [x, minY], to: [x, maxY], insert: false });
       line.strokeColor = isMain ? majorColor : minorColor;
       line.strokeWidth = (isMain ? majorWidthPx : minorWidthPx) / zoom;
       line.data = { type: isMain ? 'major' : 'minor' };
@@ -104,20 +105,20 @@ export class ViewportGridRenderer {
 
     for (let y = startY; y <= endY; y += subStep) {
       const isMain = Math.abs(Math.round(y)) % mainStep === 0;
-      const line = new p.Path.Line(new p.Point(minX, y), new p.Point(maxX, y));
+      const line = new p.Path.Line({ from: [minX, y], to: [maxX, y], insert: false });
       line.strokeColor = isMain ? majorColor : minorColor;
       line.strokeWidth = (isMain ? majorWidthPx : minorWidthPx) / zoom;
       line.data = { type: isMain ? 'major' : 'minor' };
       this.gridGroup.addChild(line);
     }
 
-    const axisX = new p.Path.Line(new p.Point(minX, 0), new p.Point(maxX, 0));
+    const axisX = new p.Path.Line({ from: [minX, 0], to: [maxX, 0], insert: false });
     axisX.strokeColor = axisXColor;
     axisX.strokeWidth = axisWidthPx / zoom;
     axisX.data = { type: 'axis' };
     this.gridGroup.addChild(axisX);
 
-    const axisY = new p.Path.Line(new p.Point(0, minY), new p.Point(0, maxY));
+    const axisY = new p.Path.Line({ from: [0, minY], to: [0, maxY], insert: false });
     axisY.strokeColor = axisYColor;
     axisY.strokeWidth = axisWidthPx / zoom;
     axisY.data = { type: 'axis' };

@@ -5,7 +5,8 @@
 export class CopyEntitiesCommand {
   constructor(cadService, entities = [], { tag = 'COPIAR', label = null, skipExecuteLog = false } = {}) {
     this.service = cadService;
-    this.entities = Array.isArray(entities) ? entities.filter(Boolean) : (entities ? [entities] : []);
+    const list = Array.isArray(entities) ? entities.filter(Boolean) : (entities ? [entities] : []);
+    this.entities = list.map((e) => this._resolveDomainEntity(e) || e);
     this.tag = tag;
     this.label = label;
     this.skipExecuteLog = Boolean(skipExecuteLog);
@@ -18,6 +19,11 @@ export class CopyEntitiesCommand {
   _resolvePaperItem(entityOrItem) {
     if (!entityOrItem) return null;
     return entityOrItem.paperItem || entityOrItem;
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   getDescription() {

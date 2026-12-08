@@ -4,7 +4,17 @@
  */
 
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { PropertyControls } from './PropertyControls.js';
+import {
+  escapeHtml,
+  buildLayerOptions,
+  buildWidthPresetOptions,
+  renderLayerRow,
+  renderColorRow,
+  renderOpacityRow,
+  renderWidthRow
+} from './PropertyViewHelpers.js';
 
 export class PropertySingleView {
   constructor({
@@ -33,21 +43,12 @@ export class PropertySingleView {
     this.getWidthTextColorClass = getWidthTextColorClass;
   }
 
-  _escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   render(container, entity) {
     const { strokeWidthPresets } = CAD_THEME.properties;
     const layerManager = this.runtime.layerManager;
     const propManager = this.runtime.propertyManager;
     const layers = layerManager ? Array.from(layerManager.layers.values()) : [];
-    const currentLayerId = entity.data?.layerId || '0';
+    const currentLayerId = entity.data?.layerId || DEFAULT_LAYER_ID;
     const entityName = entity.name || entity.data?.name || '';
 
     const isRaster = (this.paper?.Raster && entity instanceof this.paper.Raster)
@@ -75,90 +76,65 @@ export class PropertySingleView {
     const opacityColorClass = this.getOpacityTextColorClass(isOpacityByLayer);
     const widthColorClass = this.getWidthTextColorClass(isWidthByLayer, resolvedWidth);
 
-    const layerOptions = layers
-      .map((l) => `<option value="${this._escapeHtml(l.id)}" ${String(l.id) === String(currentLayerId) ? 'selected' : ''}>${this._escapeHtml(l.name)}</option>`)
-      .join('');
-
-    const widthPresetOptions = strokeWidthPresets.map((preset) => {
-      const label = preset === 0 ? '-' : preset.toFixed(1);
-      const selected = !isWidthByLayer && resolvedWidth === preset ? 'selected' : '';
-      return `<option value="${preset}" ${selected}>${label}</option>`;
-    }).join('');
+    const layerOptions = buildLayerOptions(layers, currentLayerId);
+    const widthPresetOptions = buildWidthPresetOptions(strokeWidthPresets, resolvedWidth, !isWidthByLayer);
 
     container.innerHTML = `
       <div class="pb-6">
-        <!-- Nombre -->
         <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
           <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Nombre</span>
-          <input type="text" id="propNameInput" value="${this._escapeHtml(entityName)}" placeholder="${this._escapeHtml(entity.type || 'Elemento')}" class="w-full bg-[#17171c] hover:bg-[#27272a] focus:bg-[#09090b] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none border-0 flex-1 min-w-0 transition-colors">
+          <input type="text" id="propNameInput" value="${escapeHtml(entityName)}" placeholder="${escapeHtml(entity.type || 'Elemento')}" class="w-full bg-[#17171c] hover:bg-[#27272a] focus:bg-[#09090b] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none border-0 flex-1 min-w-0 transition-colors">
         </div>
-
-        <!-- Capa -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Capa</span>
-          <div class="relative flex items-center flex-1 min-w-0">
-            <select id="propLayerSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-              ${layerOptions}
-            </select>
-          </div>
-        </div>
-
-        <!-- Color -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Color</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div class="tooltip-bottom flex items-center shrink-0" data-tooltip="Cambiar color">
-              <button type="button" id="propColorPicker" data-color="${hexColor}" style="background-color: ${hexColor}" class="w-[23px] h-[23px] rounded cursor-pointer border-0 outline-none p-0 shrink-0"></button>
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="propColorModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                <option value="BYLAYER" ${isColorByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${!isColorByLayer ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Opacidad -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Opacidad</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div id="propOpacityContainer" class="tooltip-bottom flex items-center justify-end w-[62px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-              <input type="number" id="propOpacityInput" min="0" max="100" value="${opacityPct}" class="w-9 bg-transparent text-right outline-none border-0 ${opacityColorClass} text-[11px] font-sans tabular-nums p-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none cursor-ew-resize focus:cursor-text">
-              <span class="text-[11px] ${opacityColorClass} font-sans tabular-nums ml-0.5 pointer-events-none">%</span>
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="propOpacityModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                <option value="BYLAYER" ${isOpacityByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${!isOpacityByLayer ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        ${!isRaster ? `
-          <!-- Grosor (Omitido para Imágenes) -->
-          <div class="flex items-center justify-between gap-2 w-full">
-            <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Grosor</span>
-            <div class="flex items-center flex-1 min-w-0 gap-1.5">
-              <div id="propWidthContainer" class="tooltip-bottom flex items-center justify-end w-[62px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-                <input type="text" id="propWidthInput" value="${formattedWidth}" class="w-9 bg-transparent text-right outline-none border-0 ${widthColorClass} text-[11px] font-sans tabular-nums p-0 cursor-ew-resize focus:cursor-text">
-              </div>
-              <div class="relative flex-1 min-w-0 flex items-center">
-                <select id="propWidthModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                  <option value="BYLAYER" ${isWidthByLayer ? 'selected' : ''}>Por Capa</option>
-                  ${widthPresetOptions}
-                  <option value="CUSTOM" ${!isWidthByLayer && !strokeWidthPresets.includes(resolvedWidth) ? 'selected' : ''}>Personalizado</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        ` : ''}
+        ${renderLayerRow({ selectId: 'propLayerSelect', layerOptions })}
+        ${renderColorRow({
+          pickerId: 'propColorPicker',
+          selectId: 'propColorModeSelect',
+          hexColor,
+          isByLayer: isColorByLayer
+        })}
+        ${renderOpacityRow({
+          containerId: 'propOpacityContainer',
+          inputId: 'propOpacityInput',
+          percentId: 'propOpacityPercent',
+          selectId: 'propOpacityModeSelect',
+          value: opacityPct,
+          textColorClass: opacityColorClass,
+          isByLayer: isOpacityByLayer
+        })}
+        ${!isRaster ? renderWidthRow({
+          containerId: 'propWidthContainer',
+          inputId: 'propWidthInput',
+          selectId: 'propWidthModeSelect',
+          value: formattedWidth,
+          textColorClass: widthColorClass,
+          isByLayer: isWidthByLayer,
+          isCustomSelected: !isWidthByLayer && !strokeWidthPresets.includes(resolvedWidth),
+          presetOptionsHtml: widthPresetOptions
+        }) : ''}
+        <div id="propEntityExtraSection"></div>
       </div>
     `;
 
+    this._renderEntityCustomSection(container, entity);
     PropertyControls.attachInputIsolation(container);
     this._attachEvents(container, entity);
+  }
+
+  _renderEntityCustomSection(container, entity) {
+    const extraSlot = container.querySelector('#propEntityExtraSection');
+    if (!extraSlot) return;
+
+    const domainEntity = entity?.renderPropertySection
+      ? entity
+      : (entity?.data?.entity?.renderPropertySection ? entity.data.entity : null);
+
+    if (domainEntity) {
+      domainEntity.renderPropertySection(extraSlot, {
+        runtime: this.runtime,
+        onDispatchCommand: this.onDispatchCommand,
+        onPreviewStateChange: this.onPreviewStateChange
+      });
+    }
   }
 
   _attachEvents(container, entity) {
@@ -173,12 +149,13 @@ export class PropertySingleView {
     const opacityModeSelect = container.querySelector('#propOpacityModeSelect');
     const opacityContainer = container.querySelector('#propOpacityContainer');
     const opacityInput = container.querySelector('#propOpacityInput');
+    const opacityPercent = container.querySelector('#propOpacityPercent');
 
     const widthModeSelect = container.querySelector('#propWidthModeSelect');
     const widthContainer = container.querySelector('#propWidthContainer');
     const widthInput = container.querySelector('#propWidthInput');
 
-    const activeLayer = this.getLayer(entity.data?.layerId || '0');
+    const activeLayer = this.getLayer(entity.data?.layerId || DEFAULT_LAYER_ID);
 
     nameInput?.addEventListener('change', (e) => {
       const rawName = e.target.value.trim();
@@ -259,9 +236,16 @@ export class PropertySingleView {
           this.onPreviewStateChange?.(true);
         }
         propManager.previewEntitiesProperty(entity, { opacity: val / 100 });
+        if (opacityModeSelect) {
+          PropertyControls.updateSelectValueSilently(opacityModeSelect, 'CUSTOM');
+        }
         if (opacityInput) {
           opacityInput.classList.remove('text-zinc-500');
           opacityInput.classList.add('text-white');
+        }
+        if (opacityPercent) {
+          opacityPercent.classList.remove('text-zinc-500');
+          opacityPercent.classList.add('text-white');
         }
       }
     });
@@ -272,7 +256,8 @@ export class PropertySingleView {
         const layerWidth = activeLayer?.strokeWidth !== undefined ? activeLayer.strokeWidth : 0;
         this.onDispatchCommand({ widthByLayer: true, baseStrokeWidth: undefined, strokeWidth: layerWidth }, entity);
       } else if (val === 'CUSTOM') {
-        const num = parseFloat(widthInput ? widthInput.value : 1.0) || 1.0;
+        const parsed = widthInput ? parseFloat(widthInput.value) : NaN;
+        const num = Number.isFinite(parsed) ? parsed : 0;
         this.onDispatchCommand({ widthByLayer: false, baseStrokeWidth: num, strokeWidth: num }, entity);
       } else {
         const num = parseFloat(val);

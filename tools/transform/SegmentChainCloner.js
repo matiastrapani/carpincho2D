@@ -2,6 +2,8 @@
  * tools/transform/SegmentChainCloner.js - Extracción y clonado de cadenas contiguas de aristas en modo edición
  */
 
+import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
+
 export class SegmentChainCloner {
   constructor(cadService, cadRuntime, selectionPhase) {
     this.service = cadService;
@@ -264,5 +266,96 @@ export class SegmentChainCloner {
       createdPaperItem.data.name = newName;
     }
     return this.service._resolveDomainEntity(createdPaperItem) || createdPaperItem;
+  }
+
+  cloneEntityDetached(sourceEnt, newName = null) {
+    const domain = this.service._resolveDomainEntity(sourceEnt);
+    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
+    if (isDomainWrapper) {
+      const cloned = domain.clone();
+      if (cloned && newName) {
+        cloned.name = newName;
+        if (cloned.data) cloned.data.name = newName;
+        if (cloned.paperItem) {
+          cloned.paperItem.selected = false;
+          cloned.paperItem.name = newName;
+          if (!cloned.paperItem.data) cloned.paperItem.data = {};
+          cloned.paperItem.data.name = newName;
+        }
+      }
+      return cloned;
+    }
+
+    const paperItem = sourceEnt?.paperItem || sourceEnt;
+    if (!paperItem || typeof paperItem.clone !== 'function') return null;
+    const clonedItem = paperItem.clone({ insert: false });
+    clonedItem.selected = false;
+    if (Array.isArray(clonedItem.segments)) clonedItem.segments.forEach((s) => { s.selected = false; });
+    if (clonedItem.data) {
+      delete clonedItem.data.entity;
+      delete clonedItem.data.controller;
+      if (
+        clonedItem.data.isImageEntity ||
+        paperItem.data?.controller instanceof ImageGripHelper ||
+        (this.paper?.Raster && clonedItem instanceof this.paper.Raster)
+      ) {
+        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.runtime?.layerManager);
+      }
+    }
+    if (newName) {
+      clonedItem.name = newName;
+      if (!clonedItem.data) clonedItem.data = {};
+      clonedItem.data.name = newName;
+    }
+    return clonedItem;
+  }
+
+  buildPreviewGhosts(hudLayer, itemsOrEntries = [], segmentChains = []) {
+    if (!hudLayer || (itemsOrEntries.length === 0 && segmentChains.length === 0)) return [];
+
+    const entityGhosts = itemsOrEntries
+      .map((entry) => {
+        const rawItem = entry?.paperItem || entry;
+        if (!rawItem || typeof rawItem.clone !== 'function') return null;
+        const ghost = rawItem.clone({ insert: false });
+        ghost.guide = true;
+        ghost.selected = false;
+        if (Array.isArray(ghost.segments)) ghost.segments.forEach((s) => { s.selected = false; });
+
+        if (rawItem.data?.origStrokeColor && ghost.strokeColor) {
+          ghost.strokeColor = rawItem.data.origStrokeColor;
+        }
+        if (rawItem.data?.origFillColor && ghost.fillColor) {
+          ghost.fillColor = rawItem.data.origFillColor;
+        }
+        if (rawItem.data?.origStrokeWidth !== undefined && ghost.strokeWidth !== undefined) {
+          ghost.strokeWidth = rawItem.data.origStrokeWidth;
+        }
+        if (rawItem.data?.origDashArray !== undefined && ghost.dashArray !== undefined) {
+          ghost.dashArray = Array.isArray(rawItem.data.origDashArray)
+            ? [...rawItem.data.origDashArray]
+            : rawItem.data.origDashArray;
+        }
+
+        ghost.data = { isAuxiliary: true };
+        hudLayer.addChild(ghost);
+        return ghost;
+      })
+      .filter(Boolean);
+
+    const segmentGhosts = segmentChains
+      .map((chain) => {
+        const proto = this.createEntityFromSegmentChain(chain);
+        const ghost = proto?.paperItem || proto;
+        if (!ghost) return null;
+        ghost.guide = true;
+        ghost.selected = false;
+        ghost.data = { isAuxiliary: true };
+        hudLayer.addChild(ghost);
+        return ghost;
+      })
+      .filter(Boolean);
+
+    return [...entityGhosts, ...segmentGhosts];
   }
 }

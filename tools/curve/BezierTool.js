@@ -26,11 +26,13 @@ export class BezierTool extends BaseTool {
     const { handle, symmetric, asymmetric, undo, close, finish } = CAD_CATALOG.tools.bezier.options;
 
     if (this.handleCtrl.isSettingHandle) {
+      const opts = [];
+      if (segCount > 1) {
       const modeOpt = this.handleCtrl.isAsymmetric ? asymmetric : symmetric;
-      return [
-        { ...modeOpt, active: true },
-        { ...undo, active: false }
-      ];
+        opts.push({ ...modeOpt, active: true });
+      }
+      opts.push({ ...undo, active: false });
+      return opts;
     }
 
     const options = [
@@ -69,6 +71,34 @@ export class BezierTool extends BaseTool {
     });
   }
 
+  _syncSegmentPreview(fromSeg, toPt) {
+    const hudLayer = this.getHudLayer();
+    const style = this.resolvePreviewStyle();
+    if (!this.previewLine) {
+      this.previewLine = new this.paper.Path({
+        segments: [
+          new this.paper.Segment(fromSeg.point.clone(), null, fromSeg.handleOut.clone()),
+          new this.paper.Segment(toPt.clone())
+        ],
+        guide: true,
+        data: { isAuxiliary: true },
+        insert: false
+      });
+    } else {
+      this.previewLine.segments[0].point.set(fromSeg.point.x, fromSeg.point.y);
+      this.previewLine.segments[0].handleOut.set(fromSeg.handleOut.x, fromSeg.handleOut.y);
+      this.previewLine.segments[1].point.set(toPt.x, toPt.y);
+      this.previewLine.segments[1].handleIn.set(0, 0);
+    }
+    Object.assign(this.previewLine, {
+      strokeColor: style.color,
+      strokeWidth: style.strokeWidth,
+      dashArray: style.dashArray,
+      opacity: style.opacity
+    });
+    if (this.previewLine.parent !== hudLayer) hudLayer.addChild(this.previewLine);
+  }
+
   _refreshPreviewFromMouse(shiftOverride = null) {
     const path = this.runtime.activePath;
     const cursorPt = this.runtime.lastMousePoint || this.lastCursorPoint;
@@ -90,7 +120,7 @@ export class BezierTool extends BaseTool {
       const lastPt = path.lastSegment.point;
       const pt = this._resolveNextPoint(cursorPt, isShift);
       this.runtime.hud.updateHUD(pt);
-      this.previewLine = this.syncLineGuide(this.previewLine, lastPt, pt);
+      this._syncSegmentPreview(path.lastSegment, pt);
       this.runtime.hud.updateFeedbackLabels(lastPt, pt);
     } else {
       if (cursorPt) this.runtime.hud.updateHUD(this._resolveNextPoint(cursorPt, isShift));
@@ -255,6 +285,10 @@ export class BezierTool extends BaseTool {
       excludeEntity: this.runtime.activePath
     });
 
+    if (this.previewLine) {
+      this.previewLine.remove();
+      this.previewLine = null;
+    }
     this.runtime.hud.clear();
     this.runtime.hud.updateHUD(dragPt);
     this.handleCtrl.onDragSegment(lastSeg, dragPt);
@@ -291,7 +325,15 @@ export class BezierTool extends BaseTool {
     this.runtime.activePath = null;
 
     if (path && path.segments && path.segments.length >= 2 && path.length >= 0.001) {
-      if (closed) path.closed = true;
+      if (closed) {
+        path.closed = true;
+        if (path.firstSegment && !path.firstSegment.handleOut.isZero()) {
+          path.firstSegment.handleIn = path.firstSegment.handleOut.multiply(-1);
+        }
+      } else {
+        path.firstSegment?.handleIn.set(0, 0);
+        path.lastSegment?.handleOut.set(0, 0);
+      }
       this.commitNewEntity(path, 'Curva');
       this.logTagged(logs.created({
         name: path.name || 'Curva',

@@ -6,7 +6,6 @@ import { BaseTransformTool } from './BaseTransformTool.js';
 import { SegmentChainCloner } from './SegmentChainCloner.js';
 import { CopyEntitiesCommand } from '../../services/commands/BatchTransformCommands.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
-import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class CopyTool extends BaseTransformTool {
@@ -148,89 +147,17 @@ export class CopyTool extends BaseTransformTool {
   }
 
   _cloneEntityDetached(sourceEnt, newName = null) {
-    const domain = this.service._resolveDomainEntity(sourceEnt);
-    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
-    if (isDomainWrapper) {
-      const cloned = domain.clone();
-      if (cloned && newName) {
-        cloned.name = newName;
-        if (cloned.paperItem) {
-          cloned.paperItem.name = newName;
-          if (!cloned.paperItem.data) cloned.paperItem.data = {};
-          cloned.paperItem.data.name = newName;
-        }
-      }
-      return cloned;
-    }
-
-    const paperItem = sourceEnt?.paperItem || sourceEnt;
-    if (!paperItem || typeof paperItem.clone !== 'function') return null;
-    const clonedItem = paperItem.clone(false);
-    clonedItem.remove();
-    if (clonedItem.data) {
-      delete clonedItem.data.entity;
-      if (
-        clonedItem.data.isImageEntity ||
-        clonedItem.data.controller instanceof ImageGripHelper ||
-        (this.paper?.Raster && clonedItem instanceof this.paper.Raster)
-      ) {
-        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.runtime?.layerManager);
-      }
-    }
-    if (newName) {
-      clonedItem.name = newName;
-      if (!clonedItem.data) clonedItem.data = {};
-      clonedItem.data.name = newName;
-    }
-    return clonedItem;
+    return this.chainCloner.cloneEntityDetached(sourceEnt, newName);
   }
 
   _buildPreviewGhosts() {
     this._clearPreviewGhosts();
-    const hudLayer = this.getHudLayer();
-    if (!hudLayer || (this.sourceEntities.length === 0 && this.sourceSegmentChains.length === 0)) return;
-
-    const entityGhosts = this.sourceEntities
-      .map((src) => {
-        const rawItem = src?.paperItem || src;
-        if (!rawItem || typeof rawItem.clone !== 'function') return null;
-        const ghost = rawItem.clone(false);
-        ghost.guide = true;
-        ghost.selected = false;
-
-        if (rawItem.data?.origStrokeColor && ghost.strokeColor) {
-          ghost.strokeColor = rawItem.data.origStrokeColor;
-        }
-        if (rawItem.data?.origFillColor && ghost.fillColor) {
-          ghost.fillColor = rawItem.data.origFillColor;
-        }
-        if (rawItem.data?.origStrokeWidth !== undefined && ghost.strokeWidth !== undefined) {
-          ghost.strokeWidth = rawItem.data.origStrokeWidth;
-        }
-        if (rawItem.data?.origDashArray !== undefined && ghost.dashArray !== undefined) {
-          ghost.dashArray = Array.isArray(rawItem.data.origDashArray) ? [...rawItem.data.origDashArray] : rawItem.data.origDashArray;
-        }
-
-        ghost.data = { isAuxiliary: true };
-        hudLayer.addChild(ghost);
-        return { ghost, originPos: rawItem.position.clone() };
-      })
-      .filter(Boolean);
-
-    const segmentGhosts = this.sourceSegmentChains
-      .map((chain) => {
-        const proto = this.chainCloner.createEntityFromSegmentChain(chain);
-        const ghost = proto?.paperItem || proto;
-        if (!ghost) return null;
-        ghost.guide = true;
-        ghost.selected = false;
-        ghost.data = { isAuxiliary: true };
-        hudLayer.addChild(ghost);
-        return { ghost, originPos: ghost.position.clone() };
-      })
-      .filter(Boolean);
-
-    this.previewItems = [...entityGhosts, ...segmentGhosts];
+    const ghosts = this.chainCloner.buildPreviewGhosts(
+      this.getHudLayer(),
+      this.sourceEntities,
+      this.sourceSegmentChains
+    );
+    this.previewItems = ghosts.map((ghost) => ({ ghost, originPos: ghost.position.clone() }));
   }
 
   _clearPreviewGhosts() {
@@ -289,11 +216,6 @@ export class CopyTool extends BaseTransformTool {
       this.runtime.hud?.updateFeedbackLabels?.(this.basePoint, pt, { color: rbColor });
     }
     return pt;
-  }
-
-  _buildUniqueCloneName(baseName) {
-    const cleanBase = String(baseName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
-    return this.runtime.generateNextEntityName(cleanBase);
   }
 
   _formatHighPrecision(value) {

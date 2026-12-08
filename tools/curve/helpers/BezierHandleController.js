@@ -32,7 +32,9 @@ export class BezierHandleController {
   applyVector(seg, handleVec) {
     if (!seg) return;
     seg.handleOut = handleVec;
-    if (!this.isAsymmetric) {
+    if (seg.index === 0) {
+      seg.handleIn.set(0, 0);
+    } else if (!this.isAsymmetric) {
       seg.handleIn = handleVec.multiply(-1);
     }
   }
@@ -44,7 +46,7 @@ export class BezierHandleController {
     this.tool.logTagged(logs.handleSet({
       coords: this.tool.formatCoords(outPt),
       length: seg.handleOut.length.toFixed(2),
-      asymmetric: this.isAsymmetric
+      asymmetric: seg.index > 0 && this.isAsymmetric
     }));
   }
 
@@ -126,10 +128,7 @@ export class BezierHandleController {
       const makeLine = () => new paperInst.Path.Line({
         from: [0, 0], to: [0, 0], guide: true, data: { isAuxiliary: true }, insert: false
       });
-      const makeDot = () => new paperInst.Path.Circle({
-        center: [0, 0], radius: 1, guide: true, data: { isAuxiliary: true }, insert: false
-      });
-      this._guides = { lineOut: makeLine(), lineIn: makeLine(), circleOut: makeDot(), circleIn: makeDot() };
+      this._guides = { lineOut: makeLine(), lineIn: makeLine() };
     }
     Object.values(this._guides).forEach((item) => {
       if (item.parent !== hudLayer) hudLayer.addChild(item);
@@ -142,28 +141,25 @@ export class BezierHandleController {
       return;
     }
     this._ensurePreviewItems();
-    const zoom = this.tool.paper.view.zoom || 1;
     const style = this.tool.resolvePreviewStyle();
-    const outPt = seg.point.add(seg.handleOut);
-    const inPt = seg.point.add(seg.handleIn);
-    const r = 3.5 / zoom;
-    const { lineOut, lineIn, circleOut, circleIn } = this._guides;
+    const { lineOut, lineIn } = this._guides;
 
-    [[lineOut, outPt], [lineIn, inPt]].forEach(([line, endPt]) => {
+    [
+      [lineOut, seg.handleOut],
+      [lineIn, seg.handleIn]
+    ].forEach(([line, vec]) => {
+      if (vec.isZero()) {
+        line.visible = false;
+        return;
+      }
+      const endPt = seg.point.add(vec);
+      line.visible = true;
       line.segments[0].point.set(seg.point.x, seg.point.y);
       line.segments[1].point.set(endPt.x, endPt.y);
       line.strokeColor = style.color;
       line.strokeWidth = style.strokeWidth;
       line.dashArray = style.dashArray;
       line.opacity = style.opacity;
-    });
-
-    [[circleOut, outPt], [circleIn, inPt]].forEach(([dot, pt]) => {
-      dot.position.set(pt.x, pt.y);
-      dot.bounds.width = r * 2;
-      dot.bounds.height = r * 2;
-      dot.fillColor = style.color;
-      dot.opacity = style.opacity;
     });
   }
 

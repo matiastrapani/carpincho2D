@@ -22,55 +22,58 @@ export class ViewportCameraAnimator {
     }
   }
 
-  applyMatrix(center, zoom) {
+  applyMatrix(center, zoom, { forceGrid = true } = {}) {
     const p = this.paper;
     if (!p?.view) return;
 
+    const cx = Number.isFinite(Number(center?.x)) ? Number(center.x) : 0;
+    const cy = Number.isFinite(Number(center?.y)) ? Number(center.y) : 0;
+    const numericZoom = Number(zoom);
+    const safeZoom = Math.max(0.05, Math.min(Number.isFinite(numericZoom) && numericZoom > 0 ? numericZoom : 1, 80));
+
     const viewSize = p.view.viewSize;
     const viewCenterPx = new p.Point(viewSize.width / 2, viewSize.height / 2);
+    const safeCenter = new p.Point(cx, cy);
 
     p.view.matrix = new p.Matrix()
       .translate(viewCenterPx)
-      .scale(zoom)
-      .translate(new p.Point(-center.x, -center.y));
+      .scale(safeZoom)
+      .translate(new p.Point(-cx, -cy));
 
-    this.manager.drawGrid(true);
-    this.manager._syncOverlaysAfterViewportChange(center);
+    this.manager.drawGrid(forceGrid);
+    this.manager._syncOverlaysAfterViewportChange(safeCenter);
   }
 
-  animateViewportTo(targetCenter, targetZoom) {
+  animateViewportTo(targetCenter, targetZoom, duration = 300) {
     const p = this.paper;
     if (!p?.view) return;
 
     this.cancelAnimation();
 
     const startCenter = p.view.center.clone();
-    const startZoom = p.view.zoom;
+    const rawStartZoom = Math.abs(Number(p.view.zoom));
+    const startZoom = Math.max(0.05, Math.min(Number.isFinite(rawStartZoom) && rawStartZoom > 0 ? rawStartZoom : 1, 80));
     const endCenter = new p.Point(Number(targetCenter.x), Number(targetCenter.y));
-    const endZoom = Number(targetZoom);
-    const startTime = performance.now();
-    const duration = 300;
+    const rawEndZoom = Number(targetZoom);
+    const endZoom = Math.max(0.05, Math.min(Number.isFinite(rawEndZoom) && rawEndZoom > 0 ? rawEndZoom : 1, 80));
+    let startTime = null;
 
     const animateStep = (time) => {
-      const elapsed = time - startTime;
-      const progress = Math.min(elapsed / duration, 1);
+      if (startTime === null) startTime = time;
+      const elapsed = Math.max(0, time - startTime);
+      const progress = duration > 0 ? Math.max(0, Math.min(elapsed / duration, 1)) : 1;
       const easeOut = 1 - Math.pow(1 - progress, 3);
 
       if (progress < 1) {
         const currentCenterX = startCenter.x + (endCenter.x - startCenter.x) * easeOut;
         const currentCenterY = startCenter.y + (endCenter.y - startCenter.y) * easeOut;
-        p.view.center = new p.Point(currentCenterX, currentCenterY);
-        p.view.zoom = startZoom + (endZoom - startZoom) * easeOut;
+        const currentZoom = startZoom * Math.pow(endZoom / startZoom, easeOut);
 
-        this.manager.drawGrid();
-        this.manager._syncOverlaysAfterViewportChange(p.view.center);
+        this.applyMatrix({ x: currentCenterX, y: currentCenterY }, currentZoom, { forceGrid: false });
         this.manager.zoomAnimationRequestId = requestAnimationFrame(animateStep);
       } else {
-        p.view.center = endCenter;
-        p.view.zoom = endZoom;
         this.manager.zoomAnimationRequestId = null;
-        this.manager.drawGrid(true);
-        this.manager._syncOverlaysAfterViewportChange(p.view.center);
+        this.applyMatrix(endCenter, endZoom, { forceGrid: true });
         p.view.update();
       }
     };
@@ -85,44 +88,15 @@ export class ViewportCameraAnimator {
     this.manager.previousViewState = null;
     this.cancelAnimation();
 
-    const targetCenter = new p.Point(0, 0);
+    const targetCenter = { x: 0, y: 0 };
     const targetZoom = 1.0;
 
     if (!animated) {
-      p.view.center = targetCenter;
-      p.view.zoom = targetZoom;
-      this.manager.drawGrid(true);
-      this.manager._syncOverlaysAfterViewportChange(targetCenter);
+      this.applyMatrix(targetCenter, targetZoom, { forceGrid: true });
       return;
     }
 
-    const startCenter = p.view.center.clone();
-    const startZoom = p.view.zoom;
-    const startTime = performance.now();
-    const duration = 400;
-
-    const animateZoom = (time) => {
-      const elapsed = time - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const easeOut = 1 - Math.pow(1 - progress, 3);
-
-      const currentCenterX = startCenter.x + (targetCenter.x - startCenter.x) * easeOut;
-      const currentCenterY = startCenter.y + (targetCenter.y - startCenter.y) * easeOut;
-      p.view.center = new p.Point(currentCenterX, currentCenterY);
-      p.view.zoom = startZoom + (targetZoom - startZoom) * easeOut;
-
-      if (progress < 1) {
-        this.manager.drawGrid();
-        this.manager._syncOverlaysAfterViewportChange(p.view.center);
-        this.manager.zoomAnimationRequestId = requestAnimationFrame(animateZoom);
-      } else {
-        this.manager.zoomAnimationRequestId = null;
-        this.manager.drawGrid(true);
-        this.manager._syncOverlaysAfterViewportChange(p.view.center);
-      }
-    };
-
-    this.manager.zoomAnimationRequestId = requestAnimationFrame(animateZoom);
+    this.animateViewportTo(targetCenter, targetZoom, 400);
   }
 
   resetView(animated = true) {

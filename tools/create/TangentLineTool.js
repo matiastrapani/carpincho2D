@@ -103,13 +103,13 @@ export class TangentLineTool extends BaseTool {
     this.runtime.hud.updateFeedbackLabels(null, null);
   }
 
-  _resolveTangentPair(rawPt, isShift = false, { cycleNext = false } = {}) {
+  _resolveTangentPair(rawPt, _isShift = false, { cycleDirection = 0 } = {}) {
     const tracker = this.tangentTracker;
     if (!tracker || !rawPt) return null;
 
     const snapOpts = (fromPt) => ({
       fromPoint: fromPt,
-      isShift
+      disableOrtho: true
     });
 
     let endPt = rawPt;
@@ -124,7 +124,7 @@ export class TangentLineTool extends BaseTool {
 
       lastSolved = TangentSolver.solveAllSteps(tracker, endPt, {
         commit: isFinalPass,
-        cycleNext: i === 0 && cycleNext
+        cycleDirection: i === 0 ? cycleDirection : 0
       });
 
       if (!lastSolved) {
@@ -232,7 +232,7 @@ export class TangentLineTool extends BaseTool {
     if (cursorPt) {
       const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
         fromPoint: origin,
-        isShift: Boolean(this.runtime.isShiftPressed)
+        disableOrtho: true
       });
       const vec = constrained.subtract(origin);
       if (vec.length >= 0.001) return vec;
@@ -272,13 +272,15 @@ export class TangentLineTool extends BaseTool {
     this.completeTool();
   }
 
-  cycleSolution() {
+  cycleSolution(direction = 1) {
     if (this.step !== 'track' || this.lastSolutionCount <= 1) return false;
     const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (!cursorPt) return false;
 
     this.runtime.hud.clear();
-    const pair = this._resolveTangentPair(cursorPt, Boolean(this.runtime.isShiftPressed), { cycleNext: true });
+    const pair = this._resolveTangentPair(cursorPt, false, {
+      cycleDirection: direction
+    });
     this._renderTrackPair(pair);
     this.paper.view.update();
     return true;
@@ -305,11 +307,6 @@ export class TangentLineTool extends BaseTool {
     const key = event.key || event.code;
     if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
       this.selectionHandler.closeMenu();
-      return true;
-    }
-    if (key === 'Tab' && this.step === 'track') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      this.cycleSolution();
       return true;
     }
     return super.onKeyDown(event);

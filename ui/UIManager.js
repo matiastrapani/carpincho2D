@@ -50,6 +50,17 @@ export class UIManager {
   closeAllFlyouts() {
     this.toolFlyoutController?.closeAllFlyouts();
   }
+
+  syncToolCursor(cursorMode, canvasElement = null) {
+    if (typeof document !== 'undefined' && document.body?.style?.cursor) {
+      document.body.style.cursor = '';
+    }
+
+    const canvas = canvasElement || (typeof document !== 'undefined' ? document.getElementById('cadCanvas') : null);
+    if (canvas) {
+      canvas.className = `tool-${cursorMode}`;
+    }
+  }
   
   syncActiveToolUI(toolName) {
     this.snapControlsController?.syncActiveToolUI(toolName);

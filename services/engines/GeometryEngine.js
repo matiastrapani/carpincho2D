@@ -20,7 +20,7 @@ export class GeometryEngine {
 
   divideEntityByCount(entity, count, renderBezierFn, options = {}) {
     const paperItem = entity?.paperItem || entity || null;
-    const domainEntity = entity?.data?.entity || (entity?.paperItem ? entity : null);
+    const domainEntity = this.service._resolveDomainEntity?.(entity) || entity?.data?.entity || (entity?.paperItem ? entity : null);
     const totalLen = domainEntity?.length ?? paperItem?.length ?? 0;
 
     if (!paperItem || count < 2 || !totalLen) return [];
@@ -47,7 +47,7 @@ export class GeometryEngine {
 
   divideEntityByDistance(entity, distance, renderBezierFn, options = {}, customStartPt = null) {
     const paperItem = entity?.paperItem || entity || null;
-    const domainEntity = entity?.data?.entity || (entity?.paperItem ? entity : null);
+    const domainEntity = this.service._resolveDomainEntity?.(entity) || entity?.data?.entity || (entity?.paperItem ? entity : null);
     const totalLen = domainEntity?.length ?? paperItem?.length ?? 0;
 
     if (!paperItem || distance <= 0 || !totalLen) return [];

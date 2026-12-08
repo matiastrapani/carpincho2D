@@ -101,14 +101,15 @@ export class TangentSolver {
    * Calcula todas las soluciones tangentes hacia `targetPoint`, ordenadas por continuidad
    * respecto a la rama activa. `branchOffset` permite ciclar con Tab entre soluciones.
    */
-  static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
+  static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false, cycleDirection = 0 } = {}) {
     if (!tracker?.entity || !targetPoint) return null;
+    const dir = cycleDirection !== 0 ? cycleDirection : (cycleNext ? 1 : 0);
 
     if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity) {
-      return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleNext });
+      return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
 
-    return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleNext });
+    return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleDirection: dir });
   }
 
   static solveStep(tracker, targetPoint) {
@@ -116,7 +117,7 @@ export class TangentSolver {
     return res ? res.active : null;
   }
 
-  static _solveCircleAnalyticAll(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
+  static _solveCircleAnalyticAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
     const circle = tracker.entity;
     const center = circle.position;
     const radius = getCircleRadius(circle);
@@ -155,14 +156,14 @@ export class TangentSolver {
       });
     }
 
-    if (cycleNext && ordered.length > 1) {
-      idx = (idx + 1) % ordered.length;
+    if (cycleDirection !== 0 && ordered.length > 1) {
+      idx = ((idx + cycleDirection) % ordered.length + ordered.length) % ordered.length;
     }
 
     const chosen = ordered[idx];
     const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
 
-    if (commit || cycleNext) {
+    if (commit || cycleDirection !== 0) {
       tracker.lastAngle = chosen.angle;
       tracker.lastPoint = chosen.point.clone();
     }
@@ -245,7 +246,7 @@ export class TangentSolver {
     return 0.5 * (a + b);
   }
 
-  static _solvePathNumericAll(tracker, targetPoint, { commit = true, cycleNext = false } = {}) {
+  static _solvePathNumericAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
     const { curves, totalLength, closed } = this._collectCurvedSegments(tracker.entity);
     if (!curves.length) return null;
 
@@ -297,14 +298,14 @@ export class TangentSolver {
       });
     }
 
-    if (cycleNext && ordered.length > 1) {
-      idx = (idx + 1) % ordered.length;
+    if (cycleDirection !== 0 && ordered.length > 1) {
+      idx = ((idx + cycleDirection) % ordered.length + ordered.length) % ordered.length;
     }
 
     const chosen = ordered[idx];
     const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
 
-    if (commit || cycleNext) {
+    if (commit || cycleDirection !== 0) {
       tracker.lastOffset = chosen.offset;
       tracker.lastPoint = chosen.point.clone();
     }

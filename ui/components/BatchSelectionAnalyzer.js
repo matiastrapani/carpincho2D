@@ -3,6 +3,7 @@
  */
 
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
 export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer, getHexColor }) {
   const { defaultColor } = CAD_THEME.properties;
@@ -25,7 +26,8 @@ export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer,
   };
 
   for (const ent of selectedEntities) {
-    const entLayerId = String(ent.data?.layerId ?? '0');
+    const paperItem = ent.paperItem || ent;
+    const entLayerId = String(ent.data?.layerId ?? DEFAULT_LAYER_ID);
     if (state.sharedLayerId === null) {
       state.sharedLayerId = entLayerId;
     } else if (state.sharedLayerId !== entLayerId) {
@@ -41,7 +43,7 @@ export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer,
 
     const entColor = colorByLayer
       ? (layerOfEnt ? layerOfEnt.color : defaultColor)
-      : (ent.data?.origStrokeColor || ent.strokeColor || defaultColor);
+      : (ent.data?.origStrokeColor || paperItem.strokeColor || defaultColor);
     const hex = getHexColor(entColor);
 
     if (state.sharedColor === null) {
@@ -57,7 +59,7 @@ export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer,
 
     const entOp = opacityByLayer
       ? (layerOfEnt && layerOfEnt.opacity !== undefined ? layerOfEnt.opacity : 1)
-      : (ent.data?.origOpacity !== undefined ? ent.data.origOpacity : (ent.opacity !== undefined ? ent.opacity : 1));
+      : (ent.data?.origOpacity !== undefined ? ent.data.origOpacity : (paperItem.opacity !== undefined ? paperItem.opacity : 1));
 
     if (state.sharedOpacity === null) {
       state.sharedOpacity = entOp;

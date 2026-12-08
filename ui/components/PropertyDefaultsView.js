@@ -5,6 +5,14 @@
 
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { PropertyControls } from './PropertyControls.js';
+import {
+  buildLayerOptions,
+  buildWidthPresetOptions,
+  renderLayerRow,
+  renderColorRow,
+  renderOpacityRow,
+  renderWidthRow
+} from './PropertyViewHelpers.js';
 
 export class PropertyDefaultsView {
   constructor({
@@ -35,15 +43,6 @@ export class PropertyDefaultsView {
     this.SetActiveLayerCommandClass = SetActiveLayerCommandClass;
   }
 
-  _escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   render(container) {
     const { strokeWidthPresets } = CAD_THEME.properties;
     const layerManager = this.runtime.layerManager;
@@ -66,78 +65,40 @@ export class PropertyDefaultsView {
     const opacityColorClass = this.getOpacityTextColorClass(isOpacityByLayer);
     const widthColorClass = this.getWidthTextColorClass(isWidthByLayer, resolvedWidth);
 
-    const layerOptions = layers
-      .map((l) => `<option value="${this._escapeHtml(l.id)}" ${String(l.id) === String(activeLayerId) ? 'selected' : ''}>${this._escapeHtml(l.name)}</option>`)
-      .join('');
-
-    const widthPresetOptions = strokeWidthPresets.map((preset) => {
-      const label = preset === 0 ? '-' : preset.toFixed(1);
-      const selected = !isWidthByLayer && resolvedWidth === preset ? 'selected' : '';
-      return `<option value="${preset}" ${selected}>${label}</option>`;
-    }).join('');
+    const layerOptions = buildLayerOptions(layers, activeLayerId);
+    const widthPresetOptions = buildWidthPresetOptions(strokeWidthPresets, resolvedWidth, !isWidthByLayer);
 
     container.innerHTML = `
       <div class="pb-6">
-
-        <!-- Capa Activa -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Capa</span>
-          <div class="relative flex items-center flex-1 min-w-0">
-            <select id="defLayerSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-              ${layerOptions}
-            </select>
-          </div>
+        <div class="mt-2">
+          ${renderLayerRow({ selectId: 'defLayerSelect', layerOptions })}
         </div>
-
-        <!-- Color -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Color</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div class="tooltip-bottom flex items-center shrink-0" data-tooltip="Cambiar color">
-              <button type="button" id="defColorPicker" data-color="${hexColor}" style="background-color: ${hexColor}" class="w-[23px] h-[23px] rounded cursor-pointer border-0 outline-none p-0 shrink-0"></button>
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="defColorSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                <option value="BYLAYER" ${isColorByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${!isColorByLayer ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Opacidad -->
-        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Opacidad</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div id="defOpacityContainer" class="tooltip-bottom flex items-center justify-end w-[50px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-              <input type="number" id="defOpacityInput" min="0" max="100" value="${defOpacityPct}" class="w-9 bg-transparent text-right outline-none border-0 ${opacityColorClass} text-[11px] font-sans tabular-nums p-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none cursor-ew-resize focus:cursor-text">
-              <span class="text-[11px] ${opacityColorClass} font-sans tabular-nums ml-0.5 pointer-events-none">%</span>
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="defOpacityModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                <option value="BYLAYER" ${isOpacityByLayer ? 'selected' : ''}>Por Capa</option>
-                <option value="CUSTOM" ${!isOpacityByLayer ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Grosor -->
-        <div class="flex items-center justify-between gap-2 w-full">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Grosor</span>
-          <div class="flex items-center flex-1 min-w-0 gap-1.5">
-            <div id="defWidthContainer" class="tooltip-bottom flex items-center justify-end w-[50px] shrink-0 bg-[#17171c] hover:bg-[#27272a] text-[11px] px-2 py-1 rounded cursor-ew-resize border-0 outline-none transition-colors" data-tooltip="Haz clic para editar o arrastra">
-              <input type="text" id="defWidthInput" value="${defWidthFormatted}" class="w-9 bg-transparent text-right outline-none border-0 ${widthColorClass} text-[11px] font-sans tabular-nums p-0 cursor-ew-resize focus:cursor-text">
-            </div>
-            <div class="relative flex-1 min-w-0 flex items-center">
-              <select id="defWidthModeSelect" class="w-full bg-[#17171c] hover:bg-[#27272a] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none cursor-pointer appearance-none pr-5">
-                <option value="BYLAYER" ${isWidthByLayer ? 'selected' : ''}>Por Capa</option>
-                ${widthPresetOptions}
-                <option value="CUSTOM" ${!isWidthByLayer && !strokeWidthPresets.includes(resolvedWidth) ? 'selected' : ''}>Personalizado</option>
-              </select>
-            </div>
-          </div>
-        </div>
+        ${renderColorRow({
+          pickerId: 'defColorPicker',
+          selectId: 'defColorSelect',
+          hexColor,
+          isByLayer: isColorByLayer
+        })}
+        ${renderOpacityRow({
+          containerId: 'defOpacityContainer',
+          inputId: 'defOpacityInput',
+          selectId: 'defOpacityModeSelect',
+          boxWidthClass: 'w-[50px]',
+          value: defOpacityPct,
+          textColorClass: opacityColorClass,
+          isByLayer: isOpacityByLayer
+        })}
+        ${renderWidthRow({
+          containerId: 'defWidthContainer',
+          inputId: 'defWidthInput',
+          selectId: 'defWidthModeSelect',
+          boxWidthClass: 'w-[50px]',
+          value: defWidthFormatted,
+          textColorClass: widthColorClass,
+          isByLayer: isWidthByLayer,
+          isCustomSelected: !isWidthByLayer && !strokeWidthPresets.includes(resolvedWidth),
+          presetOptionsHtml: widthPresetOptions
+        })}
       </div>
     `;
 

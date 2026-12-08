@@ -3,7 +3,7 @@
  * Motor topológico de recortes (Trim individual y por recuadro) sobre entidades vectoriales.
  */
 
-import { TrimCommand, BatchTrimCommand } from '../commands/cadCommands.js';
+import { TrimCommand, BatchTrimCommand } from '../commands/EditCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import {
@@ -201,7 +201,7 @@ export class TrimEngine {
       segPath.closed = false;
       segPath.data.layerId = layerId;
 
-      return segPath;
+      return this.service._resolveDomainEntity?.(segPath) || segPath;
     });
   }
 

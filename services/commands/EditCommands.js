@@ -156,8 +156,11 @@ export class TrimCommand {
     });
 
     this.service.restoreEntity(origDomain);
+    const origPaperItem = _resolvePaperItem(origDomain);
     if (this.originalIndex !== -1 && this.originalIndex < this.service.entities.length) {
-      const currentIdx = this.service.entities.indexOf(origDomain);
+      const currentIdx = this.service.entities.findIndex(
+        (e) => e === origDomain || (origPaperItem && _resolvePaperItem(e) === origPaperItem)
+      );
       if (currentIdx !== -1 && currentIdx !== this.originalIndex) {
         this.service.entities.splice(currentIdx, 1);
         this.service.entities.splice(this.originalIndex, 0, origDomain);
@@ -179,7 +182,7 @@ export class TrimCommand {
 export class ExtendCommand {
   constructor(cadService, path, initialSegments, finalSegments) {
     this.service = cadService;
-    this.path = path;
+    this.path = _resolveDomainEntity(path) || path;
     this.initialSegments = initialSegments;
     this.finalSegments = finalSegments;
   }

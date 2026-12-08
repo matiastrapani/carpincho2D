@@ -6,7 +6,6 @@ import { BaseTransformTool, hasExceededDragHold } from './BaseTransformTool.js';
 import { MixedDragSession } from '../select/MixedDragSession.js';
 import { TransformEntityCommand } from '../../services/commands/TransformCommands.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
-import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class MoveTool extends BaseTransformTool {
   constructor(cadService, cadRuntime) {
@@ -46,16 +45,6 @@ export class MoveTool extends BaseTransformTool {
       this.refreshCursorMode();
       this.selectionPhase.refreshSelectionVisuals();
     }
-  }
-
-  _resolveRectDomain(ent) {
-    if (!ent) return null;
-    const domain =
-      (ent.type === 'rectangle' ? ent : null) ||
-      ent.data?.entity ||
-      ent.paperItem?.data?.entity ||
-      null;
-    return domain?.type === 'rectangle' && typeof domain.beginRectEdit === 'function' ? domain : null;
   }
 
   _beginRectEditSessions(startPt) {
@@ -187,10 +176,9 @@ export class MoveTool extends BaseTransformTool {
 
     const { rectEnt, mode } = this._rectEditEntries[0];
     const editSession = rectEnt?._editSession;
-    const hudLayer = this.getHudLayer();
     const paperInst = this.paper;
 
-    if (!editSession || !hudLayer || !paperInst) {
+    if (!editSession || !paperInst) {
       this._clearSubElementDisplacementBand();
       return;
     }
@@ -219,32 +207,12 @@ export class MoveTool extends BaseTransformTool {
       return;
     }
 
-    const zoom = paperInst.view?.zoom || 1;
-    const strokeWidth = (CAD_THEME.rubberBand?.strokeWidthPx ?? 1) / zoom;
-    const dashArray = (CAD_THEME.rubberBand?.dashArrayPx || [6, 4]).map((v) => v / zoom);
-    const strokeColor = this.runtime.hud?.resolveSelectionRubberBandColor?.() ||
-      CAD_THEME.rubberBand?.strokeColor ||
-      CAD_THEME.properties.customFallbackColor;
-
-    if (!this._subElementDisplacementBand) {
-      const line = new paperInst.Path.Line({
-        from: fromPt,
-        to: toPt,
-        strokeColor,
-        strokeWidth,
-        dashArray,
-        data: { isAuxiliary: true },
-        insert: false
-      });
-      hudLayer.addChild(line);
-      this._subElementDisplacementBand = line;
-    } else {
-      this._subElementDisplacementBand.segments[0].point = fromPt;
-      this._subElementDisplacementBand.segments[1].point = toPt;
-      this._subElementDisplacementBand.strokeColor = new paperInst.Color(strokeColor);
-      this._subElementDisplacementBand.strokeWidth = strokeWidth;
-      this._subElementDisplacementBand.dashArray = dashArray;
+    const strokeColor = this._resolveSelectionGuideColor();
+    const synced = this.syncLineGuide(this._subElementDisplacementBand, fromPt, toPt, { valid: true });
+    if (strokeColor) {
+      synced.strokeColor = strokeColor;
     }
+    this._subElementDisplacementBand = synced;
   }
 
   _getSingleEdgeNormalDir() {

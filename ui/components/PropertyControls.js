@@ -6,7 +6,16 @@
 export class PropertyControls {
   static _listenersAttached = false;
 
+  static pruneOrphanDropdowns() {
+    document.querySelectorAll('.cad-custom-dropdown').forEach((d) => {
+      if (d._triggerEl && !d._triggerEl.isConnected) {
+        d.remove();
+      }
+    });
+  }
+
   static closeAllDropdowns() {
+    PropertyControls.pruneOrphanDropdowns();
     document.querySelectorAll('.cad-custom-dropdown').forEach((d) => d.classList.add('hidden'));
   }
 
@@ -69,11 +78,7 @@ export class PropertyControls {
     if (!container) return;
 
     // Eliminar dropdowns flotantes cuyos botones disparadores ya no estén en el DOM
-    document.querySelectorAll('.cad-custom-dropdown').forEach((d) => {
-      if (d._triggerEl && !d._triggerEl.isConnected) {
-        d.remove();
-      }
-    });
+    PropertyControls.pruneOrphanDropdowns();
 
     container.querySelectorAll('select').forEach((select) => {
       if (select.dataset.customized) return;

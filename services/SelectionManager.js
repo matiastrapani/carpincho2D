@@ -1,7 +1,7 @@
 /**
  * services/SelectionManager.js - Gestor del estado de selección de entidades, nodos y tiradores
  */
-import { DeleteCommand } from './commands/cadCommands.js';
+import { DeleteCommand } from './commands/TransformCommands.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
 
@@ -56,7 +56,7 @@ export class SelectionManager {
   }
 
   _getPaper() {
-    return this._getRuntime()?.paper || this.service?.runtime?.paper || null;
+    return this.service?.paper || this._getRuntime()?.paper || this.service?.runtime?.paper || null;
   }
 
   _resolveDomain(entityOrItem) {
@@ -182,7 +182,7 @@ export class SelectionManager {
     const selectable = entities.filter((ent) => {
       const domain = this._resolveEntity(ent);
       const paperItem = this._resolvePaperItem(domain);
-      if (!domain || !paperItem || !paperItem.visible) return false;
+      if (!domain || !paperItem || !paperItem.parent) return false;
       return this._isEntityInteractive(domain);
     });
 
@@ -621,7 +621,12 @@ export class SelectionManager {
 
   purgeLayerSelection(layerId) {
     const idStr = String(layerId);
-    this._purgeByPredicate((ent) => Boolean(ent && String(ent.data?.layerId || DEFAULT_LAYER_ID) !== idStr));
+    this._purgeByPredicate((ent) => {
+      if (!ent) return false;
+      const domain = this._resolveDomain(ent);
+      const entLayerId = domain ? domain.layerId : String(ent.data?.layerId || DEFAULT_LAYER_ID);
+      return entLayerId !== idStr;
+    });
   }
 
   purgeEntitiesSelection(entities) {

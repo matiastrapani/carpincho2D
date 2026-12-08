@@ -3,6 +3,7 @@
  */
 
 import { CANVAS_LAYERS } from '../config/cadConstants.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 const ENTITY_LENGTH_EPSILON = 0.001;
 
@@ -24,7 +25,18 @@ export class EntityRegistryManager {
     if (entityOrItem.paperItem) return entityOrItem;
     if (entityOrItem.data?.entity) return entityOrItem.data.entity;
     const p = this.service._getPaper?.();
-    if (p?.Item && entityOrItem instanceof p.Item) return entityOrItem;
+    if (p?.Item && entityOrItem instanceof p.Item) {
+      const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
+      const inferredType = entityOrItem.data?.isImageEntity
+        ? 'image'
+        : (entityOrItem.data?.isPointEntity ? 'point' : 'path');
+      return new BaseEntity(entityOrItem, {
+        paper: p,
+        layerManager,
+        layerId: entityOrItem.data?.layerId,
+        type: inferredType
+      });
+    }
     return null;
   }
 
@@ -77,14 +89,10 @@ export class EntityRegistryManager {
 
     this.service.selectionManager.purgeEntitiesSelection([domainEntity || paperItem]);
 
-    if (domainEntity) {
-      if (dispose && typeof domainEntity.dispose === 'function') {
-        domainEntity.dispose();
-      } else if (typeof domainEntity.removeFromCanvas === 'function') {
-        domainEntity.removeFromCanvas();
-      } else if (typeof paperItem?.remove === 'function') {
-        paperItem.remove();
-      }
+    if (domainEntity && dispose && typeof domainEntity.dispose === 'function') {
+      domainEntity.dispose();
+    } else if (domainEntity && typeof domainEntity.removeFromCanvas === 'function') {
+      domainEntity.removeFromCanvas();
     } else if (typeof paperItem?.remove === 'function') {
       paperItem.remove();
     }
@@ -111,19 +119,13 @@ export class EntityRegistryManager {
       || layerManager?.getActiveLayer?.()?.id
       || null;
     if (effectiveLayerId && layerManager) {
-      const target = paperItem || domainEntity;
+      const target = domainEntity || paperItem;
       if (typeof layerManager.assignEntityToLayer === 'function') {
         layerManager.assignEntityToLayer(target, effectiveLayerId);
-      } else if (typeof domainEntity.setLayer === 'function') {
-        domainEntity.setLayer(effectiveLayerId);
       }
     } else {
       const fallbackLayer = this.service.runtime?.drawLayer || this.service._getPaper().project?.layers?.[CANVAS_LAYERS.DRAW];
-      if (typeof domainEntity.restoreToLayer === 'function') {
-        domainEntity.restoreToLayer(layerManager, fallbackLayer);
-      } else if (paperItem && fallbackLayer && paperItem.parent !== fallbackLayer) {
-        fallbackLayer.addChild(paperItem);
-      }
+      domainEntity.restoreToLayer(layerManager, fallbackLayer);
     }
 
     if (!this.isEntityRegistered(domainEntity, paperItem)) {

@@ -175,6 +175,25 @@ export class BaseTransformTool extends BaseTool {
     return resolved || rawPoint;
   }
 
+  _resolveRectDomain(ent) {
+    if (!ent) return null;
+    const domain =
+      (ent.type === 'rectangle' ? ent : null) ||
+      ent.data?.entity ||
+      ent.paperItem?.data?.entity ||
+      null;
+    return domain?.type === 'rectangle' && typeof domain.beginRectEdit === 'function' ? domain : null;
+  }
+
+  _formatHighPrecision(value) {
+    const clean = Math.abs(value) < 1e-10 ? 0 : value;
+    return String(Number(clean.toFixed(8)));
+  }
+
+  _resolveSelectionGuideColor() {
+    return this.runtime.hud?.resolveSelectionRubberBandColor?.() || null;
+  }
+
   _resolveTargetPoint(rawPoint, isShift = false, { updateHud = true } = {}) {
     const resolved = this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint: this.basePoint,

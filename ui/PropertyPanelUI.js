@@ -3,7 +3,7 @@
  * Maneja estados de selección (Sin selección, Selección única y Selección múltiple) con Undo/Redo.
  */
 
-import { UpdateEntityPropertyCommand, UpdateDefaultSettingsCommand } from '../services/commands/cadCommands.js';
+import { UpdateEntityPropertyCommand, UpdateDefaultSettingsCommand } from '../services/commands/StyleCommands.js';
 import { SetActiveLayerCommand } from '../services/commands/LayerCommands.js';
 import { PropertyControls } from './components/PropertyControls.js';
 import { PropertyColorHandler } from './components/PropertyColorHandler.js';
@@ -206,14 +206,18 @@ export class PropertyPanelUI {
         oldStateObj = targets.map((ent) => {
           const singleOld = {};
           Object.keys(newStateObj).forEach((key) => {
-            singleOld[key] = ent.data?.[key] !== undefined ? ent.data[key] : ent[key];
+            singleOld[key] = ent.data?.[key] !== undefined
+              ? ent.data[key]
+              : (ent[key] !== undefined ? ent[key] : ent.paperItem?.[key]);
           });
           return singleOld;
         });
       } else {
         oldStateObj = {};
         Object.keys(newStateObj).forEach((key) => {
-          oldStateObj[key] = targets[0].data?.[key] !== undefined ? targets[0].data[key] : targets[0][key];
+          oldStateObj[key] = targets[0].data?.[key] !== undefined
+            ? targets[0].data[key]
+            : (targets[0][key] !== undefined ? targets[0][key] : targets[0].paperItem?.[key]);
         });
       }
     }

@@ -179,7 +179,7 @@ export class IOService {
 
       raster.data.baseOpacity = raster.opacity;
       raster.data.controller = new ImageGripHelper(raster, layerManager);
-      const imageEntity = raster;
+      const imageEntity = cadService._resolveDomainEntity?.(raster) || raster;
 
       cadService.executeCommand(new AddEntityCommand(cadService, imageEntity));
       layerManager?.syncZOrder?.();
@@ -297,7 +297,7 @@ export class IOService {
             ent.remove();
             return;
           }
-          const domainEntity = ent?.data?.entity || (ent?.paperItem ? ent : null) || ent;
+          const domainEntity = cadService._resolveDomainEntity?.(ent) || ent;
           importedEntities.push(domainEntity);
         };
 

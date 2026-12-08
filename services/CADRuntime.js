@@ -43,7 +43,9 @@ import { CANVAS_LAYERS } from '../config/cadConstants.js';
 export class CADRuntime {
   constructor(canvasId, service, paperInstance = null) {
     // 1. Referencias al DOM, Paper.js y Servicio Core
-    this.canvasElement = document.getElementById(canvasId);
+    this.canvasElement = typeof canvasId === 'string'
+      ? (typeof document !== 'undefined' ? document.getElementById(canvasId) : null)
+      : (canvasId || null);
     this.paper = paperInstance || service?.paper || null;
     if (!this.paper) {
       throw new Error('CADRuntime requiere una instancia válida de Paper.js.');
@@ -266,16 +268,9 @@ export class CADRuntime {
     const toolName = toolNameOverride || this.currentToolMode;
     const targetTool = this.toolManager?.tools?.[toolName] || null;
     const isPanMode = toolName === 'pan';
+    const cursorMode = isPanMode ? 'pan' : (targetTool?.getCursorMode?.(toolName) || 'draw');
 
-    if (document.body?.style?.cursor) {
-      document.body.style.cursor = '';
-    }
-
-    const canvas = this.canvasElement || document.getElementById('cadCanvas');
-    if (canvas) {
-      const cursorMode = isPanMode ? 'pan' : (targetTool?.getCursorMode?.(toolName) || 'draw');
-      canvas.className = `tool-${cursorMode}`;
-    }
+    this.uiManager?.syncToolCursor?.(cursorMode, this.canvasElement);
   }
 
   // Selección de herramienta con registro automático en consola
@@ -443,6 +438,7 @@ export class CADRuntime {
   resolveConstrainedPoint(rawPoint, {
     fromPoint = null,
     isShift = false,
+    disableOrtho = false,
     excludeEntity = null,
     ignoreEntities = null,
     ignoreSegments = null,
@@ -452,7 +448,7 @@ export class CADRuntime {
     osnapMode = null,
     selfEndpointEntity = null
   } = {}) {
-    const effectiveOrtho = Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift);
+    const effectiveOrtho = !disableOrtho && (Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift));
     const hasOrigin = Boolean(fromPoint);
 
     const osnapOptions = {};
@@ -746,8 +742,8 @@ export class CADRuntime {
   }
 
   cleanup() {
-    if (this.cadUI && typeof this.cadUI.cleanup === 'function') {
-      this.cadUI.cleanup();
+    if (this.uiManager && typeof this.uiManager.cleanup === 'function') {
+      this.uiManager.cleanup();
     }
 
     if (this.consoleManager && typeof this.consoleManager.cleanup === 'function') {

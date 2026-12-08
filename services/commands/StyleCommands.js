@@ -33,6 +33,7 @@ export class UpdateEntityPropertyCommand {
     let hasLayerChange = false;
 
     this.entities.forEach((entity, idx) => {
+      const visualItem = entity.paperItem || entity;
       if (!entity.data) entity.data = {};
       const entityState = Array.isArray(state) ? state[idx] : state;
       if (!entityState) return;
@@ -62,10 +63,10 @@ export class UpdateEntityPropertyCommand {
           entity.paperItem.data.name = nextName;
         }
       }
-      if (entityState.opacity !== undefined) entity.opacity = entityState.opacity;
-      if (entityState.origOpacity !== undefined && !entityState.opacityByLayer) entity.opacity = entityState.origOpacity;
-      if (entityState.strokeColor !== undefined) entity.strokeColor = entityState.strokeColor;
-      if (entityState.origStrokeColor !== undefined && !entityState.colorByLayer) entity.strokeColor = entityState.origStrokeColor;
+      if (entityState.opacity !== undefined) visualItem.opacity = entityState.opacity;
+      if (entityState.origOpacity !== undefined && !entityState.opacityByLayer) visualItem.opacity = entityState.origOpacity;
+      if (entityState.strokeColor !== undefined) visualItem.strokeColor = entityState.strokeColor;
+      if (entityState.origStrokeColor !== undefined && !entityState.colorByLayer) visualItem.strokeColor = entityState.origStrokeColor;
     });
 
     if (hasLayerChange && layerManager && typeof layerManager.syncZOrder === 'function') {

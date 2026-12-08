@@ -113,14 +113,18 @@ export class BitangentLineTool extends BaseTool {
     return null;
   }
 
-  _resolveTrackSolution(rawPt, isShift = false, { cycleNext = false } = {}) {
+  _resolveTrackSolution(rawPt, _isShift = false, { cycleDirection = 0 } = {}) {
     const tracker = this.tangentTracker;
     if (!tracker || !rawPt) return null;
 
     // 1. Prioridad a bitangencia cuando el cursor está sobre una segunda curva con solución válida
     const tol = 14 / (this.paper.view?.zoom || 1);
     const secondHit = TangentSolver.pickCurvedTargetAt(this.service, rawPt, tol, this.runtime.layerManager);
-    if (secondHit?.entity) {
+    const isSameCurveEntity = Boolean(
+      secondHit?.entity &&
+      this._resolvePaperItem(secondHit.entity) === this._resolvePaperItem(tracker.entity)
+    );
+    if (secondHit?.entity && !isSameCurveEntity) {
       const targetChanged = this.lastBitangentTarget !== secondHit.entity;
       if (targetChanged) {
         this.lastBitangentTarget = secondHit.entity;
@@ -138,8 +142,8 @@ export class BitangentLineTool extends BaseTool {
       if (bitan && bitan.total > 0) {
         this._setHoveredCurve(secondHit.entity);
         let idx = this.hasManualCycle ? (this.activeSolutionIndex % bitan.total) : bitan.defaultIndex;
-        if (cycleNext && bitan.total > 1) {
-          idx = (idx + 1) % bitan.total;
+        if (cycleDirection !== 0 && bitan.total > 1) {
+          idx = ((idx + cycleDirection) % bitan.total + bitan.total) % bitan.total;
           this.hasManualCycle = true;
         }
 
@@ -169,7 +173,7 @@ export class BitangentLineTool extends BaseTool {
 
       const solved = TangentSolver.solveAllSteps(tracker, discreteSnap.point, {
         commit: true,
-        cycleNext
+        cycleDirection
       });
       if (!solved) {
         return {
@@ -199,9 +203,9 @@ export class BitangentLineTool extends BaseTool {
     this.hasManualCycle = false;
     const endPt = this.runtime.resolveConstrainedPoint(rawPt, {
       fromPoint: tracker.lastPoint,
-      isShift
+      disableOrtho: true
     });
-    const solved = TangentSolver.solveAllSteps(tracker, endPt, { commit: true, cycleNext });
+    const solved = TangentSolver.solveAllSteps(tracker, endPt, { commit: true, cycleDirection });
     if (!solved) {
       return {
         mode: 'free',
@@ -327,13 +331,15 @@ export class BitangentLineTool extends BaseTool {
     this.completeTool();
   }
 
-  cycleSolution() {
+  cycleSolution(direction = 1) {
     if (this.step !== 'track' || this.lastSolutionCount <= 1) return false;
     const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     if (!cursorPt) return false;
 
     this.runtime.hud.clear();
-    const res = this._resolveTrackSolution(cursorPt, Boolean(this.runtime.isShiftPressed), { cycleNext: true });
+    const res = this._resolveTrackSolution(cursorPt, false, {
+      cycleDirection: direction
+    });
     this._renderTrackResult(res);
     this.paper.view.update();
     return true;
@@ -362,11 +368,6 @@ export class BitangentLineTool extends BaseTool {
     const key = event.key || event.code;
     if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
       this.selectionHandler.closeMenu();
-      return true;
-    }
-    if (key === 'Tab' && this.step === 'track') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      this.cycleSolution();
       return true;
     }
     return super.onKeyDown(event);

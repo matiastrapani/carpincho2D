@@ -223,6 +223,11 @@ export class DeleteCommand {
     return entityOrItem.paperItem || entityOrItem;
   }
 
+  _resolveDomainEntity(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+  }
+
   _getPaper() {
     return this.service?.runtime?.paper || null;
   }
@@ -278,7 +283,8 @@ export class DeleteCommand {
         const paperItem = this._resolvePaperItem(ent);
         if (!paperItem) return;
 
-        this.service.removeEntity(ent, { dispose: false });
+        const domain = this._resolveDomainEntity(ent) || ent;
+        this.service.removeEntity(domain, { dispose: false });
       });
     }
 
@@ -321,7 +327,8 @@ export class DeleteCommand {
       this.deleteData.entities.forEach((ent) => {
         const paperItem = this._resolvePaperItem(ent);
         if (!paperItem) return;
-        this.service.restoreEntity(ent);
+        const domain = this._resolveDomainEntity(ent) || ent;
+        this.service.restoreEntity(domain);
       });
     }
 

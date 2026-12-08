@@ -363,12 +363,20 @@ export class BaseTool {
     return this.cursorMode || 'draw';
   }  
 
-  // Captura solo la tecla ESC para salir
+  // Captura ESC para salir y Tab / Shift+Tab para ciclar soluciones si la herramienta lo soporta
   onKeyDown(event) {
     const key = event.key || event.code;
     if (key === 'Escape') {
       this.exitToSelect();
       return true;
+    }
+    if ((key === 'Tab' || event.code === 'Tab') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (typeof this.cycleSolution === 'function') {
+        const direction = event.shiftKey ? -1 : 1;
+        this.cycleSolution(direction);
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        return true;
+      }
     }
     return false;
   }

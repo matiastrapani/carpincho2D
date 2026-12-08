@@ -4,10 +4,10 @@
  */
 
 import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
-import { getCurveOffsetAtTime, isTrulyCurved } from './TangentMath.js';
+import { isTrulyCurved } from './TangentMath.js';
 
-const TWO_PI = Math.PI * 2;
 const EPS = 1e-6;
+const ZERO_TOL = 1e-9;
 
 export class BitangentSolver {
   static _resolvePaper(entity, cadService = null) {
@@ -26,6 +26,7 @@ export class BitangentSolver {
     if (!firstEntity || !secondEntity) return null;
     const ent1 = firstEntity.paperItem || firstEntity;
     const ent2 = secondEntity.paperItem || secondEntity;
+    if (ent1 === ent2) return null;
     const paperLib = this._resolvePaper(ent1, cadService);
 
     const isCircle1 = Boolean(ent1.data?.isCircleEntity);
@@ -33,7 +34,6 @@ export class BitangentSolver {
 
     let rawPairs = [];
     if (isCircle1 && isCircle2) {
-      if (ent1 === ent2) return null;
       rawPairs = this._solveCircleCircle(ent1, ent2, paperLib);
     } else if (isCircle1 && !isCircle2) {
       rawPairs = this._solveCirclePath(ent1, ent2, paperLib);
@@ -43,7 +43,7 @@ export class BitangentSolver {
         end: pair.start
       }));
     } else {
-      rawPairs = this._solvePathPath(ent1, ent2, ent1 === ent2);
+      rawPairs = this._solvePathPath(ent1, ent2, paperLib);
     }
 
     const validPairs = rawPairs.filter(
@@ -125,20 +125,59 @@ export class BitangentSolver {
       ? entity.children.filter((c) => c.curves?.length)
       : (entity.curves?.length ? [entity] : []);
 
-    const entries = [];
-    let accOffset = 0;
-
+    const evaluators = [];
     for (const path of paths) {
       for (const curve of path.curves) {
-        const len = curve.length || 0;
-        if (isTrulyCurved(curve)) {
-          entries.push({ curve, startOffset: accOffset, length: len });
-        }
-        accOffset += len;
+        if (!isTrulyCurved(curve)) continue;
+        evaluators.push(this._createBezierEvaluator(curve));
       }
     }
+    return evaluators;
+  }
 
-    return entries;
+  static _createBezierEvaluator(curve) {
+    const p0x = curve.point1.x;
+    const p0y = curve.point1.y;
+    const p1x = p0x + curve.handle1.x;
+    const p1y = p0y + curve.handle1.y;
+    const p3x = curve.point2.x;
+    const p3y = curve.point2.y;
+    const p2x = p3x + curve.handle2.x;
+    const p2y = p3y + curve.handle2.y;
+
+    const d1x = p1x - p0x;
+    const d1y = p1y - p0y;
+    const d2x = p2x - p1x;
+    const d2y = p2y - p1y;
+    const d3x = p3x - p2x;
+    const d3y = p3y - p2y;
+
+    const e1x = d2x - d1x;
+    const e1y = d2y - d1y;
+    const e2x = d3x - d2x;
+    const e2y = d3y - d2y;
+
+    return {
+      evalAt(t) {
+        const mt = 1 - t;
+        const mt2 = mt * mt;
+        const t2 = t * t;
+        const a = mt2 * mt;
+        const b = 3 * mt2 * t;
+        const c = 3 * mt * t2;
+        const d = t2 * t;
+        const mtt2 = 2 * mt * t;
+
+        return {
+          x: a * p0x + b * p1x + c * p2x + d * p3x,
+          y: a * p0y + b * p1y + c * p2y + d * p3y,
+          dx: 3 * (mt2 * d1x + mtt2 * d2x + t2 * d3x),
+          dy: 3 * (mt2 * d1y + mtt2 * d2y + t2 * d3y),
+          ddx: 6 * (mt * e1x + t * e2x),
+          ddy: 6 * (mt * e1y + t * e2y)
+        };
+      }
+    };
   }
 
   static _solveCirclePath(circle, pathEntity, paperLib) {
@@ -146,63 +185,59 @@ export class BitangentSolver {
     const radius = getCircleRadius(circle);
     if (radius <= EPS) return [];
 
-    const entries = this._collectCurvedSegments(pathEntity);
-    if (!entries.length) return [];
+    const evaluators = this._collectCurvedSegments(pathEntity);
+    if (!evaluators.length) return [];
 
     const results = [];
     const SAMPLES = 72;
 
-    // Para cada lado del círculo (+1 o -1), la recta tangente en t tiene distancia firmada == radius al centro
     for (const side of [1, -1]) {
-      const signedResidual = (curve, t) => {
-        const pt = curve.getPointAtTime(t);
-        const tan = curve.getTangentAtTime(t);
-        if (!pt || !tan) return NaN;
-        const tLen = Math.hypot(tan.x, tan.y);
+      const signedResidual = (ev, t) => {
+        const s = ev.evalAt(t);
+        const tLen = Math.hypot(s.dx, s.dy);
         if (tLen < EPS) return NaN;
-        const ux = tan.x / tLen;
-        const uy = tan.y / tLen;
-        // Normal unitaria (-uy, ux)
-        const signedDist = (center.x - pt.x) * (-uy) + (center.y - pt.y) * ux;
+        const ux = s.dx / tLen;
+        const uy = s.dy / tLen;
+        const signedDist = (center.x - s.x) * (-uy) + (center.y - s.y) * ux;
         return signedDist - side * radius;
       };
 
-      for (const { curve } of entries) {
+      for (const ev of evaluators) {
         let prevT = 0;
-        let prevF = signedResidual(curve, 0);
+        let prevF = signedResidual(ev, 0);
 
         for (let s = 1; s <= SAMPLES; s++) {
           const currT = s / SAMPLES;
-          const currF = signedResidual(curve, currT);
+          const currF = signedResidual(ev, currT);
 
           if (!Number.isNaN(prevF) && !Number.isNaN(currF) && prevF * currF <= 0) {
             let a = prevT;
             let b = currT;
             let fa = prevF;
-            for (let iter = 0; iter < 18; iter++) {
+            for (let iter = 0; iter < 22; iter++) {
               const mid = 0.5 * (a + b);
-              const fm = signedResidual(curve, mid);
-              if (Number.isNaN(fm) || Math.abs(fm) < 1e-8) {
+              const fm = signedResidual(ev, mid);
+              if (Number.isNaN(fm) || Math.abs(fm) < ZERO_TOL) {
                 a = b = mid;
                 break;
               }
-              if (fa * fm <= 0) {
-                b = mid;
-              } else {
-                a = mid;
-                fa = fm;
-              }
+              if (fa * fm <= 0) b = mid;
+              else { a = mid; fa = fm; }
             }
 
             const rootT = 0.5 * (a + b);
-            const ptOnPath = curve.getPointAtTime(rootT);
-            const tan = curve.getTangentAtTime(rootT);
-            if (ptOnPath && tan && tan.length > EPS) {
-              const u = tan.normalize();
-              const n = new paperLib.Point(-u.y, u.x);
-              const ptOnCircle = center.subtract(n.multiply(side * radius));
+            const st = ev.evalAt(rootT);
+            const tLen = Math.hypot(st.dx, st.dy);
+            if (tLen > EPS) {
+              const ux = st.dx / tLen;
+              const uy = st.dy / tLen;
+              const ptOnPath = new paperLib.Point(st.x, st.y);
+              const ptOnCircle = new paperLib.Point(
+                center.x - (-uy) * side * radius,
+                center.y - ux * side * radius
+              );
               if (!results.some((r) => r.start.getDistance(ptOnCircle) < 1e-2 && r.end.getDistance(ptOnPath) < 1e-2)) {
-                results.push({ start: ptOnCircle, end: ptOnPath.clone() });
+                results.push({ start: ptOnCircle, end: ptOnPath });
               }
             }
           }
@@ -216,71 +251,128 @@ export class BitangentSolver {
     return results;
   }
 
-  static _solvePathPath(ent1, ent2, sameEntity = false) {
-    const entries1 = this._collectCurvedSegments(ent1);
-    const entries2 = this._collectCurvedSegments(ent2);
-    if (!entries1.length || !entries2.length) return [];
+  static _refineNewton2D(ev1, ev2, t1Init, t2Init) {
+    let t1 = t1Init;
+    let t2 = t2Init;
 
-    const SAMPLES = 48;
-    const pts1 = [];
-    const pts2 = [];
+    for (let iter = 0; iter < 18; iter++) {
+      const s1 = ev1.evalAt(t1);
+      const s2 = ev2.evalAt(t2);
+      const rx = s2.x - s1.x;
+      const ry = s2.y - s1.y;
 
-    const sampleEntries = (entries, out) => {
-      entries.forEach((entry, idx) => {
-        for (let s = 0; s <= SAMPLES; s++) {
-          const t = s / SAMPLES;
-          const pt = entry.curve.getPointAtTime(t);
-          const tan = entry.curve.getTangentAtTime(t);
-          if (!pt || !tan || tan.length < EPS) continue;
-          out.push({
-            curveIdx: idx,
-            curve: entry.curve,
-            t,
-            offset: entry.startOffset + getCurveOffsetAtTime(entry.curve, t, entry.length),
-            pt,
-            u: tan.normalize()
-          });
-        }
-      });
+      const f1 = rx * s1.dy - ry * s1.dx;
+      const f2 = rx * s2.dy - ry * s2.dx;
+
+      const chordLen = Math.hypot(rx, ry);
+      const len1 = Math.hypot(s1.dx, s1.dy);
+      const len2 = Math.hypot(s2.dx, s2.dy);
+      if (chordLen < 1e-4 || len1 < EPS || len2 < EPS) return null;
+
+      const err1 = Math.abs(f1) / (chordLen * len1);
+      const err2 = Math.abs(f2) / (chordLen * len2);
+      if (err1 < 1e-6 && err2 < 1e-6) {
+        if (t1 < -1e-4 || t1 > 1 + 1e-4 || t2 < -1e-4 || t2 > 1 + 1e-4) return null;
+        return {
+          t1: Math.max(0, Math.min(1, t1)),
+          t2: Math.max(0, Math.min(1, t2))
+        };
+      }
+
+      const j11 = rx * s1.ddy - ry * s1.ddx;
+      const j12 = -(s1.dx * s2.dy - s1.dy * s2.dx);
+      const j22 = rx * s2.ddy - ry * s2.ddx;
+      const det = j11 * j22 - j12 * j12;
+      if (Math.abs(det) < 1e-14) return null;
+
+      let dt1 = (-f1 * j22 + f2 * j12) / det;
+      let dt2 = (-j11 * f2 + j12 * f1) / det;
+      const maxStep = Math.max(Math.abs(dt1), Math.abs(dt2));
+      if (maxStep > 0.15) {
+        const scale = 0.15 / maxStep;
+        dt1 *= scale;
+        dt2 *= scale;
+      }
+
+      t1 += dt1;
+      t2 += dt2;
+      if (t1 < -0.15 || t1 > 1.15 || t2 < -0.15 || t2 > 1.15) return null;
+    }
+
+    return null;
+  }
+
+  static _solvePathPath(ent1, ent2, paperLib) {
+    const evals1 = this._collectCurvedSegments(ent1);
+    const evals2 = this._collectCurvedSegments(ent2);
+    if (!evals1.length || !evals2.length) return [];
+
+    const SAMPLES = 36;
+    const buildGrid = (ev) => {
+      const grid = new Array(SAMPLES + 1);
+      for (let i = 0; i <= SAMPLES; i++) {
+        const t = i / SAMPLES;
+        const s = ev.evalAt(t);
+        grid[i] = { t, ...s, len: Math.hypot(s.dx, s.dy) };
+      }
+      return grid;
     };
 
-    sampleEntries(entries1, pts1);
-    sampleEntries(entries2, pts2);
+    const grids1 = evals1.map(buildGrid);
+    const grids2 = evals2.map(buildGrid);
+    const errGrid = Array.from({ length: SAMPLES + 1 }, () => new Float64Array(SAMPLES + 1));
 
     const results = [];
-    for (const a of pts1) {
-      for (const b of pts2) {
-        if (sameEntity && Math.abs(a.offset - b.offset) < 1e-1) continue;
-        const chord = b.pt.subtract(a.pt);
-        const dist = chord.length;
-        if (dist < 1e-3) continue;
+    for (let c1 = 0; c1 < evals1.length; c1++) {
+      const g1 = grids1[c1];
+      for (let c2 = 0; c2 < evals2.length; c2++) {
+        const g2 = grids2[c2];
 
-        const dir = chord.divide(dist);
-        const err1 = Math.abs(a.u.cross(dir));
-        const err2 = Math.abs(b.u.cross(dir));
-        if (err1 > 0.035 || err2 > 0.035) continue;
-
-        // Refinamiento alternado de proyección tangente (Gauss-Newton / alternancia)
-        let pA = a.pt.clone();
-        let pB = b.pt.clone();
-        for (let iter = 0; iter < 8; iter++) {
-          const locB = b.curve.getNearestLocation(pA.add(b.pt.subtract(a.pt).normalize(pA.getDistance(pB))));
-          if (locB?.point) pB = locB.point.clone();
-          const locA = a.curve.getNearestLocation(pB.add(a.pt.subtract(b.pt).normalize(pA.getDistance(pB))));
-          if (locA?.point) pA = locA.point.clone();
+        for (let i = 0; i <= SAMPLES; i++) {
+          const a = g1[i];
+          for (let j = 0; j <= SAMPLES; j++) {
+            const b = g2[j];
+            const rx = b.x - a.x;
+            const ry = b.y - a.y;
+            const dist = Math.hypot(rx, ry);
+            if (dist < 1e-3 || a.len < EPS || b.len < EPS) {
+              errGrid[i][j] = Infinity;
+              continue;
+            }
+            const e1 = Math.abs(rx * a.dy - ry * a.dx) / (dist * a.len);
+            const e2 = Math.abs(rx * b.dy - ry * b.dx) / (dist * b.len);
+            errGrid[i][j] = e1 + e2;
+          }
         }
 
-        const finalChord = pB.subtract(pA);
-        if (finalChord.length < 1e-3) continue;
-        const finalDir = finalChord.normalize();
-        const locCheckA = a.curve.getNearestLocation(pA);
-        const locCheckB = b.curve.getNearestLocation(pB);
-        if (!locCheckA?.tangent || !locCheckB?.tangent) continue;
-        if (Math.abs(locCheckA.tangent.normalize().cross(finalDir)) > 2e-2) continue;
-        if (Math.abs(locCheckB.tangent.normalize().cross(finalDir)) > 2e-2) continue;
+        for (let i = 0; i <= SAMPLES; i++) {
+          for (let j = 0; j <= SAMPLES; j++) {
+            const cur = errGrid[i][j];
+            if (cur > 0.35) continue;
 
-        if (!results.some((r) => r.start.getDistance(pA) < 1e-2 && r.end.getDistance(pB) < 1e-2)) {
-          results.push({ start: pA, end: pB });
+            let isLocalMin = true;
+            for (let di = -1; di <= 1 && isLocalMin; di++) {
+              const ni = i + di;
+              if (ni < 0 || ni > SAMPLES) continue;
+              for (let dj = -1; dj <= 1; dj++) {
+                const nj = j + dj;
+                if (nj < 0 || nj > SAMPLES || (di === 0 && dj === 0)) continue;
+                if (errGrid[ni][nj] < cur) { isLocalMin = false; break; }
+              }
+            }
+            if (!isLocalMin) continue;
+
+            const root = this._refineNewton2D(evals1[c1], evals2[c2], g1[i].t, g2[j].t);
+            if (!root) continue;
+
+            const s1 = evals1[c1].evalAt(root.t1);
+            const s2 = evals2[c2].evalAt(root.t2);
+            const pA = new paperLib.Point(s1.x, s1.y);
+            const pB = new paperLib.Point(s2.x, s2.y);
+            if (!results.some((r) => r.start.getDistance(pA) < 1e-2 && r.end.getDistance(pB) < 1e-2)) {
+              results.push({ start: pA, end: pB });
+            }
+          }
         }
       }
     }

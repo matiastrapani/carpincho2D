@@ -134,6 +134,18 @@ export class BaseEntity {
     return String(this.paperItem?.data?.layerId || DEFAULT_LAYER_ID);
   }
 
+  get layer() {
+    return this.paperItem ? this.paperItem.layer : null;
+  }
+
+  get isPointEntity() {
+    return Boolean(this.paperItem?.data?.isPointEntity);
+  }
+
+  get isLocked() {
+    return Boolean(this.paperItem?.data?.isLocked);
+  }
+
   get isVisible() {
     if (!this.paperItem) return false;
     if (this.layerManager) {
@@ -192,6 +204,21 @@ export class BaseEntity {
   moveBy(delta) {
     if (!this.paperItem || !delta) return;
     this.paperItem.position = this.paperItem.position.add(delta);
+  }
+
+  translate(delta) {
+    if (!this.paperItem || !delta) return;
+    this.paperItem.translate(delta);
+  }
+
+  rotate(angle, center = null) {
+    if (!this.paperItem || typeof angle !== 'number') return;
+    this.paperItem.rotate(angle, center);
+  }
+
+  scale(hor, ver, center = null) {
+    if (!this.paperItem) return;
+    this.paperItem.scale(hor, ver, center);
   }
 
   getGrips() {
