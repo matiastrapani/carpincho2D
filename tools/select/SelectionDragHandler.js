@@ -37,10 +37,54 @@ export class SelectionDragHandler {
     return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
   }
 
+  _getRasterPivotCandidates(paperInst, domainEntity, rasterItem) {
+    if (domainEntity && typeof domainEntity.getGrips === 'function') {
+      const { outlineSegments } = domainEntity.getGrips();
+      if (Array.isArray(outlineSegments) && outlineSegments.length === 4) {
+        const [nw, ne, se, sw] = outlineSegments;
+        return [
+          nw,
+          nw.add(ne).multiply(0.5),
+          ne,
+          ne.add(se).multiply(0.5),
+          se,
+          se.add(sw).multiply(0.5),
+          sw,
+          sw.add(nw).multiply(0.5),
+          nw.add(se).multiply(0.5)
+        ];
+      }
+    }
+
+    const w = rasterItem.width || 0;
+    const h = rasterItem.height || 0;
+    if (w > 0 && h > 0 && rasterItem.matrix && paperInst?.Point) {
+      const hw = w / 2;
+      const hh = h / 2;
+      const m = rasterItem.matrix;
+      return [
+        [-hw, -hh], [0, -hh], [hw, -hh],
+        [hw, 0], [hw, hh], [0, hh],
+        [-hw, hh], [-hw, 0], [0, 0]
+      ].map(([x, y]) => m.transform(new paperInst.Point(x, y)));
+    }
+
+    const b = rasterItem.bounds;
+    return b
+      ? [
+          b.topLeft, b.topCenter, b.topRight,
+          b.rightCenter, b.bottomRight, b.bottomCenter,
+          b.bottomLeft, b.leftCenter, b.center
+        ]
+      : [];
+  }
+
   prepareDrag(targetItem, point, nativeEvent = null) {
     if (!targetItem || !point) return;
 
     const paperInst = this._getPaper();
+    const rawItem = targetItem.paperItem || targetItem;
+    const domainEntity = targetItem.data?.entity || (targetItem.paperItem ? targetItem : null);
     this.dragAnchorEntity = targetItem;
 
     const isPivotFromPoint = this.session.isPointEntity(targetItem);
@@ -48,22 +92,17 @@ export class SelectionDragHandler {
     let minDistance = Infinity;
 
     if (isPivotFromPoint) {
-      closestVertex = targetItem.position || targetItem.bounds?.center;
-    } else if (paperInst && targetItem instanceof paperInst.Raster && targetItem.bounds) {
-      const b = targetItem.bounds;
-      [
-        b.topLeft, b.topCenter, b.topRight,
-        b.rightCenter, b.bottomRight, b.bottomCenter,
-        b.bottomLeft, b.leftCenter, b.center
-      ].forEach((pt) => {
+      closestVertex = rawItem.position || rawItem.bounds?.center;
+    } else if (domainEntity?.type === 'image' || (paperInst && rawItem instanceof paperInst.Raster)) {
+      this._getRasterPivotCandidates(paperInst, domainEntity, rawItem).forEach((pt) => {
         const dist = pt.getDistance(point);
         if (dist < minDistance) {
           minDistance = dist;
           closestVertex = pt.clone();
         }
       });
-    } else if (paperInst && targetItem instanceof paperInst.Path && targetItem.segments) {
-      targetItem.segments.forEach((seg) => {
+    } else if (paperInst && rawItem instanceof paperInst.Path && rawItem.segments) {
+      rawItem.segments.forEach((seg) => {
         const dist = seg.point.getDistance(point);
         if (dist < minDistance) {
           minDistance = dist;

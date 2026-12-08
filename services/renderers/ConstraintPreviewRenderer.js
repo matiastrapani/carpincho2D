@@ -12,6 +12,7 @@ export class ConstraintPreviewRenderer {
     this.getHudLayer = getHudLayer;
     this.anchorMarkerGroup = null;
     this.secondaryMarkerGroup = null;
+    this.tertiaryMarkerGroup = null;
     this.altPreviewGroup = null;
   }
 
@@ -50,6 +51,10 @@ export class ConstraintPreviewRenderer {
 
   syncSecondaryMarker(point, markerType = 'tangent') {
     this._syncMarkerGroup('secondaryMarkerGroup', 'constraintSecondaryMarkerGroup', point, markerType);
+  }
+
+  syncTertiaryMarker(point, markerType = 'tangent') {
+    this._syncMarkerGroup('tertiaryMarkerGroup', 'constraintTertiaryMarkerGroup', point, markerType);
   }
 
   syncAlternatives(alternatives, endPt, style, activeLine = null) {
@@ -116,6 +121,7 @@ export class ConstraintPreviewRenderer {
     if (activeLine) activeLine.bringToFront();
     if (this.anchorMarkerGroup) this.anchorMarkerGroup.bringToFront();
     if (this.secondaryMarkerGroup) this.secondaryMarkerGroup.bringToFront();
+    if (this.tertiaryMarkerGroup) this.tertiaryMarkerGroup.bringToFront();
     hudLayer.bringToFront();
   }
 
@@ -134,6 +140,10 @@ export class ConstraintPreviewRenderer {
     this._clearMarkerGroup('secondaryMarkerGroup');
   }
 
+  clearTertiaryMarker() {
+    this._clearMarkerGroup('tertiaryMarkerGroup');
+  }
+
   clearAlternatives() {
     if (this.altPreviewGroup) {
       this.altPreviewGroup.remove();
@@ -145,5 +155,6 @@ export class ConstraintPreviewRenderer {
     this.clearAlternatives();
     this.clearAnchorMarker();
     this.clearSecondaryMarker();
+    this.clearTertiaryMarker();
   }
 }

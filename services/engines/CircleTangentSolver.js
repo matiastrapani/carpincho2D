@@ -114,12 +114,13 @@ export class CircleTangentSolver {
     return CurveTtrSolver.solveNearCenter(a, b, hintCenter, paperLib);
   }
 
-  static _resolvePrimitivesForHit(hit, entity) {
+  static _resolvePrimitivesForHit(hit, entity, { restrictCurveSegment = false } = {}) {
     const allPrims = collectPrimitives(entity);
     if (!allPrims.length) return [];
     // Si se seleccionó un segmento recto de una polilínea/rectángulo/polígono/bézier,
-    // restringir la tangencia exclusivamente a ese segmento.
-    if (hit?.kind === 'line' && Number.isInteger(hit.curveIndex)) {
+    // o un tramo curvo específico dentro de una misma entidad multi-nodo,
+    // restringir la tangencia exclusivamente a ese tramo.
+    if ((hit?.kind === 'line' || (restrictCurveSegment && hit?.kind === 'curve')) && Number.isInteger(hit.curveIndex)) {
       const exact = allPrims.filter((p) => p.index === hit.curveIndex);
       if (exact.length) return exact;
     }
@@ -252,7 +253,7 @@ export class CircleTangentSolver {
     return this.solveTTRInteractive(hit1, hit2, hintCenter, {}, cadService);
   }
 
-  static _computeExactMinPrimitiveGap(a, b, paperLib) {
+  static _computePrimitivePairRadiusBounds(a, b, paperLib, hintCenter = null) {
     const lineInfiniteDist = (m, pt) => Math.abs((pt.x - m.p1.x) * m.nx + (pt.y - m.p1.y) * m.ny);
     const getLineInfo = (linePrim) => {
       const dx = linePrim.p2.x - linePrim.p1.x;
@@ -267,28 +268,31 @@ export class CircleTangentSolver {
     if (a.kind === 'line' && b.kind === 'line') {
       const mA = getLineInfo(a);
       const mB = getLineInfo(b);
-      if (!mA || !mB) return Infinity;
+      if (!mA || !mB) return null;
       const det = Math.abs(mA.ux * mB.uy - mA.uy * mB.ux);
       if (det <= 1e-7) {
         const d = lineInfiniteDist(mA, mB.p1);
-        return d > 1e-4 ? d : Infinity;
+        if (d > 1e-4) {
+          const r = d * 0.5;
+          return { minRadius: r, maxRadius: r };
+        }
+        return { minRadius: 0, maxRadius: Infinity };
       }
-      return Infinity;
+      // Rectas secantes: se cortan en un punto (infimo 0, sin maximo finito)
+      return { minRadius: 0, maxRadius: Infinity };
     }
 
     if ((a.kind === 'line' && b.kind === 'circle') || (a.kind === 'circle' && b.kind === 'line')) {
       const linePrim = a.kind === 'line' ? a : b;
       const circPrim = a.kind === 'circle' ? a : b;
       const m = getLineInfo(linePrim);
-      if (!m) return Infinity;
+      if (!m) return null;
       const dc = lineInfiniteDist(m, circPrim.center);
       if (dc > circPrim.radius + 1e-4) {
-        return dc - circPrim.radius;
+        return { minRadius: (dc - circPrim.radius) * 0.5, maxRadius: Infinity };
       }
-      if (dc < circPrim.radius - 1e-4) {
-        return circPrim.radius - dc;
-      }
-      return Infinity;
+      // La recta corta o es tangente al circulo
+      return { minRadius: 0, maxRadius: Infinity };
     }
 
     if (a.kind === 'circle' && b.kind === 'circle') {
@@ -296,12 +300,28 @@ export class CircleTangentSolver {
       const rSum = a.radius + b.radius;
       const rDiff = Math.abs(a.radius - b.radius);
       if (d > rSum + 1e-4) {
-        return d - rSum;
+        return { minRadius: (d - rSum) * 0.5, maxRadius: Infinity };
       }
       if (d < rDiff - 1e-4) {
-        return rDiff - d;
+        return {
+          minRadius: (rDiff - d) * 0.5,
+          maxRadius: (rDiff + d) * 0.5
+        };
       }
-      return Infinity;
+      // Circulos secantes: si el cursor apunta dentro de la lente ("ojo"), existe un maximo inscrito exacto
+      let maxRadius = Infinity;
+      if (hintCenter && d > 1e-6) {
+        const d1 = hintCenter.getDistance(a.center);
+        const d2 = hintCenter.getDistance(b.center);
+        const inA = d1 < a.radius - 1e-5;
+        const inB = d2 < b.radius - 1e-5;
+        if (inA && inB) {
+          maxRadius = (rSum - d) * 0.5;
+        } else if (inA || inB) {
+          maxRadius = (rDiff + d) * 0.5;
+        }
+      }
+      return { minRadius: 0, maxRadius };
     }
 
     // Al menos una primitiva es curva Bézier/Spline: muestreo fino + proyección ortogonal estacionaria
@@ -377,7 +397,7 @@ export class CircleTangentSolver {
 
     const samplesA = sampleCurve(a, 128);
     const samplesB = sampleCurve(b, 128);
-    if (!samplesA.length || !samplesB.length) return Infinity;
+    if (!samplesA.length || !samplesB.length) return null;
 
     let bestSeedA = samplesA[0];
     let bestSeedB = samplesB[0];
@@ -407,13 +427,16 @@ export class CircleTangentSolver {
     }
 
     const exactDist = pA.getDistance(pB);
-    return exactDist > 1e-4 ? exactDist : Infinity;
+    if (exactDist <= 1e-4) {
+      return { minRadius: 0, maxRadius: Infinity };
+    }
+    return { minRadius: exactDist * 0.5, maxRadius: Infinity };
   }
-  
+
   /**
-   * Calcula el radio mínimo posible para una circunferencia tangente a `hit1` y `hit2`.
+   * Calcula el intervalo de radios validos { minRadius, maxRadius } para tangencia simultanea a `hit1` y `hit2`.
    */
-  static solveMinimumRadiusTTR(hit1, hit2, hintCenter = null, cadService = null) {
+  static solveRadiusBoundsTTR(hit1, hit2, hintCenter = null, cadService = null) {
     if (!hit1?.entity || !hit2?.entity) return null;
 
     const ent1 = hit1.entity.paperItem || hit1.entity;
@@ -424,81 +447,154 @@ export class CircleTangentSolver {
     const prims2 = this._resolvePrimitivesForHit(hit2, ent2);
     if (!prims1.length || !prims2.length) return null;
 
-    const candidateRadii = [];
+    let globalMin = Infinity;
+    let globalMax = 0;
+    let hasAnyPair = false;
 
-    // 1. Distancia estacionaria mínima exacta entre pares de primitivas (R = d_min / 2)
-    let minExactGap = Infinity;
     for (const a of prims1) {
       for (const b of prims2) {
         if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve') continue;
-        const gap = this._computeExactMinPrimitiveGap(a, b, paperLib);
-        if (gap < minExactGap) {
-          minExactGap = gap;
-        }
+        const bounds = this._computePrimitivePairRadiusBounds(a, b, paperLib, hintCenter);
+        if (!bounds) continue;
+        hasAnyPair = true;
+        if (bounds.minRadius < globalMin) globalMin = bounds.minRadius;
+        if (bounds.maxRadius > globalMax) globalMax = bounds.maxRadius;
       }
     }
-    if (Number.isFinite(minExactGap) && minExactGap > 1e-4) {
-      candidateRadii.push(minExactGap * 0.5);
+
+    if (!hasAnyPair) return null;
+
+    return {
+      minRadius: Number.isFinite(globalMin) && globalMin > 1e-4 ? globalMin : null,
+      maxRadius: Number.isFinite(globalMax) && globalMax > 1e-4 ? globalMax : Infinity
+    };
+  }
+
+  /**
+   * Calcula el radio mínimo posible para una circunferencia tangente a `hit1` y `hit2`.
+   */
+  static solveMinimumRadiusTTR(hit1, hit2, hintCenter = null, cadService = null) {
+    const bounds = this.solveRadiusBoundsTTR(hit1, hit2, hintCenter, cadService);
+    if (!bounds || bounds.minRadius === null) return null;
+
+    const rCand = bounds.minRadius;
+    const solved = this.solveTTR(hit1, hit2, rCand, cadService);
+    if (solved?.total > 0) {
+      return { radius: rCand, solved, bounds };
     }
 
-    // 2. Búsqueda exponencial + bisección de 48 iteraciones (< 1e-11) del umbral mínimo con solución TTR
-    const spanRef = Math.max(
-      100,
-      hit1.point && hit2.point ? hit1.point.getDistance(hit2.point) * 2 : 0,
-      hintCenter && hit1.point ? hintCenter.getDistance(hit1.point) * 2 : 0
-    );
-    const rMinProbe = 1e-3;
-    const rMaxProbe = Math.max(2000, spanRef * 4);
-    const steps = 64;
-    const ratio = Math.pow(rMaxProbe / rMinProbe, 1 / steps);
-
-    let prevR = rMinProbe;
-    let prevSolved = this.solveTTR(hit1, hit2, prevR, cadService);
-    if (prevSolved?.total > 0) {
-      candidateRadii.push(prevR);
+    // Micro-ajuste positivo (+1e-6) en caso de tangencia límite degenerada en el umbral exacto
+    const nudgedR = rCand + 1e-6;
+    const nudgedSolved = this.solveTTR(hit1, hit2, nudgedR, cadService);
+    if (nudgedSolved?.total > 0) {
+      return { radius: nudgedR, solved: nudgedSolved, bounds };
     }
 
-    for (let i = 1; i <= steps; i++) {
-      const currR = rMinProbe * Math.pow(ratio, i);
-      const currSolved = this.solveTTR(hit1, hit2, currR, cadService);
-      if ((!prevSolved || prevSolved.total === 0) && currSolved?.total > 0) {
-        let lo = prevR;
-        let hi = currR;
-        for (let it = 0; it < 48; it++) {
-          const mid = (lo + hi) * 0.5;
-          if (hi - lo <= 1e-11) break;
-          const midSolved = this.solveTTR(hit1, hit2, mid, cadService);
-          if (midSolved?.total > 0) {
-            hi = mid;
-          } else {
-            lo = mid;
-          }
-        }
-        candidateRadii.push(hi);
-        break;
-      }
-      prevR = currR;
-      prevSolved = currSolved;
+    return null;
+  }
+
+  /**
+   * Calcula el radio máximo finito posible para una circunferencia tangente a `hit1` y `hit2`.
+   */
+  static solveMaximumRadiusTTR(hit1, hit2, hintCenter = null, cadService = null) {
+    const bounds = this.solveRadiusBoundsTTR(hit1, hit2, hintCenter, cadService);
+    if (!bounds || !Number.isFinite(bounds.maxRadius) || bounds.maxRadius <= 1e-4) return null;
+
+    const rCand = bounds.maxRadius;
+    const solved = this.solveTTR(hit1, hit2, rCand, cadService);
+    if (solved?.total > 0) {
+      return { radius: rCand, solved, bounds };
     }
 
-    const sortedRadii = candidateRadii
-      .filter((r) => Number.isFinite(r) && r > 1e-4)
-      .sort((a, b) => a - b);
-
-    for (const rCand of sortedRadii) {
-      const solved = this.solveTTR(hit1, hit2, rCand, cadService);
-      if (solved?.total > 0) {
-        return { radius: rCand, solved };
-      }
-      // Micro-ajuste positivo (+1e-7) en caso de tangencia límite degenerada en el umbral exacto
-      const nudgedR = rCand + 1e-7;
+    // Micro-ajuste negativo (-1e-6) si el umbral exacto cae justo en el límite de existencia
+    const nudgedR = rCand - 1e-6;
+    if (nudgedR > 1e-4) {
       const nudgedSolved = this.solveTTR(hit1, hit2, nudgedR, cadService);
       if (nudgedSolved?.total > 0) {
-        return { radius: nudgedR, solved: nudgedSolved };
+        return { radius: nudgedR, solved: nudgedSolved, bounds };
       }
     }
 
     return null;
+  }
+
+  static _isDuplicateTripleSolution(existing, candidate) {
+    const rTol = Math.max(0.15, Math.min(existing.radius, candidate.radius) * 0.01);
+    if (
+      existing.center.getDistance(candidate.center) >= rTol ||
+      Math.abs(existing.radius - candidate.radius) >= rTol
+    ) {
+      return false;
+    }
+    const tanTol = Math.max(0.25, rTol * 1.5);
+    return existing.tan1.getDistance(candidate.tan1) < tanTol && existing.tan2.getDistance(candidate.tan2) < tanTol;
+  }
+
+  /**
+   * Resuelve todas las circunferencias tangentes simultáneamente a 2 entidades y que pasan por `passPoint` (TTP).
+   */
+  static solveTTP(hit1, hit2, passPoint, cadService = null) {
+    if (!hit1?.entity || !hit2?.entity || !passPoint) return null;
+
+    const ent1 = hit1.entity.paperItem || hit1.entity;
+    const ent2 = hit2.entity.paperItem || hit2.entity;
+    const paperLib = resolvePaperScope(ent1, cadService);
+
+    const prims1 = this._resolvePrimitivesForHit(hit1, ent1, { restrictCurveSegment: ent1 === ent2 });
+    const prims2 = this._resolvePrimitivesForHit(hit2, ent2, { restrictCurveSegment: ent1 === ent2 });
+    if (!prims1.length || !prims2.length) return null;
+
+    const pointPrim = {
+      index: 0,
+      kind: 'point',
+      center: new paperLib.Point(passPoint.x, passPoint.y),
+      radius: 0
+    };
+
+    const rawSolutions = [];
+    for (const a of prims1) {
+      for (const b of prims2) {
+        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve') continue;
+        const candidates = ApolloniusTttSolver.solveTriple(a, b, pointPrim, paperLib);
+        for (const sol of candidates) {
+          if (!sol?.center || !sol?.tan1 || !sol?.tan2 || !sol?.tan3) continue;
+          if (!Number.isFinite(sol.radius) || sol.radius <= 1e-4 || sol.radius > 1e7) continue;
+          if (
+            sol.tan1.getDistance(sol.tan2) < 1e-4 ||
+            sol.tan1.getDistance(sol.tan3) < 1e-4 ||
+            sol.tan2.getDistance(sol.tan3) < 1e-4
+          ) {
+            continue;
+          }
+
+          const dup = rawSolutions.some((s) => this._isDuplicateTripleSolution(s, sol));
+          if (!dup) {
+            rawSolutions.push({
+              center: sol.center,
+              radius: sol.radius,
+              tan1: sol.tan1,
+              tan2: sol.tan2,
+              tan3: sol.tan3,
+              ext1: computeLineExtension(a, sol.tan1),
+              ext2: computeLineExtension(b, sol.tan2),
+              ext3: null
+            });
+          }
+        }
+      }
+    }
+
+    if (rawSolutions.length === 0) return null;
+
+    const p1 = hit1.point;
+    const p2 = hit2.point;
+    const ordered = rawSolutions.sort((sA, sB) => {
+      const scoreA = (p1 ? sA.tan1.getDistance(p1) : 0) + (p2 ? sA.tan2.getDistance(p2) : 0);
+      const scoreB = (p1 ? sB.tan1.getDistance(p1) : 0) + (p2 ? sB.tan2.getDistance(p2) : 0);
+      return scoreA - scoreB;
+    });
+
+    return { solutions: ordered, defaultIndex: 0, total: ordered.length };
   }
 
   /**
@@ -512,9 +608,9 @@ export class CircleTangentSolver {
     const ent3 = hit3.entity.paperItem || hit3.entity;
     const paperLib = resolvePaperScope(ent1, cadService);
 
-    const prims1 = collectPrimitives(ent1);
-    const prims2 = collectPrimitives(ent2);
-    const prims3 = collectPrimitives(ent3);
+    const prims1 = this._resolvePrimitivesForHit(hit1, ent1, { restrictCurveSegment: ent1 === ent2 || ent1 === ent3 });
+    const prims2 = this._resolvePrimitivesForHit(hit2, ent2, { restrictCurveSegment: ent2 === ent1 || ent2 === ent3 });
+    const prims3 = this._resolvePrimitivesForHit(hit3, ent3, { restrictCurveSegment: ent3 === ent1 || ent3 === ent2 });
     if (!prims1.length || !prims2.length || !prims3.length) return null;
 
     const rawSolutions = [];
@@ -538,11 +634,7 @@ export class CircleTangentSolver {
               continue;
             }
 
-            const dup = rawSolutions.some(
-              (s) =>
-                s.center.getDistance(sol.center) < 1e-2 &&
-                Math.abs(s.radius - sol.radius) < 1e-2
-            );
+            const dup = rawSolutions.some((s) => this._isDuplicateTripleSolution(s, sol));
             if (!dup) {
               rawSolutions.push({
                 center: sol.center,

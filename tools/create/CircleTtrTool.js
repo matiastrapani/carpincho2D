@@ -6,6 +6,7 @@ import { BaseTool } from '../BaseTool.js';
 import { CircleTangentSolver } from '../../services/engines/CircleTangentSolver.js';
 import { TtrPreviewRenderer } from '../../services/renderers/TtrPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CircleTtrResolver } from './helpers/CircleTtrResolver.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class CircleTtrTool extends BaseTool {
@@ -19,10 +20,7 @@ export class CircleTtrTool extends BaseTool {
     this.lastRadius = null;
     this.lastCursorPoint = null;
     this.hoveredEntity = null;
-
-    this.lockedRadius = null;
-    this.lockedSolutions = [];
-    this.lockedSolutionIndex = 0;
+    this._lastBoundsSignature = '';
 
     this.hasCreatedInSession = false;
     this.setToolOption('isDiameterMode', false);
@@ -36,6 +34,12 @@ export class CircleTtrTool extends BaseTool {
       this.paper,
       () => this.getHudLayer()
     );
+
+    this.resolver = new CircleTtrResolver({
+      service: cadService,
+      runtime: cadRuntime,
+      paper: this.paper
+    });
   }
 
   get previewCircle() {
@@ -64,16 +68,20 @@ export class CircleTtrTool extends BaseTool {
     return this.step === 'second' || this.step === 'radius';
   }
 
-  _clearLockedRadius() {
-    this.lockedRadius = null;
-    this.lockedSolutions = [];
-    this.lockedSolutionIndex = 0;
-  }
-
   _setPhase(phase) {
     this.step = phase;
     this.cursorMode = phase === 'radius' ? 'draw' : 'pick';
     this.refreshCursorMode();
+  }
+
+  _getRadiusBounds() {
+    if (this.step !== 'radius' || !this.firstHit || !this.secondHit) return null;
+    return CircleTangentSolver.solveRadiusBoundsTTR(
+      this.firstHit,
+      this.secondHit,
+      this.runtime?.lastMousePoint || this.lastCursorPoint || null,
+      this.service
+    );
   }
 
   _getCurrentOptions() {
@@ -81,8 +89,24 @@ export class CircleTtrTool extends BaseTool {
     if (this.step === 'first') return [];
     const options = [];
     if (this.step === 'radius') {
-      if (optsMeta.minRadius) {
+      const activeList = this.resolver.getActiveSolutionsList();
+      const activeIdx = this.resolver.getActiveSolutionIndex();
+      if (activeList.length > 1 && optsMeta.nextSolution) {
+        const currentNum = (activeIdx % activeList.length) + 1;
+        options.push({
+          key: optsMeta.nextSolution.key,
+          label: `${optsMeta.nextSolution.label} [Tab] (${currentNum}/${activeList.length})`,
+          active: false
+        });
+      }
+      const bounds = this._getRadiusBounds();
+      const hasMin = bounds?.minRadius !== null && Number.isFinite(bounds?.minRadius);
+      const hasMax = Number.isFinite(bounds?.maxRadius) && bounds.maxRadius > 1e-4;
+      if (hasMin && optsMeta.minRadius) {
         options.push({ ...optsMeta.minRadius, active: false });
+      }
+      if (hasMax && optsMeta.maxRadius) {
+        options.push({ ...optsMeta.maxRadius, active: false });
       }
       if (this.isDiameterMode && optsMeta.radius) {
         options.push({ ...optsMeta.radius, active: false });
@@ -112,7 +136,7 @@ export class CircleTtrTool extends BaseTool {
       this.setStep(prompts.secondTangent, { options });
       return;
     }
-    const refRadius = this.lockedRadius !== null ? this.lockedRadius : this.lastRadius;
+    const refRadius = this.resolver.lockedRadius !== null ? this.resolver.lockedRadius : this.lastRadius;
     const hasDefault = refRadius !== null && refRadius > 0.001;
     const defaultValue = hasDefault
       ? (this.isDiameterMode ? (refRadius * 2).toFixed(2) : refRadius.toFixed(2))
@@ -130,10 +154,10 @@ export class CircleTtrTool extends BaseTool {
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
-  _syncPreviewSolution(solution, cursorPt = null) {
+  _syncPreviewSolution(solution, cursorPt = null, alternatives = []) {
     const valid = Boolean(solution);
     const style = this.resolvePreviewStyle({ valid });
-    this.previewRenderer.syncSolution(solution, style);
+    this.previewRenderer.syncSolution(solution, style, alternatives);
 
     const labelPt = cursorPt || solution?.center || null;
     if (labelPt && valid && solution.radius > 0) {
@@ -151,62 +175,6 @@ export class CircleTtrTool extends BaseTool {
     }
   }
 
-  _selectNearestLockedIndex(targetPt) {
-    if (!this.lockedSolutions.length) return 0;
-    if (!targetPt) return Math.min(this.lockedSolutionIndex, this.lockedSolutions.length - 1);
-
-    let bestIdx = 0;
-    let bestScore = Infinity;
-    this.lockedSolutions.forEach((cand, idx) => {
-      const score = cand.center.getDistance(targetPt);
-      if (score < bestScore) {
-        bestScore = score;
-        bestIdx = idx;
-      }
-    });
-    this.lockedSolutionIndex = bestIdx;
-    return bestIdx;
-  }
-
-  _getActiveLockedSolution() {
-    if (this.lockedRadius === null || !this.lockedSolutions.length) return null;
-    const idx = Math.max(0, Math.min(this.lockedSolutionIndex, this.lockedSolutions.length - 1));
-    return this.lockedSolutions[idx] || null;
-  }
-
-  _resolveSolutionNearPoint(targetPt) {
-    if (!this.firstHit || !this.secondHit || !targetPt) return null;
-    if (this.lockedRadius !== null) {
-      this._selectNearestLockedIndex(targetPt);
-      return this._getActiveLockedSolution();
-    }
-    const solved = CircleTangentSolver.solveTTRNearCenter(this.firstHit, this.secondHit, targetPt, this.service);
-    return solved?.active || null;
-  }
-
-  _resolveSolutionForRadius(radius) {
-    if (!this.firstHit || !this.secondHit || !Number.isFinite(radius) || radius <= 0.001) {
-      return null;
-    }
-    const solved = CircleTangentSolver.solveTTR(this.firstHit, this.secondHit, radius, this.service);
-    if (!solved || solved.total === 0) return null;
-
-    const refPt = this.lastCursorPoint;
-    let idx = 0;
-    if (refPt) {
-      let bestScore = Infinity;
-      solved.solutions.forEach((cand, i) => {
-        const score = cand.center.getDistance(refPt);
-        if (score < bestScore) {
-          bestScore = score;
-          idx = i;
-        }
-      });
-    }
-
-    return solved.solutions[idx];
-  }
-
   _lockRadius(radius, { logInputValue = null } = {}) {
     const logs = CAD_CATALOG.tools.circle_ttr.logs;
     if (!Number.isFinite(radius) || radius <= 0.001) {
@@ -214,8 +182,7 @@ export class CircleTtrTool extends BaseTool {
       return false;
     }
 
-    const solved = CircleTangentSolver.solveTTR(this.firstHit, this.secondHit, radius, this.service);
-    if (!solved || solved.total === 0) {
+    if (!this.resolver.lockRadius(this.firstHit, this.secondHit, radius, this.lastCursorPoint)) {
       this.logTagged(logs.noSolution({ radius: radius.toFixed(2) }));
       return false;
     }
@@ -224,20 +191,17 @@ export class CircleTtrTool extends BaseTool {
       this.runtime.consoleManager?.logStepInput?.(logInputValue);
     }
 
-    this.lockedRadius = radius;
-    this.lockedSolutions = solved.solutions;
-    this._selectNearestLockedIndex(this.lastCursorPoint);
     this._announceStep();
 
     const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
-    const active = this._getActiveLockedSolution();
+    const active = this.resolver.getActiveLockedSolution();
     this._syncPreviewSolution(active, cursorPt || active?.center || null);
     this.paper.view.update();
     this.refreshUndoRedoUI();
     return true;
   }
 
-  _refreshPreviewFromMouse({ preserveLockedIndex = false } = {}) {
+  _refreshPreviewFromMouse({ preserveLockedIndex = false, activeSnap = null } = {}) {
     const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
     this.runtime.hud.clear();
 
@@ -258,20 +222,26 @@ export class CircleTtrTool extends BaseTool {
     }
 
     if (this.step === 'radius') {
-      this._setHoveredEntity(null);
-      this.runtime.hud.renderSnapMarker?.(null, null);
       const targetPt = cursorPt ? cursorPt.clone() : null;
-      let active = null;
-      if (this.lockedRadius !== null) {
-        if (!preserveLockedIndex && targetPt) {
-          this._selectNearestLockedIndex(targetPt);
-        }
-        active = this._getActiveLockedSolution();
-      } else {
-        active = this._resolveSolutionNearPoint(targetPt);
-      }
-      if (targetPt) this.runtime.hud.updateHUD(targetPt);
-      this._syncPreviewSolution(active, targetPt || active?.center || null);
+      const snapInfo = activeSnap || this.runtime?.currentSnap || this.runtime?.hud?.currentSnap || null;
+      const bounds = this._getRadiusBounds();
+      const hasMin = bounds?.minRadius !== null && Number.isFinite(bounds?.minRadius);
+      const hasMax = Number.isFinite(bounds?.maxRadius) && bounds.maxRadius > 1e-4;
+      const boundsSig = `${hasMin ? 1 : 0}:${hasMax ? 1 : 0}:${hasMax ? bounds.maxRadius.toFixed(2) : 'inf'}`;
+      const boundsChanged = boundsSig !== this._lastBoundsSignature;
+      this._lastBoundsSignature = boundsSig;
+
+      const res = this.resolver.resolveRadiusStepPreview(this.firstHit, this.secondHit, targetPt, {
+        preserveLockedIndex,
+        activeSnap: snapInfo
+      });
+
+      this._setHoveredEntity(res.hoveredEntity);
+      this.runtime.hud.renderSnapMarker?.(res.snapMarker?.point || null, res.snapMarker?.type || null);
+      if (res.hudPoint) this.runtime.hud.updateHUD(res.hudPoint);
+      if (res.countChanged || boundsChanged) this._announceStep();
+
+      this._syncPreviewSolution(res.active, targetPt || res.active?.center || null, res.alternatives);
       this.paper.view.update();
     }
   }
@@ -295,19 +265,13 @@ export class CircleTtrTool extends BaseTool {
     }
 
     if (this.step === 'second') {
-      const sameEnt = this._resolvePaperItem(hit.entity) === this._resolvePaperItem(this.firstHit.entity);
-      const sameLineSegment =
-        sameEnt &&
-        hit.kind === 'line' &&
-        this.firstHit.kind === 'line' &&
-        hit.curveIndex === this.firstHit.curveIndex;
-      if (sameEnt && (hit.kind === 'circle' || sameLineSegment)) {
+      if (this.resolver.isSamePrimitiveTarget(hit, this.firstHit)) {
         this.logTagged(logs.sameEntity);
         return;
       }
 
       this.secondHit = hit;
-      this._clearLockedRadius();
+      this.resolver.clearLockedRadius();
       this._setPhase('radius');
       this.logTagged(logs.secondPicked({ name: hit.entity.name || 'Entidad' }));
       this._announceStep();
@@ -348,7 +312,7 @@ export class CircleTtrTool extends BaseTool {
       return false;
     }
 
-    const solution = this._resolveSolutionForRadius(radius);
+    const solution = this.resolver.resolveSolutionForRadius(this.firstHit, this.secondHit, radius, this.lastCursorPoint);
     if (!solution) {
       this.logTagged(logs.noSolution({ radius: radius.toFixed(2) }));
       return false;
@@ -399,16 +363,43 @@ export class CircleTtrTool extends BaseTool {
     }
 
     const targetPt = event.point.clone();
-    if (this.lockedRadius !== null) {
-      this._selectNearestLockedIndex(targetPt);
-      const lockedSol = this._getActiveLockedSolution();
+    if (this.resolver.lockedRadius !== null) {
+      this.resolver.selectNearestLockedIndex(targetPt);
+      const lockedSol = this.resolver.getActiveLockedSolution();
       if (lockedSol) {
         this._commitSolution(lockedSol);
       }
       return;
     }
 
-    const solution = this._resolveSolutionNearPoint(targetPt);
+    const hasActiveTripleCandidate = Boolean(this.resolver.hoveredPassPoint || this.resolver.hoveredThirdHit);
+    if (this.resolver.lockedRadius === null && !this.resolver.pinnedPassPoint && !hasActiveTripleCandidate) {
+      this._refreshPreviewFromMouse({ activeSnap: event?.snap || null });
+    }
+
+    if (this.resolver.lockedRadius === null && this.resolver.hoveredPassPoint && this.resolver.tttSolutions.length > 0) {
+      const activeTtp = this.resolver.tttSolutions[this.resolver.tttSolutionIndex] || this.resolver.tttSolutions[0];
+      if (activeTtp) {
+        this._setHoveredEntity(null);
+        this.runtime.hud.renderSnapMarker?.(null, null);
+        this._commitSolution(activeTtp);
+      }
+      return;
+    }
+
+    if (this.resolver.lockedRadius === null && this.resolver.hoveredThirdHit && this.resolver.tttSolutions.length > 0) {
+      const activeTtt = this.resolver.tttSolutions[this.resolver.tttSolutionIndex] || this.resolver.tttSolutions[0];
+      if (activeTtt) {
+        const logs = CAD_CATALOG.tools.circle_ttr.logs;
+        this.logTagged(logs.thirdPicked({ name: this.resolver.hoveredThirdHit.entity.name || 'Entidad' }));
+        this._setHoveredEntity(null);
+        this.runtime.hud.renderSnapMarker?.(null, null);
+        this._commitSolution(activeTtt);
+      }
+      return;
+    }
+
+    const solution = this.resolver.resolveSolutionNearPoint(this.firstHit, this.secondHit, targetPt);
     if (solution) {
       const displayVal = this.isDiameterMode ? solution.radius * 2 : solution.radius;
       this._commitSolution(solution, { logInputValue: displayVal.toFixed(2) });
@@ -420,13 +411,13 @@ export class CircleTtrTool extends BaseTool {
       this.lastCursorPoint = event.point.clone();
       this.runtime.lastMousePoint = event.point.clone();
     }
-    this._refreshPreviewFromMouse();
+    this._refreshPreviewFromMouse({ activeSnap: event?.snap || null });
   }
 
   onConfirmDefault() {
     if (this.step === 'radius') {
-      if (this.lockedRadius !== null) {
-        const lockedSol = this._getActiveLockedSolution();
+      if (this.resolver.lockedRadius !== null) {
+        const lockedSol = this.resolver.getActiveLockedSolution();
         if (lockedSol) {
           return this._commitSolution(lockedSol);
         }
@@ -471,7 +462,12 @@ export class CircleTtrTool extends BaseTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (this._isOption(parsed, options.minRadius) && this.step === 'radius') {
+      if (this._isOption(parsed, options.nextSolution) && this.step === 'radius') {
+        if (this.resolver.cycleSolution(1)) {
+          this._announceStep();
+          this._refreshPreviewFromMouse({ preserveLockedIndex: true });
+        }
+      } else if (this._isOption(parsed, options.minRadius) && this.step === 'radius') {
         const minRes = CircleTangentSolver.solveMinimumRadiusTTR(
           this.firstHit,
           this.secondHit,
@@ -484,6 +480,19 @@ export class CircleTtrTool extends BaseTool {
         }
         const displayVal = this.isDiameterMode ? minRes.radius * 2 : minRes.radius;
         this._lockRadius(minRes.radius, { logInputValue: displayVal.toFixed(2) });
+      } else if (this._isOption(parsed, options.maxRadius) && this.step === 'radius') {
+        const maxRes = CircleTangentSolver.solveMaximumRadiusTTR(
+          this.firstHit,
+          this.secondHit,
+          this.lastCursorPoint,
+          this.service
+        );
+        if (!maxRes) {
+          this.logTagged(logs.noMaxRadius);
+          return true;
+        }
+        const displayVal = this.isDiameterMode ? maxRes.radius * 2 : maxRes.radius;
+        this._lockRadius(maxRes.radius, { logInputValue: displayVal.toFixed(2) });
       } else if (this._isOption(parsed, options.diameter) && this.step === 'radius') {
         this.isDiameterMode = true;
         this._announceStep();
@@ -513,15 +522,27 @@ export class CircleTtrTool extends BaseTool {
         this.logTagged(logs.needEntities);
         return true;
       }
-      if (this.lockedRadius !== null) {
-        this._selectNearestLockedIndex(parsed.point);
-        const lockedSol = this._getActiveLockedSolution();
+      if (this.resolver.lockedRadius !== null) {
+        this.resolver.selectNearestLockedIndex(parsed.point);
+        const lockedSol = this.resolver.getActiveLockedSolution();
         if (lockedSol) {
           this._commitSolution(lockedSol);
         }
         return true;
       }
-      const solution = this._resolveSolutionNearPoint(parsed.point);
+      const ttpSolved = CircleTangentSolver.solveTTP(this.firstHit, this.secondHit, parsed.point, this.service);
+      if (ttpSolved?.solutions?.length) {
+        if (ttpSolved.solutions.length === 1) {
+          this._commitSolution(ttpSolved.solutions[0], { logInputValue: trimmed });
+        } else {
+          this.runtime.consoleManager?.logStepInput?.(trimmed);
+          this.resolver.pinPassPoint(parsed.point, ttpSolved.solutions);
+          this._announceStep();
+          this._refreshPreviewFromMouse({ preserveLockedIndex: true });
+        }
+        return true;
+      }
+      const solution = this.resolver.resolveSolutionNearPoint(this.firstHit, this.secondHit, parsed.point);
       if (!solution) {
         this.logTagged(this.isDiameterMode ? logs.invalidDiameter : logs.invalidRadius);
         return true;
@@ -555,9 +576,11 @@ export class CircleTtrTool extends BaseTool {
         if (targetInput && document.activeElement !== targetInput) {
           targetInput.focus({ preventScroll: true });
         }
-        if (this.lockedRadius !== null && this.lockedSolutions.length > 1) {
-          this.lockedSolutionIndex = (this.lockedSolutionIndex + 1) % this.lockedSolutions.length;
+        const stepDir = event.shiftKey ? -1 : 1;
+        if (this.resolver.cycleSolution(stepDir)) {
+          this._announceStep();
           this._refreshPreviewFromMouse({ preserveLockedIndex: true });
+          this.refreshUndoRedoUI();
         } else {
           this._refreshPreviewFromMouse();
         }
@@ -573,8 +596,16 @@ export class CircleTtrTool extends BaseTool {
 
   onUndo() {
     const logs = CAD_CATALOG.tools.circle_ttr.logs;
-    if (this.step === 'radius' && this.lockedRadius !== null) {
-      this._clearLockedRadius();
+    if (this.step === 'radius' && this.resolver.lockedRadius !== null) {
+      this.resolver.clearLockedRadius();
+      this.logTagged(logs.undoStep);
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      this.refreshUndoRedoUI();
+      return true;
+    }
+    if (this.step === 'radius' && this.resolver.pinnedPassPoint) {
+      this.resolver.clearThirdTangentState();
       this.logTagged(logs.undoStep);
       this._announceStep();
       this._refreshPreviewFromMouse();
@@ -583,7 +614,7 @@ export class CircleTtrTool extends BaseTool {
     }
     if (this.step === 'radius') {
       this.secondHit = null;
-      this._clearLockedRadius();
+      this.resolver.reset();
       this._setPhase('second');
       this.logTagged(logs.undoStep);
       this._announceStep();
@@ -612,7 +643,7 @@ export class CircleTtrTool extends BaseTool {
   resetTool(announce = false) {
     this.selectionHandler.reset();
     this.clearPreviews();
-    this._clearLockedRadius();
+    this.resolver.reset();
     this._setPhase('first');
     this.firstHit = null;
     this.secondHit = null;

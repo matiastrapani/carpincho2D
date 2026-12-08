@@ -390,12 +390,13 @@ export const CREATE_CATALOG = {
     prompts: {
       firstTangent: 'Seleccione primera entidad tangente',
       secondTangent: 'Seleccione segunda entidad tangente',
-      radius: 'Especifique el radio del círculo',
-      diameter: 'Especifique el diámetro del círculo'
+      radius: 'Especifique radio, seleccione 3.ª entidad tangente o haga clic en el lienzo',
+      diameter: 'Especifique diámetro, seleccione 3.ª entidad tangente o haga clic en el lienzo'
     },
     options: {
       nextSolution: { key: 'S', label: 'Siguiente solución' },
       minRadius: { key: 'M', label: 'Radio mínimo' },
+      maxRadius: { key: 'X', label: 'Radio máximo' },
       diameter: { key: 'D', label: 'Diámetro' },
       radius: { key: 'R', label: 'Radio' },
       undo: { key: 'Z', label: 'Deshacer' }
@@ -403,6 +404,7 @@ export const CREATE_CATALOG = {
     logs: {
       firstPicked: ({ name }) => `Primera tangente: ${name}.`,
       secondPicked: ({ name }) => `Segunda tangente: ${name}.`,
+      thirdPicked: ({ name }) => `Tercera tangente: ${name}.`,
       created: ({ name, center, radius }) => `${name} creado: Centro = (${center}), Radio = ${radius}`,
       undoStep: 'Paso anterior deshecho.',
       invalidTarget: 'Seleccione una línea, polilínea, círculo o curva válida.',
@@ -411,6 +413,7 @@ export const CREATE_CATALOG = {
       invalidRadius: 'El radio debe ser mayor a cero.',
       invalidDiameter: 'El diámetro debe ser mayor a cero.',
       noMinRadius: 'No se pudo determinar un radio mínimo entre las entidades seleccionadas.',
+      noMaxRadius: 'No se pudo determinar un radio máximo finito entre las entidades seleccionadas.',
       noSolution: ({ radius }) => `No existe un círculo de radio ${radius} tangente a ambas entidades.`
     }
   },

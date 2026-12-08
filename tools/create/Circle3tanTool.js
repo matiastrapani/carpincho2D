@@ -4,7 +4,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { CircleTangentSolver } from '../../services/engines/CircleTangentSolver.js';
-import { ConstraintPreviewRenderer } from '../../services/renderers/ConstraintPreviewRenderer.js';
+import { TtrPreviewRenderer } from '../../services/renderers/TtrPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
@@ -20,13 +20,6 @@ export class Circle3TanTool extends BaseTool {
     this.lastCursorPoint = null;
     this.hoveredEntity = null;
 
-    this.previewCircle = null;
-    this.previewExt1Line = null;
-    this.previewExt2Line = null;
-    this.previewExt3Line = null;
-    this.altCirclesGroup = null;
-    this._unitCircleSegments = null;
-
     this.solutions = [];
     this.activeSolutionIndex = 0;
     this.hasCreatedInSession = false;
@@ -36,10 +29,14 @@ export class Circle3TanTool extends BaseTool {
       entitiesOnly: true
     });
 
-    this.previewRenderer = new ConstraintPreviewRenderer(
+    this.previewRenderer = new TtrPreviewRenderer(
       this.paper,
       () => this.getHudLayer()
     );
+  }
+
+  get previewCircle() {
+    return this.previewRenderer?.previewCircle || null;
   }
 
   _resolvePaperItem(entityOrItem) {
@@ -103,147 +100,21 @@ export class Circle3TanTool extends BaseTool {
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
-  _ensurePreviewItems() {
-    const hudLayer = this.getHudLayer();
-
-    if (!this.previewCircle) {
-      this.previewCircle = new this.paper.Path.Circle({
-        center: [0, 0],
-        radius: 1,
-        guide: true,
-        data: { isAuxiliary: true },
-        insert: false
-      });
-
-      this._unitCircleSegments = this.previewCircle.segments.map((seg) => ({
-        px: seg.point.x,
-        py: seg.point.y,
-        ix: seg.handleIn.x,
-        iy: seg.handleIn.y,
-        ox: seg.handleOut.x,
-        oy: seg.handleOut.y
-      }));
-    }
-
-    const createLine = () => new this.paper.Path.Line({
-      from: [0, 0],
-      to: [0, 0],
-      guide: true,
-      data: { isAuxiliary: true },
-      insert: false
-    });
-
-    if (!this.previewExt1Line) this.previewExt1Line = createLine();
-    if (!this.previewExt2Line) this.previewExt2Line = createLine();
-    if (!this.previewExt3Line) this.previewExt3Line = createLine();
-
-    if (this.previewCircle.parent !== hudLayer) hudLayer.addChild(this.previewCircle);
-    if (this.previewExt1Line.parent !== hudLayer) hudLayer.addChild(this.previewExt1Line);
-    if (this.previewExt2Line.parent !== hudLayer) hudLayer.addChild(this.previewExt2Line);
-    if (this.previewExt3Line.parent !== hudLayer) hudLayer.addChild(this.previewExt3Line);
-  }
-
-  _syncExtensionGuide(lineItem, ext, style) {
-    if (!lineItem) return;
-    if (!ext?.from || !ext?.to || ext.from.getDistance(ext.to) < 1e-4) {
-      lineItem.visible = false;
-      return;
-    }
-    lineItem.visible = true;
-    lineItem.segments[0].point.set(ext.from.x, ext.from.y);
-    lineItem.segments[1].point.set(ext.to.x, ext.to.y);
-    lineItem.strokeColor = style.color;
-    lineItem.strokeWidth = style.strokeWidth;
-    lineItem.dashArray = style.dashArray;
-    lineItem.opacity = style.opacity;
-  }
-
-  _syncAlternativeCircles(alternatives, style) {
-    if (!alternatives || alternatives.length === 0) {
-      if (this.altCirclesGroup) {
-        this.altCirclesGroup.remove();
-        this.altCirclesGroup = null;
-      }
-      return;
-    }
-
-    const hudLayer = this.getHudLayer();
-    if (!hudLayer) return;
-
-    if (!this.altCirclesGroup) {
-      this.altCirclesGroup = new this.paper.Group({
-        name: 'tttAltCirclesGroup',
-        guide: true,
-        insert: false,
-        data: { isAuxiliary: true }
-      });
-    } else {
-      this.altCirclesGroup.removeChildren();
-    }
-
-    if (this.altCirclesGroup.parent !== hudLayer) {
-      hudLayer.addChild(this.altCirclesGroup);
-    }
-
-    alternatives.forEach((sol) => {
-      const circle = new this.paper.Path.Circle({
-        center: sol.center,
-        radius: sol.radius,
-        strokeColor: style.color,
-        strokeWidth: style.strokeWidth,
-        dashArray: style.dashArray,
-        opacity: 0.38,
-        guide: true,
-        insert: false,
-        data: { isAuxiliary: true }
-      });
-      this.altCirclesGroup.addChild(circle);
-    });
-  }
-
   _renderSolutionPreview() {
-    this._ensurePreviewItems();
     const active = this.solutions[this.activeSolutionIndex] || null;
     if (!active) return;
 
     const style = this.resolvePreviewStyle({ valid: true });
-    const { center, radius, tan1, tan2, ext1, ext2, ext3 } = active;
-
-    this.previewCircle.visible = true;
-    this.previewCircle.segments.forEach((seg, idx) => {
-      const u = this._unitCircleSegments[idx];
-      seg.point.set(center.x + u.px * radius, center.y + u.py * radius);
-      seg.handleIn.set(u.ix * radius, u.iy * radius);
-      seg.handleOut.set(u.ox * radius, u.oy * radius);
-    });
-    this.previewCircle.strokeColor = style.color;
-    this.previewCircle.strokeWidth = style.strokeWidth;
-    this.previewCircle.dashArray = style.dashArray;
-    this.previewCircle.opacity = style.opacity;
-
-    this._syncExtensionGuide(this.previewExt1Line, ext1, style);
-    this._syncExtensionGuide(this.previewExt2Line, ext2, style);
-    this._syncExtensionGuide(this.previewExt3Line, ext3, style);
-
     const alternatives = this.solutions.filter((_, i) => i !== this.activeSolutionIndex);
-    this._syncAlternativeCircles(alternatives, style);
-    this.previewRenderer.syncAnchorMarker(tan1, 'tangent');
-    this.previewRenderer.syncSecondaryMarker(tan2, 'tangent');
+    this.previewRenderer.syncSolution(active, style, alternatives);
 
-    const anchorPt = this.lastCursorPoint || center;
+    const anchorPt = this.lastCursorPoint || active.center;
     this.runtime.hud.updateFeedbackLabels(anchorPt, anchorPt, {
       primaryLabel: 'R',
-      primaryValue: radius,
+      primaryValue: active.radius,
       hideAngle: true,
       valid: true
     });
-
-    if (this.previewExt1Line.visible) this.previewExt1Line.bringToFront();
-    if (this.previewExt2Line.visible) this.previewExt2Line.bringToFront();
-    if (this.previewExt3Line.visible) this.previewExt3Line.bringToFront();
-    if (this.altCirclesGroup) this.altCirclesGroup.bringToFront();
-    if (this.previewCircle.visible) this.previewCircle.bringToFront();
-    this.getHudLayer().bringToFront();
   }
 
   _refreshPreviewFromMouse() {
@@ -259,22 +130,17 @@ export class Circle3TanTool extends BaseTool {
     }
 
     if (this.selectionHandler.isMenuOpen()) return;
-    if (this.previewCircle) this.previewCircle.visible = false;
-    if (this.previewExt1Line) this.previewExt1Line.visible = false;
-    if (this.previewExt2Line) this.previewExt2Line.visible = false;
-    if (this.previewExt3Line) this.previewExt3Line.visible = false;
-    this._syncAlternativeCircles([], {});
-    this.previewRenderer.clearAnchorMarker();
-    this.previewRenderer.clearSecondaryMarker();
+    const stepSlot = this.step === 'third' ? 2 : (this.step === 'second' ? 1 : 0);
 
     if (cursorPt) {
       const tol = 14 / (this.paper.view?.zoom || 1);
       const hit = CircleTangentSolver.pickTangentTargetAt(this.service, cursorPt, tol, this.runtime.layerManager);
       this._setHoveredEntity(hit?.entity || null);
-      this.previewRenderer.syncAnchorMarker(hit?.point || null, 'tangent');
+      this.previewRenderer.syncPickMarker(hit?.point || null, stepSlot);
       this.runtime.hud.updateHUD(hit?.point || cursorPt);
     } else {
       this._setHoveredEntity(null);
+      this.previewRenderer.syncPickMarker(null, stepSlot);
     }
 
     this.paper.view.update();
@@ -310,6 +176,18 @@ export class Circle3TanTool extends BaseTool {
     return true;
   }
 
+  _isSamePrimitiveTarget(hitA, hitB) {
+    if (!hitA?.entity || !hitB?.entity) return false;
+    const entA = this._resolvePaperItem(hitA.entity);
+    const entB = this._resolvePaperItem(hitB.entity);
+    if (!entA || entA !== entB) return false;
+    if (entA.data?.isCircleEntity) return true;
+    if (hitA.kind === 'line' && hitB.kind === 'line' && hitA.curveIndex === hitB.curveIndex) {
+      return true;
+    }
+    return false;
+  }
+
   _handlePickedHit(hit) {
     const logs = CAD_CATALOG.tools.circle_3tan.logs;
     if (!hit?.entity) {
@@ -318,7 +196,7 @@ export class Circle3TanTool extends BaseTool {
     }
 
     this._setHoveredEntity(null);
-    this.previewRenderer.clearAnchorMarker();
+    this.previewRenderer.constraintRenderer.clearAnchorMarker();
 
     if (this.step === 'first') {
       this.firstHit = hit;
@@ -331,9 +209,7 @@ export class Circle3TanTool extends BaseTool {
     }
 
     if (this.step === 'second') {
-      const same1 = this._resolvePaperItem(hit.entity) === this._resolvePaperItem(this.firstHit.entity);
-      const isCircle = Boolean(this._resolvePaperItem(hit.entity)?.data?.isCircleEntity);
-      if (same1 && isCircle) {
+      if (this._isSamePrimitiveTarget(hit, this.firstHit)) {
         this.logTagged(logs.sameEntity);
         return;
       }
@@ -348,12 +224,9 @@ export class Circle3TanTool extends BaseTool {
     }
 
     if (this.step === 'third') {
-      const entPaper = this._resolvePaperItem(hit.entity);
-      const isCircle = Boolean(entPaper?.data?.isCircleEntity);
       if (
-        isCircle &&
-        (entPaper === this._resolvePaperItem(this.firstHit.entity) ||
-          entPaper === this._resolvePaperItem(this.secondHit.entity))
+        this._isSamePrimitiveTarget(hit, this.firstHit) ||
+        this._isSamePrimitiveTarget(hit, this.secondHit)
       ) {
         this.logTagged(logs.sameEntity);
         return;
@@ -475,6 +348,12 @@ export class Circle3TanTool extends BaseTool {
       this.selectionHandler.closeMenu();
       return true;
     }
+    if (key === 'Tab' && this.step === 'selectSolution' && this.solutions.length > 1) {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      this.cycleSolution(event.shiftKey ? -1 : 1);
+      this.refreshUndoRedoUI();
+      return true;
+    }
     if ((key === 'Enter' || key === 'NumpadEnter') && this.onConfirmDefault()) {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       return true;
@@ -517,27 +396,6 @@ export class Circle3TanTool extends BaseTool {
   }
 
   clearPreviews() {
-    if (this.previewCircle) {
-      this.previewCircle.remove();
-      this.previewCircle = null;
-    }
-    if (this.previewExt1Line) {
-      this.previewExt1Line.remove();
-      this.previewExt1Line = null;
-    }
-    if (this.previewExt2Line) {
-      this.previewExt2Line.remove();
-      this.previewExt2Line = null;
-    }
-    if (this.previewExt3Line) {
-      this.previewExt3Line.remove();
-      this.previewExt3Line = null;
-    }
-    if (this.altCirclesGroup) {
-      this.altCirclesGroup.remove();
-      this.altCirclesGroup = null;
-    }
-    this._unitCircleSegments = null;
     this.previewRenderer.clearAll();
     this._setHoveredEntity(null);
     this.runtime.hud.updateFeedbackLabels(null, null);

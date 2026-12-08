@@ -58,13 +58,14 @@ const TOOLBAR_ENTRIES = [
     ]
   },
   {
-    id: 'btn-circle-tool', defaultTool: 'circle', tooltip: 'Círculo', icon: 'custom:circulo', iconId: 'currentCircleIcon',
+    id: 'btn-circle-tool', defaultTool: 'circle', tooltip: 'Circunferencia', icon: 'custom:circulo', iconId: 'currentCircleIcon',
     items: [
-      { tool: 'circle', icon: 'custom:circulo', title: 'Centro y radio', subtitle: 'Círculo por centro y radio o diámetro' },
-      { tool: 'circle_2pt', icon: 'custom:circulo2p', title: 'Círculo por 2 puntos', subtitle: 'Por extremos opuestos del diámetro' },
-      { tool: 'circle_3pt', icon: 'custom:circulo3p', title: 'Círculo por 3 puntos', subtitle: 'Por tres puntos de la curva' },
-      { tool: 'circle_3tan', icon: 'custom:circulo3tang', title: 'Tangente a 3 curvas', subtitle: 'Inscrito entre tres entidades' },
-      { tool: 'circle_ttr', icon: 'custom:circulotangenteradio', title: '2 tangentes y radio', subtitle: 'Tangente a dos curvas y radio' }
+      { tool: 'circle', icon: 'custom:circulo', title: 'Centro y radio', subtitle: 'Circunferencia por centro y radio o diámetro' },
+      { tool: 'circle_2pt', icon: 'custom:circulo2p', title: 'Circunferencia por 2 puntos', subtitle: 'Por extremos opuestos del diámetro' },
+      { tool: 'circle_3pt', icon: 'custom:circulo3p', title: 'Circunferencia por 3 puntos', subtitle: 'Por tres puntos de la curva' },
+      { tool: 'circle_ttr', icon: 'custom:circulotangenteradio', title: 'Circunferencia por tangentes y punto', subtitle: 'Tangente a dos curvas y punto o radio' },
+      { tool: 'circle_3tan', icon: 'custom:circulo3tang', title: 'Tangente a 3 curvas', subtitle: 'Ajustada por tangencia a tres entidades' }
+      
     ]
   },
   {
@@ -72,7 +73,7 @@ const TOOLBAR_ENTRIES = [
     items: [
       { tool: 'arc', icon: 'custom:arco', title: 'Arco por centro', subtitle: 'Centro, inicio y fin', disabled: true },
       { tool: 'arc_3pt', icon: 'custom:arco3p', title: 'Arco por 3 puntos', subtitle: 'Inicio, fin y punto en arco', disabled: true },
-      { tool: 'arc_semicircle', icon: 'custom:semicirculo', title: 'Semicírculo (2 puntos)', subtitle: 'Arco por extremos del diámetro', disabled: true },
+      { tool: 'arc_semicircle', icon: 'custom:semicirculo', title: 'Semicircunferencia (2 puntos)', subtitle: 'Arco por extremos del diámetro', disabled: true },
       { tool: 'arc_tangent', icon: 'custom:arcotangente', title: 'Arco por tangente', subtitle: 'Inicio, fin y dirección tangente', disabled: true }
     ]
   },

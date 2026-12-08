@@ -1,7 +1,7 @@
 /**
  * services/io/IOService.js - Exportación e Importación de archivos (Imágenes y SVG)
  */
-import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
+import { ImageEntity } from '../../entities/ImageEntity.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
@@ -178,8 +178,11 @@ export class IOService {
       layerManager?.assignEntityToLayer?.(raster);
 
       raster.data.baseOpacity = raster.opacity;
-      raster.data.controller = new ImageGripHelper(raster, layerManager);
-      const imageEntity = cadService._resolveDomainEntity?.(raster) || raster;
+      const imageEntity = new ImageEntity(raster, {
+        paper: p,
+        layerManager,
+        name: imageName
+      });
 
       cadService.executeCommand(new AddEntityCommand(cadService, imageEntity));
       layerManager?.syncZOrder?.();
