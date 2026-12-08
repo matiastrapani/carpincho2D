@@ -63,8 +63,8 @@ const TOOLBAR_ENTRIES = [
       { tool: 'circle', icon: 'custom:circulo', title: 'Centro y radio', subtitle: 'Círculo por centro y radio o diámetro' },
       { tool: 'circle_2pt', icon: 'custom:circulo2p', title: 'Círculo por 2 puntos', subtitle: 'Por extremos opuestos del diámetro' },
       { tool: 'circle_3pt', icon: 'custom:circulo3p', title: 'Círculo por 3 puntos', subtitle: 'Por tres puntos de la curva' },
-      { tool: 'circle_3tan', icon: 'custom:circulo3tang', title: 'Tangente a 3 curvas', subtitle: 'Inscrito entre tres entidades', disabled: true },
-      { tool: 'circle_ttr', icon: 'custom:circulotangenteradio', title: '2 tangentes y radio', subtitle: 'Tangente a dos curvas y radio', disabled: true }
+      { tool: 'circle_3tan', icon: 'custom:circulo3tang', title: 'Tangente a 3 curvas', subtitle: 'Inscrito entre tres entidades' },
+      { tool: 'circle_ttr', icon: 'custom:circulotangenteradio', title: '2 tangentes y radio', subtitle: 'Tangente a dos curvas y radio' }
     ]
   },
   {

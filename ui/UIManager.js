@@ -48,7 +48,30 @@ export class UIManager {
   }
 
   closeAllFlyouts() {
-    this.toolFlyoutController?.closeAllFlyouts();
+    let closedAny = Boolean(this.toolFlyoutController?.closeAllFlyouts?.());
+
+    if (typeof document !== 'undefined') {
+      const openDropdowns = document.querySelectorAll(
+        '.flyout-menu.open, .flyout-menu.active, .dropdown-menu.open, .dropdown-menu.show, [data-dropdown-open="true"], .cad-dropdown.open, .layer-dropdown.open, .property-dropdown.open'
+      );
+      openDropdowns.forEach((el) => {
+        el.classList.remove('open', 'active', 'show');
+        if (el.hasAttribute('data-dropdown-open')) {
+          el.removeAttribute('data-dropdown-open');
+        }
+        closedAny = true;
+      });
+
+      const expandedTriggers = document.querySelectorAll(
+        '#rightSidebar [aria-expanded="true"], .cad-panel [aria-expanded="true"]'
+      );
+      expandedTriggers.forEach((trigger) => {
+        trigger.setAttribute('aria-expanded', 'false');
+        closedAny = true;
+      });
+    }
+
+    return closedAny;
   }
 
   syncToolCursor(cursorMode, canvasElement = null) {

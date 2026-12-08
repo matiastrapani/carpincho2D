@@ -5,7 +5,9 @@
 
 import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
 import { getCurveOffsetAtTime, isTrulyCurved, shortestAngleDiff } from './TangentMath.js';
+
 const TWO_PI = Math.PI * 2;
+const GEOM_EPS = 1e-6;
 
 export class TangentSolver {
   static _resolvePaper(entity, cadService = null) {
@@ -93,13 +95,189 @@ export class TangentSolver {
       lastPoint: hit.point.clone(),
       lastAngle: hit.angle ?? null,
       lastOffset: hit.offset ?? null,
-      branchIndex: 0
+      branchIndex: 0,
+      lockedAnchor: null,
+      lockedRayIndex: 0,
+      lockedRayPinned: false
     };
+  }
+
+  static _safeUnitTangent(curve, t, paperLib) {
+    if (!curve) return null;
+    if (curve.isLinear()) {
+      const vec = curve.point2.subtract(curve.point1);
+      return vec.length > GEOM_EPS ? vec.normalize() : null;
+    }
+
+    const h1 = curve.handle1;
+    const h2 = curve.handle2;
+    if (t <= 1e-6 && (!h1 || h1.length <= 1e-6)) {
+      const p2 = curve.point2.add(h2 || new paperLib.Point(0, 0));
+      let fallback = p2.subtract(curve.point1);
+      if (fallback.length <= GEOM_EPS) fallback = curve.point2.subtract(curve.point1);
+      return fallback.length > GEOM_EPS ? fallback.normalize() : null;
+    }
+    if (t >= 1 - 1e-6 && (!h2 || h2.length <= 1e-6)) {
+      const p1 = curve.point1.add(h1 || new paperLib.Point(0, 0));
+      let fallback = curve.point2.subtract(p1);
+      if (fallback.length <= GEOM_EPS) fallback = curve.point2.subtract(curve.point1);
+      return fallback.length > GEOM_EPS ? fallback.normalize() : null;
+    }
+
+    const clampedT = Math.max(1e-5, Math.min(1 - 1e-5, t));
+    const tan = curve.getTangentAtTime(clampedT);
+    if (!tan || tan.length <= 1e-6) return null;
+    return tan.normalize();
+  }
+
+  static _collectAllSegments(entity) {
+    const paths = entity.children?.length
+      ? entity.children.filter((c) => c.curves?.length)
+      : (entity.curves?.length ? [entity] : []);
+
+    const entries = [];
+    let accOffset = 0;
+
+    for (const path of paths) {
+      for (const curve of path.curves) {
+        const len = curve.length || 0;
+        if (len > GEOM_EPS) {
+          entries.push({ curve, startOffset: accOffset, length: len });
+        }
+        accOffset += len;
+      }
+    }
+
+    const closed = paths.length === 1 ? Boolean(paths[0].closed) : false;
+    return { curves: entries, totalLength: accOffset, closed };
+  }
+
+  static projectPointOnEntity(entity, rawPoint, cadService = null) {
+    if (!entity || !rawPoint) return null;
+    const paperLib = this._resolvePaper(entity, cadService);
+
+    if (entity.data?.isCircleEntity) {
+      const center = entity.position;
+      const radius = getCircleRadius(entity);
+      if (radius <= 0) return null;
+      const vec = rawPoint.subtract(center);
+      const angle = vec.length > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
+      const radial = new paperLib.Point(Math.cos(angle), Math.sin(angle));
+      const tan = new paperLib.Point(-radial.y, radial.x);
+      return {
+        point: center.add(radial.multiply(radius)),
+        tangent: tan,
+        directions: [tan],
+        angle,
+        offset: null
+      };
+    }
+
+    const { curves } = this._collectAllSegments(entity);
+    const hits = [];
+    let bestDist = Infinity;
+
+    const recordHit = (pt, dist, uTan, offset) => {
+      if (!pt || !uTan || dist > 1e-2) return;
+      if (dist < bestDist) bestDist = dist;
+      hits.push({
+        dist,
+        point: pt.clone(),
+        tangent: uTan,
+        offset
+      });
+    };
+
+    for (const entry of curves) {
+      let matchedEndpoint = false;
+
+      for (const endT of [0, 1]) {
+        const endPt = endT === 0 ? entry.curve.point1 : entry.curve.point2;
+        if (!endPt) continue;
+        const endDist = endPt.getDistance(rawPoint);
+        if (endDist <= 1e-2) {
+          const uTan = this._safeUnitTangent(entry.curve, endT, paperLib);
+          recordHit(
+            endPt,
+            endDist,
+            uTan,
+            entry.startOffset + (endT === 0 ? 0 : entry.length)
+          );
+          matchedEndpoint = true;
+        }
+      }
+
+      if (!matchedEndpoint) {
+        const loc = entry.curve.getNearestLocation(rawPoint);
+        if (loc?.point) {
+          const dist = loc.point.getDistance(rawPoint);
+          const t = loc.time ?? loc.parameter ?? 0;
+          const uTan = this._safeUnitTangent(entry.curve, t, paperLib);
+          recordHit(
+            loc.point,
+            dist,
+            uTan,
+            entry.startOffset + getCurveOffsetAtTime(entry.curve, t, entry.length)
+          );
+        }
+      }
+    }
+
+    if (!hits.length) return null;
+    const nearHits = hits.filter((h) => h.dist <= bestDist + 1e-3);
+    const directions = [];
+    for (const h of nearHits) {
+      const dup = directions.some((d) => Math.abs(d.dot(h.tangent)) > 0.998);
+      if (!dup) directions.push(h.tangent);
+    }
+    if (!directions.length) return null;
+
+    const primary = nearHits[0];
+    return {
+      point: primary.point,
+      tangent: directions[0],
+      directions,
+      angle: null,
+      offset: primary.offset
+    };
+  }
+
+  static lockAnchorOnTracker(tracker, anchorData) {
+    if (!tracker || !anchorData?.point) return;
+    const dirs = Array.isArray(anchorData.directions) && anchorData.directions.length
+      ? anchorData.directions.map((d) => d.normalize())
+      : (anchorData.tangent ? [anchorData.tangent.normalize()] : []);
+    if (!dirs.length) return;
+
+    const rays = [];
+    for (const d of dirs) {
+      rays.push(d);
+      rays.push(d.multiply(-1));
+    }
+
+    tracker.lockedAnchor = {
+      point: anchorData.point.clone(),
+      tangent: dirs[0],
+      directions: dirs,
+      rays
+    };
+    tracker.lockedRayIndex = 0;
+    tracker.lockedRayPinned = false;
+    tracker.lastPoint = anchorData.point.clone();
+    if (anchorData.angle !== null && anchorData.angle !== undefined) tracker.lastAngle = anchorData.angle;
+    if (anchorData.offset !== null && anchorData.offset !== undefined) tracker.lastOffset = anchorData.offset;
+  }
+
+  static clearLockedAnchor(tracker) {
+    if (!tracker) return;
+    tracker.lockedAnchor = null;
+    tracker.lockedRayIndex = 0;
+    tracker.lockedRayPinned = false;
   }
 
   /**
    * Calcula todas las soluciones tangentes hacia `targetPoint`, ordenadas por continuidad
-   * respecto a la rama activa. `branchOffset` permite ciclar con Tab entre soluciones.
+   * respecto a la rama activa. `cycleDirection` permite ciclar con Tab entre soluciones.
    */
   static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false, cycleDirection = 0 } = {}) {
     if (!tracker?.entity || !targetPoint) return null;
@@ -110,6 +288,46 @@ export class TangentSolver {
     }
 
     return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleDirection: dir });
+  }
+
+  static solveLockedRay(tracker, targetPoint, { cycleDirection = 0 } = {}) {
+    const anchor = tracker?.lockedAnchor;
+    const rays = anchor?.rays;
+    if (!anchor?.point || !rays?.length || !targetPoint) return null;
+
+    const delta = targetPoint.subtract(anchor.point);
+    let idx = tracker.lockedRayIndex || 0;
+
+    if (cycleDirection !== 0) {
+      idx = ((idx + cycleDirection) % rays.length + rays.length) % rays.length;
+      tracker.lockedRayIndex = idx;
+      tracker.lockedRayPinned = true;
+    } else if (!tracker.lockedRayPinned && delta.length > 1e-4) {
+      let bestScore = -Infinity;
+      rays.forEach((rayDir, i) => {
+        const score = delta.dot(rayDir);
+        if (score > bestScore) {
+          bestScore = score;
+          idx = i;
+        }
+      });
+      tracker.lockedRayIndex = idx;
+    }
+
+    const dir = rays[idx];
+    const signedProj = delta.dot(dir);
+    const dist = tracker.lockedRayPinned
+      ? (Math.abs(signedProj) > 1e-4 ? Math.abs(signedProj) : delta.length)
+      : Math.max(0, signedProj);
+
+    return {
+      valid: dist > 1e-4,
+      startPt: anchor.point.clone(),
+      endPt: anchor.point.add(dir.multiply(dist)),
+      direction: dir,
+      activeIndex: idx,
+      total: rays.length
+    };
   }
 
   static solveStep(tracker, targetPoint) {
@@ -126,7 +344,7 @@ export class TangentSolver {
     const dy = targetPoint.y - center.y;
     const dist = Math.hypot(dx, dy);
 
-    if (dist <= radius + 1e-6) {
+    if (dist <= radius + GEOM_EPS) {
       return null;
     }
 
@@ -201,20 +419,22 @@ export class TangentSolver {
     return { curves: entries, totalLength: accOffset, closed };
   }
 
-  static _residual(curve, t, targetPoint) {
+  static _residual(curve, t, targetPoint, paperLib) {
     const pt = curve.getPointAtTime(t);
-    const normal = curve.getNormalAtTime(t);
-    if (!pt || !normal) return NaN;
+    const uTan = this._safeUnitTangent(curve, t, paperLib);
+    if (!pt || !uTan) return NaN;
 
     const dx = targetPoint.x - pt.x;
     const dy = targetPoint.y - pt.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 1e-6) return NaN;
+    if (dist < GEOM_EPS) return NaN;
 
-    return (dx * normal.x + dy * normal.y) / dist;
+    const nx = -uTan.y;
+    const ny = uTan.x;
+    return (dx * nx + dy * ny) / dist;
   }
 
-  static _refineRoot(curve, tA, tB, fA, fB, targetPoint) {
+  static _refineRoot(curve, tA, tB, fA, fB, targetPoint, paperLib) {
     let a = tA;
     let b = tB;
     let fa = fA;
@@ -230,7 +450,7 @@ export class TangentSolver {
         if (sec > a + 0.1 * (b - a) && sec < b - 0.1 * (b - a)) mid = sec;
       }
 
-      const fm = this._residual(curve, mid, targetPoint);
+      const fm = this._residual(curve, mid, targetPoint, paperLib);
       if (Number.isNaN(fm)) return 0.5 * (a + b);
       if (Math.abs(fm) < 1e-8 || Math.abs(b - a) < 1e-9) return mid;
 
@@ -250,32 +470,47 @@ export class TangentSolver {
     const { curves, totalLength, closed } = this._collectCurvedSegments(tracker.entity);
     if (!curves.length) return null;
 
-    const SAMPLES = 48;
+    const paperLib = this._resolvePaper(tracker.entity);
+    const dupTol = Math.max(1e-3, Math.min(0.05, totalLength * 1e-3));
     const rawCandidates = [];
+
+    const pushUnique = (pt, offset) => {
+      if (!pt || pt.getDistance(targetPoint) < 1e-4) return;
+      if (rawCandidates.some((c) => c.point.getDistance(pt) < dupTol)) return;
+      rawCandidates.push({ point: pt.clone(), offset });
+    };
 
     for (const entry of curves) {
       const { curve, startOffset, length } = entry;
+      const SAMPLES = 64;
       let prevT = 0;
-      let prevF = this._residual(curve, 0, targetPoint);
+      let prevF = this._residual(curve, 0, targetPoint, paperLib);
+
+      if (!Number.isNaN(prevF) && Math.abs(prevF) < 1e-6) {
+        pushUnique(curve.point1, startOffset);
+      }
 
       for (let s = 1; s <= SAMPLES; s++) {
         const currT = s / SAMPLES;
-        const currF = this._residual(curve, currT, targetPoint);
+        const currF = this._residual(curve, currT, targetPoint, paperLib);
 
-        if (!Number.isNaN(prevF) && !Number.isNaN(currF) && prevF * currF <= 0) {
-          const rootT = this._refineRoot(curve, prevT, currT, prevF, currF, targetPoint);
-          const rootPt = curve.getPointAtTime(rootT);
-          if (rootPt && rootPt.getDistance(targetPoint) > 1e-4) {
-            const isDup = rawCandidates.some((c) => c.point.getDistance(rootPt) < 1e-2);
-            if (!isDup) {
-              const offset = startOffset + getCurveOffsetAtTime(curve, rootT, length);
-              rawCandidates.push({ point: rootPt, offset });
+        if (!Number.isNaN(prevF) && !Number.isNaN(currF) && prevF !== 0 && prevF * currF <= 0) {
+          const rootT = this._refineRoot(curve, prevT, currT, prevF, currF, targetPoint, paperLib);
+          const checkF = this._residual(curve, rootT, targetPoint, paperLib);
+          if (!Number.isNaN(checkF) && Math.abs(checkF) < 1e-3) {
+            const rootPt = curve.getPointAtTime(rootT);
+            if (rootPt) {
+              pushUnique(rootPt, startOffset + getCurveOffsetAtTime(curve, rootT, length));
             }
           }
         }
 
         prevT = currT;
         prevF = currF;
+      }
+
+      if (!Number.isNaN(prevF) && Math.abs(prevF) < 1e-6) {
+        pushUnique(curve.point2, startOffset + length);
       }
     }
 

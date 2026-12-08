@@ -103,14 +103,18 @@ export const CREATE_CATALOG = {
     ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:tangentedesde' },
     prompts: {
       pick: 'Seleccione la entidad curva para tangencia inicial',
+      pickPoint: 'Especifique el punto sobre la entidad curva',
       end: 'Especifique punto final de la línea tangente'
     },
     options: {
       nextSolution: { key: 'S', label: 'Siguiente tangente' },
+      pointOnCurve: { key: 'P', label: 'Punto en curva' },
       changeEntity: { key: 'E', label: 'Entidad' }
     },
     logs: {
       picked: ({ name }) => `Entidad base: ${name}.`,
+      anchorLocked: ({ coords }) => `Punto de tangencia fijado en (${coords}).`,
+      invalidPointOnEntity: 'Especifique un punto válido sobre la entidad seleccionada.',
       created: ({ name, startCoords, length, angle }) =>
         `${name} tangente creada: Inicio = (${startCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
       invalidTarget: 'Seleccione un círculo, arco o tramo curvo válido.',
@@ -183,14 +187,18 @@ export const CREATE_CATALOG = {
     ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:perpendiculardesde' },
     prompts: {
       pick: 'Seleccione la entidad base para la perpendicular',
+      pickPoint: 'Especifique el punto sobre la entidad base',
       end: 'Especifique punto final de la línea perpendicular'
     },
     options: {
       nextSolution: { key: 'S', label: 'Siguiente solución' },
+      pointOnCurve: { key: 'P', label: 'Punto en curva' },
       changeEntity: { key: 'E', label: 'Entidad' }
     },
     logs: {
       picked: ({ name }) => `Entidad base: ${name}.`,
+      anchorLocked: ({ coords }) => `Punto de inicio fijado en (${coords}).`,
+      invalidPointOnEntity: 'Especifique un punto válido sobre la entidad seleccionada.',
       created: ({ name, startCoords, length, angle }) =>
         `${name} perpendicular creada: Inicio = (${startCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
       invalidTarget: 'Seleccione una línea, polilínea, círculo o curva válida.',
@@ -346,6 +354,64 @@ export const CREATE_CATALOG = {
       threePtFirst: 'Especifique primer punto del círculo',
       threePtSecond: 'Especifique segundo punto del círculo',
       threePtThird: 'Especifique tercer punto del círculo'
+    }
+  },
+  circle_3tan: {
+    id: 'circle_3tan',
+    displayName: 'Círculo tangente a 3 curvas',
+    aliases: ['CIRCULO3TAN', 'CIR3TAN', 'TTT', '3TANGENTES', 'APOLONIO'],
+    ui: { buttonId: 'btn-circle-tool', iconId: 'currentCircleIcon', iconName: 'custom:circulo3tang' },
+    prompts: {
+      firstTangent: 'Seleccione primera entidad tangente',
+      secondTangent: 'Seleccione segunda entidad tangente',
+      thirdTangent: 'Seleccione tercera entidad tangente',
+      selectSolution: 'Haga clic o presione Enter para confirmar (Tab para cambiar solución)'
+    },
+    options: {
+      nextSolution: { key: 'S', label: 'Siguiente solución' },
+      undo: { key: 'D', label: 'Deshacer' }
+    },
+    logs: {
+      firstPicked: ({ name }) => `Primera tangente: ${name}.`,
+      secondPicked: ({ name }) => `Segunda tangente: ${name}.`,
+      thirdPicked: ({ name }) => `Tercera tangente: ${name}.`,
+      created: ({ name, center, radius }) => `${name} creado: Centro = (${center}), Radio = ${radius}`,
+      undoStep: 'Paso anterior deshecho.',
+      invalidTarget: 'Seleccione una línea, polilínea, círculo o curva válida.',
+      sameEntity: 'Seleccione una entidad diferente de las anteriores.',
+      noSolution: 'No existe un círculo tangente simultáneamente a las tres entidades.'
+    }
+  },
+  circle_ttr: {
+    id: 'circle_ttr',
+    displayName: 'Círculo tangente, tangente, radio',
+    aliases: ['CIRCULOTTR', 'CIRTTR', 'TTR', '2TANGENTESYRADIO'],
+    ui: { buttonId: 'btn-circle-tool', iconId: 'currentCircleIcon', iconName: 'custom:circulotangenteradio' },
+    prompts: {
+      firstTangent: 'Seleccione primera entidad tangente',
+      secondTangent: 'Seleccione segunda entidad tangente',
+      radius: 'Especifique el radio del círculo',
+      diameter: 'Especifique el diámetro del círculo'
+    },
+    options: {
+      nextSolution: { key: 'S', label: 'Siguiente solución' },
+      minRadius: { key: 'M', label: 'Radio mínimo' },
+      diameter: { key: 'D', label: 'Diámetro' },
+      radius: { key: 'R', label: 'Radio' },
+      undo: { key: 'Z', label: 'Deshacer' }
+    },
+    logs: {
+      firstPicked: ({ name }) => `Primera tangente: ${name}.`,
+      secondPicked: ({ name }) => `Segunda tangente: ${name}.`,
+      created: ({ name, center, radius }) => `${name} creado: Centro = (${center}), Radio = ${radius}`,
+      undoStep: 'Paso anterior deshecho.',
+      invalidTarget: 'Seleccione una línea, polilínea, círculo o curva válida.',
+      sameEntity: 'Seleccione una segunda entidad diferente de la primera.',
+      needEntities: 'Seleccione primero las dos entidades tangentes en el lienzo.',
+      invalidRadius: 'El radio debe ser mayor a cero.',
+      invalidDiameter: 'El diámetro debe ser mayor a cero.',
+      noMinRadius: 'No se pudo determinar un radio mínimo entre las entidades seleccionadas.',
+      noSolution: ({ radius }) => `No existe un círculo de radio ${radius} tangente a ambas entidades.`
     }
   },
   rectangle: {

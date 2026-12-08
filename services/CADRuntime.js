@@ -13,6 +13,8 @@ import { BitangentLineTool } from '../tools/create/BitangentLineTool.js';
 import { PolylineTool } from '../tools/create/PolylineTool.js';
 import { RectangleTool } from '../tools/create/RectangleTool.js';
 import { CircleTool } from '../tools/create/CircleTool.js';
+import { Circle3TanTool } from '../tools/create/Circle3TanTool.js';
+import { CircleTtrTool } from '../tools/create/CircleTtrTool.js';
 import { SplineTool } from '../tools/curve/SplineTool.js';
 import { BezierTool } from '../tools/curve/BezierTool.js';
 import { PointTool } from '../tools/point/PointTool.js';
@@ -183,6 +185,8 @@ export class CADRuntime {
     this.toolManager.registerTool('circle', circleToolInstance);
     this.toolManager.registerTool('circle_2pt', circleToolInstance);
     this.toolManager.registerTool('circle_3pt', circleToolInstance);
+    this.toolManager.registerTool('circle_3tan', new Circle3TanTool(this.service, this));
+    this.toolManager.registerTool('circle_ttr', new CircleTtrTool(this.service, this));
 
     // Curvas Complejas
     this.toolManager.registerTool('spline', new SplineTool(this.service, this));
@@ -400,7 +404,7 @@ export class CADRuntime {
   }
 
   closeAllMenus() {
-    this.uiManager?.closeAllFlyouts?.();
+    return Boolean(this.uiManager?.closeAllFlyouts?.());
   }
 
   clearCanvas() {
@@ -446,7 +450,11 @@ export class CADRuntime {
     selectedPointsCoords = null,
     disableFromPoint = false,
     osnapMode = null,
-    selfEndpointEntity = null
+    selfEndpointEntity = null,
+    restrictToEntities = null,
+    filterOverrides = null,
+    forceMasterEnabled = false,
+    onOsnap = null
   } = {}) {
     const effectiveOrtho = !disableOrtho && (Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift));
     const hasOrigin = Boolean(fromPoint);
@@ -460,12 +468,17 @@ export class CADRuntime {
     if (disableFromPoint) osnapOptions.disableFromPoint = true;
     if (osnapMode) osnapOptions.osnapMode = osnapMode;
     if (selfEndpointEntity) osnapOptions.selfEndpointEntity = selfEndpointEntity;
+    if (restrictToEntities) osnapOptions.restrictToEntities = restrictToEntities;
+    if (filterOverrides) osnapOptions.filterOverrides = filterOverrides;
+    if (forceMasterEnabled) osnapOptions.forceMasterEnabled = true;
 
     const osnap = this.service.calculateOsnap(
       rawPoint,
       excludeEntity,
       Object.keys(osnapOptions).length > 0 ? osnapOptions : null
     );
+
+    if (typeof onOsnap === 'function') onOsnap(osnap);
 
     if (osnap && osnap.type) {
       if (osnap.type === 'grid' && effectiveOrtho && hasOrigin) {

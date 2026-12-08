@@ -188,17 +188,25 @@ export class HUDManager {
     let angle = -vector.angle;
     if (angle < 0) angle += 360;
 
-    const { primaryCss, secondaryCss } = this._resolveFeedbackColors(options.color || null);
+    const invalidColor = options.valid === false
+      ? (CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444')
+      : null;
+    const { primaryCss, secondaryCss } = this._resolveFeedbackColors(options.color || invalidColor);
 
     this.feedbackTextDistance.style.color = primaryCss;
     this.feedbackTextDistance.textContent = typeof options.primaryText === 'string'
       ? options.primaryText
       : `${primaryLabel}: ${primaryValue.toFixed(2)}`;
 
-    this.feedbackTextAngle.style.color = secondaryCss;
-    this.feedbackTextAngle.textContent = typeof options.secondaryText === 'string'
-      ? options.secondaryText
-      : `A: ${angle.toFixed(1)}°`;
+    if (options.hideAngle) {
+      this.feedbackTextAngle.style.display = 'none';
+    } else {
+      this.feedbackTextAngle.style.display = '';
+      this.feedbackTextAngle.style.color = secondaryCss;
+      this.feedbackTextAngle.textContent = typeof options.secondaryText === 'string'
+        ? options.secondaryText
+        : `A: ${angle.toFixed(1)}°`;
+    }
 
     this.feedbackEl.style.display = 'flex';
 

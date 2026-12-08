@@ -14,7 +14,7 @@ export class TangentLineTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('line_tangent', { defaultPromptKey: 'pick' });
     this.cursorMode = 'pick';
-    this.step = 'pick'; // 'pick' | 'track'
+    this.step = 'pick'; // 'pick' | 'pick_point' | 'track'
     this.tangentTracker = null;
     this.previewLine = null;
     this.hoveredCurveEntity = null;
@@ -54,18 +54,26 @@ export class TangentLineTool extends BaseTool {
   }
 
   _getCurrentOptions() {
-    if (this.step !== 'track') return [];
     const optsMeta = CAD_CATALOG.tools.line_tangent.options;
+    if (this.step === 'pick_point') {
+      return [{ ...optsMeta.changeEntity, active: false }];
+    }
+    if (this.step !== 'track') return [];
     const options = [];
-    if (this.lastSolutionCount > 1 && optsMeta.nextSolution) {
-      const currentNum = (this.activeSolutionIndex % this.lastSolutionCount) + 1;
+    const hasLocked = Boolean(this.tangentTracker?.lockedAnchor);
+    if (optsMeta.pointOnCurve) {
+      options.push({ ...optsMeta.pointOnCurve, active: hasLocked });
+    }
+    options.push({ ...optsMeta.changeEntity, active: false });
+    const totalCount = hasLocked ? 2 : this.lastSolutionCount;
+    if (totalCount > 1 && optsMeta.nextSolution) {
+      const currentNum = (this.activeSolutionIndex % totalCount) + 1;
       options.push({
         key: optsMeta.nextSolution.key,
-        label: `${optsMeta.nextSolution.label} (${currentNum}/${this.lastSolutionCount})`,
+        label: `${optsMeta.nextSolution.label} (${currentNum}/${totalCount})`,
         active: false
       });
     }
-    options.push({ ...optsMeta.changeEntity, active: false });
     return options;
   }
 
@@ -73,6 +81,10 @@ export class TangentLineTool extends BaseTool {
     const prompts = CAD_CATALOG.tools.line_tangent.prompts;
     if (this.step === 'track') {
       this.setStep(prompts.end, { options: this._getCurrentOptions() });
+      return;
+    }
+    if (this.step === 'pick_point') {
+      this.setStep(prompts.pickPoint, { options: this._getCurrentOptions() });
       return;
     }
     this.setStep(prompts.pick);
@@ -106,6 +118,23 @@ export class TangentLineTool extends BaseTool {
   _resolveTangentPair(rawPt, _isShift = false, { cycleDirection = 0 } = {}) {
     const tracker = this.tangentTracker;
     if (!tracker || !rawPt) return null;
+
+    if (tracker.lockedAnchor) {
+      const snapPt = this.runtime.resolveConstrainedPoint(rawPt, {
+        fromPoint: tracker.lockedAnchor.point,
+        disableOrtho: true
+      });
+      const ray = TangentSolver.solveLockedRay(tracker, snapPt, { cycleDirection });
+      if (!ray) return null;
+      return {
+        valid: ray.valid,
+        startPt: ray.startPt,
+        endPt: ray.endPt,
+        alternatives: [],
+        activeIndex: tracker.lockedSign >= 0 ? 0 : 1,
+        total: 2
+      };
+    }
 
     const snapOpts = (fromPt) => ({
       fromPoint: fromPt,
@@ -206,6 +235,18 @@ export class TangentLineTool extends BaseTool {
       return;
     }
 
+    if (this.step === 'pick_point' && this.tangentTracker) {
+      this.runtime.hud.clear();
+      this._hidePreviewLine();
+      this.previewRenderer.clearAll();
+      if (cursorPt) {
+        const snapped = this._resolvePointOnTargetEntity(cursorPt);
+        this.runtime.hud.updateHUD(snapped?.point || cursorPt);
+      }
+      this.paper.view.update();
+      return;
+    }
+
     if (this.step === 'track' && this.tangentTracker && cursorPt) {
       this.runtime.hud.clear();
       const pair = this._resolveTangentPair(cursorPt, Boolean(this.runtime.isShiftPressed));
@@ -219,7 +260,43 @@ export class TangentLineTool extends BaseTool {
     this.paper.view.update();
   }
 
+  _resolvePointOnTargetEntity(rawPt) {
+    if (!this.tangentTracker?.entity || !rawPt) return null;
+    const isMasterEnabled = Boolean(this.service?.isSnapMasterEnabled);
+    const filterOverrides = isMasterEnabled
+      ? { nearest: true, perpendicular: false, tangent: false }
+      : {
+          endpoint: false,
+          midpoint: false,
+          center: false,
+          intersection: false,
+          perpendicular: false,
+          tangent: false,
+          quadrant: false,
+          node: false,
+          grid: false,
+          nearest: true
+        };
+    let snappedHit = null;
+    this.runtime.resolveConstrainedPoint(rawPt, {
+      disableOrtho: true,
+      restrictToEntities: [this.tangentTracker.entity],
+      filterOverrides,
+      forceMasterEnabled: true,
+      onOsnap: (snap) => {
+        if (snap?.type && snap.type !== 'perpendicular' && snap.type !== 'tangent') {
+          snappedHit = snap;
+        }
+      }
+    });
+    if (!snappedHit?.point) return null;
+    return TangentSolver.projectPointOnEntity(this.tangentTracker.entity, snappedHit.point, this.service);
+  }
+
   _getCursorDirection() {
+    if (this.tangentTracker?.lockedAnchor) {
+      return this.tangentTracker.lockedAnchor.tangent.multiply(this.tangentTracker.lockedSign || 1);
+    }
     const origin = this.tangentTracker?.lastPoint;
     if (!origin) return null;
 
@@ -313,7 +390,21 @@ export class TangentLineTool extends BaseTool {
   }
 
   onUndo() {
+    if (this.step === 'pick_point') {
+      this._setPhase('track');
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      return true;
+    }
     if (this.step !== 'track') return false;
+    if (this.tangentTracker?.lockedAnchor) {
+      TangentSolver.clearLockedAnchor(this.tangentTracker);
+      this.activeSolutionIndex = 0;
+      this.lastSolutionCount = 0;
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      return true;
+    }
     this.logTagged(CAD_CATALOG.tools.line_tangent.logs.undoPick);
     this.resetTool(true);
     return true;
@@ -366,6 +457,20 @@ export class TangentLineTool extends BaseTool {
       return;
     }
 
+    if (this.step === 'pick_point' && this.tangentTracker) {
+      const proj = this._resolvePointOnTargetEntity(event.point);
+      if (!proj?.point) {
+        this.logTagged(CAD_CATALOG.tools.line_tangent.logs.invalidPointOnEntity);
+        return;
+      }
+      TangentSolver.lockAnchorOnTracker(this.tangentTracker, proj);
+      this._setPhase('track');
+      this.logTagged(CAD_CATALOG.tools.line_tangent.logs.anchorLocked({ coords: this.formatCoords(proj.point) }));
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      return;
+    }
+
     const pair = this._resolveTangentPair(event.point, isShift);
     if (!pair || !pair.valid) {
       this.logTagged(CAD_CATALOG.tools.line_tangent.logs.noTangent);
@@ -389,6 +494,11 @@ export class TangentLineTool extends BaseTool {
       this._setHoveredCurve(hit?.entity || null);
       this.previewRenderer.syncAnchorMarker(hit?.point || null, 'tangent');
       this.runtime.hud.updateHUD(hit?.point || event.point);
+      return;
+    }
+
+    if (this.step === 'pick_point') {
+      this._refreshPreviewFromMouse();
       return;
     }
 
@@ -420,15 +530,41 @@ export class TangentLineTool extends BaseTool {
     if (parsed.type === 'OPTION') {
       if (this._isOption(parsed, optsMeta.nextSolution) && this.step === 'track') {
         this.cycleSolution();
-      } else if (this._isOption(parsed, optsMeta.changeEntity) && this.step === 'track') {
+      } else if (this._isOption(parsed, optsMeta.pointOnCurve) && this.step === 'track') {
+        this._setPhase('pick_point');
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+      } else if (this._isOption(parsed, optsMeta.changeEntity) && (this.step === 'track' || this.step === 'pick_point')) {
         this.resetTool(true);
       }
       return true;
     }
 
     if (parsed.type === 'POINT') {
+      if (this.step === 'pick_point' && this.tangentTracker) {
+        const proj = TangentSolver.projectPointOnEntity(this.tangentTracker.entity, parsed.point, this.service);
+        if (!proj?.point) {
+          this.logTagged(logs.invalidPointOnEntity);
+          return true;
+        }
+        TangentSolver.lockAnchorOnTracker(this.tangentTracker, proj);
+        this._setPhase('track');
+        this.logTagged(logs.anchorLocked({ coords: this.formatCoords(proj.point) }));
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+        return true;
+      }
       if (!isTracking || !this.tangentTracker) {
         this.logTagged(logs.needTarget);
+        return true;
+      }
+      if (this.tangentTracker.lockedAnchor) {
+        const ray = TangentSolver.solveLockedRay(this.tangentTracker, parsed.point);
+        if (!ray?.valid) {
+          this.logTagged(logs.noTangent);
+          return true;
+        }
+        this._consolidateLine(ray.startPt, ray.endPt);
         return true;
       }
       const startPt = TangentSolver.solveStep(this.tangentTracker, parsed.point);

@@ -190,7 +190,10 @@ export class InputDispatcher {
     // 4c. Escape siempre cancela el comando o arrastre activo incluso con el input de consola enfocado
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (cadRuntime?.closeAllMenus) cadRuntime.closeAllMenus();
+      if (cadRuntime?.closeAllMenus?.()) {
+        e.stopPropagation();
+        return;
+      }
       if (consoleManager?.fixedUI?.input) consoleManager.fixedUI.input.value = '';
       if (consoleManager?.floatingUI?.input) consoleManager.floatingUI.input.value = '';
 
