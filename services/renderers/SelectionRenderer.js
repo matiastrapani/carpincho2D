@@ -104,7 +104,7 @@ export class SelectionRenderer {
     );
     const hoveredItem = this._resolvePaperItem(this.service?.hoveredEntity);
     const lockedColor = CAD_THEME?.locked?.strokeColor || '#71717a';
-    const lockedRasterOpacity = CAD_THEME?.locked?.rasterOpacity ?? 0.45;
+    //const lockedRasterOpacity = CAD_THEME?.locked?.rasterOpacity ?? 0.45;
     const nonInteractiveSelected = [];
 
     entitiesToUpdate.forEach((rawEnt) => {
@@ -171,7 +171,7 @@ export class SelectionRenderer {
           : (ent.data.baseOpacity ?? ent.data.origOpacity ?? ent.opacity ?? 1.0);
 
         ent.data.baseOpacity = rasterOpacity;
-        ent.opacity = isLocked ? Math.min(rasterOpacity, lockedRasterOpacity) : rasterOpacity;
+        //ent.opacity = isLocked ? Math.min(rasterOpacity, lockedRasterOpacity) : rasterOpacity;
         return;
       }
 
@@ -306,7 +306,8 @@ export class SelectionRenderer {
           activeParametricGrip,
           showCornerGrips: true,
           showCenterGrip: true,
-          forceActiveHighlight: selectableSet.has(entity)
+          forceActiveHighlight: selectableSet.has(entity),
+          ...styleHelpers
         });
       }
     });
@@ -324,7 +325,8 @@ export class SelectionRenderer {
           activeParametricGrip,
           showCornerGrips: false,
           showCenterGrip: true,
-          forceActiveHighlight: true
+          forceActiveHighlight: true,
+          ...styleHelpers
         });
       }
     });
@@ -345,7 +347,8 @@ export class SelectionRenderer {
           activeParametricGrip,
           showCornerGrips: false,
           showCenterGrip: false,
-          forceActiveHighlight: false
+          forceActiveHighlight: false,
+          ...styleHelpers
         });
       }
     }

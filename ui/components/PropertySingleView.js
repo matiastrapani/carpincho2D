@@ -181,7 +181,17 @@ export class PropertySingleView {
     const activeLayer = this.getLayer(entity.data?.layerId || '0');
 
     nameInput?.addEventListener('change', (e) => {
-      this.onDispatchCommand({ name: e.target.value.trim() }, entity);
+      const rawName = e.target.value.trim();
+      const currentName = String(entity.name || entity.data?.name || '').trim();
+      if (!rawName) {
+        e.target.value = currentName;
+        return;
+      }
+      const uniqueName = this.runtime?.ensureUniqueEntityName
+        ? this.runtime.ensureUniqueEntityName(rawName, entity)
+        : rawName;
+      e.target.value = uniqueName;
+      this.onDispatchCommand({ name: uniqueName }, entity);
     });
 
     layerSelect?.addEventListener('change', (e) => {

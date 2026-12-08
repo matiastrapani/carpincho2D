@@ -20,7 +20,10 @@ export class ImageEntity extends BaseEntity {
       this.paperItem.data.baseOpacity = this.paperItem.opacity !== undefined ? this.paperItem.opacity : 1.0;
     }
 
-    if (this.paperItem.data.controller instanceof ImageGripHelper) {
+    if (
+      this.paperItem.data.controller instanceof ImageGripHelper &&
+      this.paperItem.data.controller.raster === this.paperItem
+    ) {
       this.controller = this.paperItem.data.controller;
       if (this.layerManager && !this.controller.layerManager) {
         this.controller.layerManager = this.layerManager;
@@ -53,11 +56,23 @@ export class ImageEntity extends BaseEntity {
   }
 
   get width() {
-    return this.paperItem?.bounds ? this.paperItem.bounds.width : 0;
+    if (!this.paperItem) return 0;
+    const rawW = this.paperItem.width || 0;
+    const m = this.paperItem.matrix;
+    if (rawW > 0 && m) {
+      return rawW * Math.hypot(m.a, m.b);
+    }
+    return this.paperItem.bounds ? this.paperItem.bounds.width : 0;
   }
 
   get height() {
-    return this.paperItem?.bounds ? this.paperItem.bounds.height : 0;
+    if (!this.paperItem) return 0;
+    const rawH = this.paperItem.height || 0;
+    const m = this.paperItem.matrix;
+    if (rawH > 0 && m) {
+      return rawH * Math.hypot(m.c, m.d);
+    }
+    return this.paperItem.bounds ? this.paperItem.bounds.height : 0;
   }
 
   isEditable() {

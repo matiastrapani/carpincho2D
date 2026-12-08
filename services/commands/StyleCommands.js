@@ -53,7 +53,15 @@ export class UpdateEntityPropertyCommand {
         layerManager.assignEntityToLayer(entity, entityState.layerId);
       }
 
-      if (entityState.name !== undefined) entity.name = entityState.name;
+      if (entityState.name !== undefined) {
+        const nextName = String(entityState.name);
+        entity.name = nextName;
+        if (entity.paperItem) {
+          entity.paperItem.name = nextName;
+          if (!entity.paperItem.data) entity.paperItem.data = {};
+          entity.paperItem.data.name = nextName;
+        }
+      }
       if (entityState.opacity !== undefined) entity.opacity = entityState.opacity;
       if (entityState.origOpacity !== undefined && !entityState.opacityByLayer) entity.opacity = entityState.origOpacity;
       if (entityState.strokeColor !== undefined) entity.strokeColor = entityState.strokeColor;

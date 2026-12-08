@@ -66,7 +66,7 @@ export class TrimEngine {
     const remainingPaths = extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
     if (remainingPaths.length === 0) return;
 
-    const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths);
+    const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
     this.service.executeCommand(new TrimCommand(this.service, targetDomain || targetItem, remainingDomains, origIdx));
 
     if (wasBoundary) {
@@ -106,6 +106,7 @@ export class TrimEngine {
     const batchCommands = [];
     const boundaryReplacements = [];
     const selectionReplacements = [];
+    const batchReservedNames = new Set();
 
     candidates.forEach((targetPath) => {
       const cuts = this._collectTrimCuts(targetPath, boundariesSnapshot);
@@ -122,7 +123,7 @@ export class TrimEngine {
         (entry) => this._resolvePaperItem(entry) === targetPath || (targetDomain && entry === targetDomain)
       );
 
-      const remainingDomains = this._applyTrimMetadata(targetPath, remainingPaths);
+      const remainingDomains = this._applyTrimMetadata(targetPath, remainingPaths, batchReservedNames);
       batchCommands.push(new TrimCommand(this.service, targetDomain || targetPath, remainingDomains, origIdx));
 
       if (wasBoundary) {
@@ -146,7 +147,36 @@ export class TrimEngine {
     if (renderBezierFn) renderBezierFn();
   }
 
-  _applyTrimMetadata(targetPath, remainingPaths) {
+  _resolveUniqueTrimName(desiredName, excludePath, reservedNames) {
+    const runtime = this.service.runtime;
+    const clean = String(desiredName || '').trim() || 'Entidad';
+    const isTaken = (candidate) => {
+      const key = candidate.toLowerCase();
+      if (reservedNames?.has(key)) return true;
+      if (typeof runtime?._isEntityNameTaken === 'function') {
+        return runtime._isEntityNameTaken(candidate, excludePath);
+      }
+      return false;
+    };
+
+    if (!isTaken(clean)) {
+      reservedNames?.add(clean.toLowerCase());
+      return clean;
+    }
+
+    const match = clean.match(/^(.*?)(?:\s+(\d+))?$/);
+    const stem = (match?.[1] || clean).trim() || 'Entidad';
+    let counter = match?.[2] ? parseInt(match[2], 10) + 1 : 2;
+    let candidate = `${stem} ${counter}`;
+    while (isTaken(candidate)) {
+      counter += 1;
+      candidate = `${stem} ${counter}`;
+    }
+    reservedNames?.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  _applyTrimMetadata(targetPath, remainingPaths, reservedNames = new Set()) {
     const origData = targetPath.data ? { ...targetPath.data } : {};
     delete origData.entity;
     delete origData.isCircleEntity;
@@ -159,9 +189,13 @@ export class TrimEngine {
       : (origData.origStrokeColor || targetPath.strokeColor || fallbackColor);
     const origStrokeWidth = origData.origStrokeWidth || targetPath.strokeWidth || 2;
     const layerId = String(origData.layerId || DEFAULT_LAYER_ID);
+    const baseName = String(targetPath.name || origData.name || 'Entidad').trim() || 'Entidad';
 
     return remainingPaths.map((segPath) => {
+      const nextName = this._resolveUniqueTrimName(baseName, targetPath, reservedNames);
       segPath.data = { ...origData };
+      segPath.name = nextName;
+      segPath.data.name = nextName;
       segPath.strokeColor = resolvedOrigColor;
       segPath.strokeWidth = origStrokeWidth;
       segPath.closed = false;

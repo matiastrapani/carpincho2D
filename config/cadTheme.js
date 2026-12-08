@@ -114,7 +114,9 @@ export const CAD_THEME = {
     toggleSidebar: { win: 'Ctrl+B', mac: '⌘B' },
     undo: { win: 'Ctrl+Z', mac: '⌘Z' },
     redo: { win: 'Ctrl+Y', mac: '⇧⌘Z' },
-    selectAll: { win: 'Ctrl+A', mac: '⌘A' }
+    selectAll: { win: 'Ctrl+A', mac: '⌘A' },
+    copy: { win: 'Ctrl+C', mac: '⌘C' },
+    paste: { win: 'Ctrl+V', mac: '⌘V' }
   },
 
   // Tokens de interfaz sincronizados con variables CSS (--cad-*)

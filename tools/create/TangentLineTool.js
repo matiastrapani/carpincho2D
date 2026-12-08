@@ -5,7 +5,7 @@
 import { BaseTool } from '../BaseTool.js';
 import { AddLineCommand } from '../../services/commands/cadCommands.js';
 import { TangentSolver } from '../../services/engines/TangentSolver.js';
-import { TangentPreviewRenderer } from '../../services/renderers/TangentPreviewRenderer.js';
+import { ConstraintPreviewRenderer } from '../../services/renderers/ConstraintPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
@@ -27,7 +27,7 @@ export class TangentLineTool extends BaseTool {
       entitiesOnly: true
     });
 
-    this.previewRenderer = new TangentPreviewRenderer(
+    this.previewRenderer = new ConstraintPreviewRenderer(
       this.paper,
       () => this.getHudLayer()
     );
@@ -165,7 +165,7 @@ export class TangentLineTool extends BaseTool {
     }
 
     this.runtime.hud.updateHUD(pair.endPt);
-    this.previewRenderer.syncTangentMarker(pair.startPt);
+    this.previewRenderer.syncAnchorMarker(pair.startPt, 'tangent');
 
     if (pair.valid) {
       this.previewLine = this.syncLineGuide(this.previewLine, pair.startPt, pair.endPt, { valid: true });
@@ -196,11 +196,11 @@ export class TangentLineTool extends BaseTool {
         const tol = 14 / (this.paper.view?.zoom || 1);
         const hit = TangentSolver.pickCurvedTargetAt(this.service, cursorPt, tol, this.runtime.layerManager);
         this._setHoveredCurve(hit?.entity || null);
-        this.previewRenderer.syncTangentMarker(hit?.point || null);
+        this.previewRenderer.syncAnchorMarker(hit?.point || null, 'tangent');
         this.runtime.hud.updateHUD(hit?.point || cursorPt);
       } else {
         this._setHoveredCurve(null);
-        this.previewRenderer.clearTangentMarker();
+        this.previewRenderer.clearAnchorMarker();
       }
       this.paper.view.update();
       return;
@@ -390,7 +390,7 @@ export class TangentLineTool extends BaseTool {
       const tol = 14 / (this.paper.view?.zoom || 1);
       const hit = TangentSolver.pickCurvedTargetAt(this.service, event.point, tol, this.runtime.layerManager);
       this._setHoveredCurve(hit?.entity || null);
-      this.previewRenderer.syncTangentMarker(hit?.point || null);
+      this.previewRenderer.syncAnchorMarker(hit?.point || null, 'tangent');
       this.runtime.hud.updateHUD(hit?.point || event.point);
       return;
     }

@@ -3,8 +3,9 @@
  */
 
 import { MixedDragSnapshot, isPointEntityItem } from './MixedDragSnapshot.js';
-import { hasExceededDragHold } from '../transform/BaseTransformTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+
+const DIRECT_DRAG_MIN_DISTANCE_PX = 4;
 
 export class MixedDragSession {
   constructor(cadService, cadRuntime) {
@@ -34,7 +35,7 @@ export class MixedDragSession {
     return isPointEntityItem(ent);
   }
 
-  begin(point, nativeEvent = null) {
+  begin(point, nativeEvent = null, captureOptions = {}) {
     this.reset();
     if (!point) return;
 
@@ -45,7 +46,7 @@ export class MixedDragSession {
         : null;
     this.mouseDownTime = Date.now();
     this.isConfirmed = false;
-    this.snapshot.capture();
+    this.snapshot.capture(captureOptions);
   }
 
   hasExceededThreshold(event) {
@@ -53,11 +54,17 @@ export class MixedDragSession {
     if (!this.mouseStartPt) return false;
 
     const nativeEvt = event?.event;
-    const fallbackDistPx = event?.point
-      ? this.mouseStartPt.getDistance(event.point) * (this._getPaper()?.view?.zoom || 1)
-      : null;
+    const distPx =
+      this.mouseStartClient && nativeEvt && typeof nativeEvt.clientX === 'number'
+        ? Math.hypot(
+            nativeEvt.clientX - this.mouseStartClient.x,
+            nativeEvt.clientY - this.mouseStartClient.y
+          )
+        : event?.point
+          ? this.mouseStartPt.getDistance(event.point) * (this._getPaper()?.view?.zoom || 1)
+          : 0;
 
-    if (hasExceededDragHold(this.mouseStartClient, this.mouseDownTime, nativeEvt, fallbackDistPx)) {
+    if (distPx >= DIRECT_DRAG_MIN_DISTANCE_PX) {
       this.isConfirmed = true;
       return true;
     }
@@ -101,7 +108,7 @@ export class MixedDragSession {
     return startPt;
   }
 
-  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true } = {}) {
+  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true } = {}) {
     if (!startPt || !rawTargetPt) return rawTargetPt;
 
     const paperInst = this._getPaper();
@@ -142,7 +149,9 @@ export class MixedDragSession {
     if (updateHud) {
       const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
       this.runtime.hud.updateHUD(finalPoint);
-      this.runtime.hud.updateDragRubberBand(startPt, finalPoint, { color: rbColor });
+      if (updateRubberBand) {
+        this.runtime.hud.updateDragRubberBand(startPt, finalPoint, { color: rbColor });
+      }
       this.runtime.hud.updateFeedbackLabels(startPt, finalPoint, { color: rbColor });
     }
 

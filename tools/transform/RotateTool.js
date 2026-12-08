@@ -20,6 +20,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceEntries = []; // [{ entity, paperItem, initialState }]
     this.sourceSegmentChains = [];
     this.subElementTargets = []; // [{ domain, paperItem, initialState, segments, handles }]
+    this.rectSubElementTargets = []; // [{ domain, paperItem, mode, initialAnchorPt, initialState }]
     this.looseSubElementsCount = 0;
     this.copyPreviewItems = []; // [{ ghost, originItem }]
     this.refPoint = null;
@@ -75,6 +76,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceEntries = [];
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
+    this.rectSubElementTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -183,10 +185,11 @@ export class RotateTool extends BaseTransformTool {
   }
 
   _buildSnapshotState(domain, paperItem) {
-    const snapshotItem = typeof paperItem.clone === 'function'
+    const hasDomainTransform = Boolean(domain && typeof domain.getTransformState === 'function');
+    const snapshotItem = !hasDomainTransform && typeof paperItem.clone === 'function'
       ? paperItem.clone({ insert: false })
       : null;
-    const state = domain && typeof domain.getTransformState === 'function'
+    const state = hasDomainTransform
       ? domain.getTransformState()
       : {
           position: paperItem.position ? paperItem.position.clone() : null,
@@ -195,6 +198,16 @@ export class RotateTool extends BaseTransformTool {
         };
     if (snapshotItem) state._snapshotItem = snapshotItem;
     return state;
+  }
+
+  _resolveRectDomain(ent) {
+    if (!ent) return null;
+    const domain =
+      (ent.type === 'rectangle' ? ent : null) ||
+      ent.data?.entity ||
+      ent.paperItem?.data?.entity ||
+      null;
+    return domain?.type === 'rectangle' && typeof domain.beginRectEdit === 'function' ? domain : null;
   }
 
   _captureSourceEntries() {
@@ -211,6 +224,92 @@ export class RotateTool extends BaseTransformTool {
         return { entity: domain || paperItem, domain, paperItem, initialState };
       })
       .filter(Boolean);
+
+    this.rectSubElementTargets = [];
+    const handledRectPaperItems = new Set(
+      this.sourceEntries.map((e) => e.paperItem).filter(Boolean)
+    );
+
+    const rectSegmentsByPath = new Map();
+    plan.validSegments.forEach((seg) => {
+      const pathItem = seg?.path;
+      if (!pathItem || handledRectPaperItems.has(pathItem)) return;
+      if (!rectSegmentsByPath.has(pathItem)) {
+        rectSegmentsByPath.set(pathItem, []);
+      }
+      rectSegmentsByPath.get(pathItem).push(seg);
+    });
+
+    rectSegmentsByPath.forEach((rectSegs, rectPaperItem) => {
+      const rectEnt = this._resolveRectDomain(rectPaperItem);
+      if (!rectEnt || !rectEnt.isOrthogonalRectangle?.()) return;
+
+      const hasHandlesOnRect = plan.allSelectedHandles.some(
+        (h) => h?.segment?.path === rectPaperItem
+      );
+      if (hasHandlesOnRect) return;
+
+      const pathSegs = rectPaperItem.segments || [];
+      const selectedCurvesCount = Array.isArray(rectPaperItem.curves)
+        ? rectPaperItem.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
+        : 0;
+
+      const hasOppositePair =
+        rectSegs.length === 2 &&
+        pathSegs.indexOf(rectSegs[0]) >= 0 &&
+        pathSegs.indexOf(rectSegs[1]) >= 0 &&
+        ((pathSegs.indexOf(rectSegs[0]) + 2) % 4) === pathSegs.indexOf(rectSegs[1]);
+
+      const hasConsecutiveEdgesOrMulti =
+        selectedCurvesCount >= 2 || rectSegs.length >= 3;
+
+      if (hasOppositePair || hasConsecutiveEdgesOrMulti) {
+        const initialState = this._buildSnapshotState(rectEnt, rectPaperItem);
+        this.sourceEntries.push({
+          entity: rectEnt,
+          domain: rectEnt,
+          paperItem: rectPaperItem,
+          initialState
+        });
+        handledRectPaperItems.add(rectPaperItem);
+        return;
+      }
+
+      if (rectSegs.length === 1) {
+        const initialAnchorPt = rectSegs[0].point.clone();
+        if (rectEnt.beginRectEdit('vertex', { segment: rectSegs[0] }, initialAnchorPt)) {
+          this.rectSubElementTargets.push({
+            domain: rectEnt,
+            paperItem: rectPaperItem,
+            mode: 'vertex',
+            initialAnchorPt,
+            initialState: rectEnt.getInitialRectTransformState()
+          });
+          handledRectPaperItems.add(rectPaperItem);
+        }
+      } else if (rectSegs.length === 2 && Array.isArray(rectPaperItem.curves)) {
+        const matchingCurve = rectPaperItem.curves.find(
+          (c) =>
+            (c.segment1 === rectSegs[0] && c.segment2 === rectSegs[1]) ||
+            (c.segment1 === rectSegs[1] && c.segment2 === rectSegs[0])
+        );
+        if (matchingCurve) {
+          const initialAnchorPt = matchingCurve.segment1.point
+            .add(matchingCurve.segment2.point)
+            .multiply(0.5);
+          if (rectEnt.beginRectEdit('edge', { curve: matchingCurve, segment: rectSegs[0] }, initialAnchorPt)) {
+            this.rectSubElementTargets.push({
+              domain: rectEnt,
+              paperItem: rectPaperItem,
+              mode: 'edge',
+              initialAnchorPt,
+              initialState: rectEnt.getInitialRectTransformState()
+            });
+            handledRectPaperItems.add(rectPaperItem);
+          }
+        }
+      }
+    });
 
     const pathMap = new Map();
     const ensurePathGroup = (pathItem) => {
@@ -229,6 +328,7 @@ export class RotateTool extends BaseTransformTool {
     };
 
     plan.validSegments.forEach((seg) => {
+      if (handledRectPaperItems.has(seg.path)) return;
       const group = ensurePathGroup(seg.path);
       const hasHandleIn = plan.allSelectedHandles.some((h) => h?.segment === seg && h.type === 'handleIn');
       const hasHandleOut = plan.allSelectedHandles.some((h) => h?.segment === seg && h.type === 'handleOut');
@@ -243,6 +343,7 @@ export class RotateTool extends BaseTransformTool {
     });
 
     plan.validHandles.forEach((h) => {
+      if (handledRectPaperItems.has(h.segment.path)) return;
       const group = ensurePathGroup(h.segment.path);
       group.handles.push({
         segment: h.segment,
@@ -257,6 +358,10 @@ export class RotateTool extends BaseTransformTool {
 
   _applyStateToEntry(entry, state) {
     if (!entry || !state) return;
+    if (entry.domain && typeof entry.domain.applyTransformState === 'function') {
+      entry.domain.applyTransformState(state);
+      return;
+    }
     const snap = state._snapshotItem;
     if (snap && entry.paperItem) {
       if (Array.isArray(snap.segments) && Array.isArray(entry.paperItem.segments)) {
@@ -277,14 +382,11 @@ export class RotateTool extends BaseTransformTool {
       } else if (snap.position) {
         entry.paperItem.position = snap.position.clone();
       }
-    }
-    if (entry.domain && typeof entry.domain.applyTransformState === 'function') {
-      entry.domain.applyTransformState(state);
       return;
     }
-    if (!snap && state.matrix && entry.paperItem?.matrix) {
+    if (state.matrix && entry.paperItem?.matrix) {
       entry.paperItem.matrix = state.matrix.clone();
-    } else if (!snap && entry.paperItem && state.position) {
+    } else if (entry.paperItem && state.position) {
       entry.paperItem.position = state.position.clone();
     }
   }
@@ -292,6 +394,9 @@ export class RotateTool extends BaseTransformTool {
   _restoreInitialStates() {
     this.sourceEntries.forEach((entry) => {
       this._applyStateToEntry(entry, entry.initialState);
+    });
+    this.rectSubElementTargets.forEach((entry) => {
+      entry.domain?.applyTransformState?.(entry.initialState);
     });
     this.subElementTargets.forEach((group) => {
       group.segments.forEach((s) => {
@@ -381,7 +486,7 @@ export class RotateTool extends BaseTransformTool {
 
   _beginRotationAtCenter(pt) {
     this._captureSourceEntries();
-    if (this.sourceEntries.length === 0 && this.subElementTargets.length === 0) return;
+    if (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0) return;
 
     this.basePoint = pt.clone();
     this.refPoint = null;
@@ -396,7 +501,7 @@ export class RotateTool extends BaseTransformTool {
     this._announceStep();
   }
 
-  _setReferencePoint(pt, nativeEvent = null) {
+  _setReferencePoint(pt) {
     if (!this.basePoint || !pt) return;
     if (this.basePoint.getDistance(pt) < MIN_VEC_LENGTH) {
       this.logTagged(CAD_CATALOG.tools.rotate.logs.samePoint);
@@ -404,7 +509,6 @@ export class RotateTool extends BaseTransformTool {
     }
 
     this.refPoint = pt.clone();
-    this._beginDragHold(nativeEvent);
     this.phase = 'PICK_DEST_POINT';
     if (this.copyMode) {
       this._buildCopyPreviewGhosts();
@@ -418,18 +522,78 @@ export class RotateTool extends BaseTransformTool {
     if (!origin || !rawPoint) return rawPoint;
 
     const shouldIgnoreSelection = this.phase === 'PICK_DEST_POINT' && !this.copyMode;
-    const ignoreItems = !shouldIgnoreSelection
-      ? null
-      : this.sourceEntries.map((e) => e.paperItem).filter(Boolean);
+    let ignoreItems = null;
+    let ignoreSegments = null;
+    let ignoreHandles = null;
+
+    if (shouldIgnoreSelection) {
+      const entitySet = new Set(
+        this.sourceEntries.map((e) => e.paperItem).filter(Boolean)
+      );
+      const segSet = new Set();
+      const handleList = [];
+
+      this.subElementTargets.forEach((group) => {
+        const pathSegs = group.paperItem?.segments || [];
+        const movingSegs = (group.segments || []).map((s) => s.segment).filter(Boolean);
+        movingSegs.forEach((seg) => segSet.add(seg));
+        if (group.paperItem && pathSegs.length > 0 && movingSegs.length >= pathSegs.length) {
+          entitySet.add(group.paperItem);
+        }
+        (group.handles || []).forEach((h) => {
+          if (h.segment && h.handleType) {
+            handleList.push({ segment: h.segment, type: h.handleType });
+          }
+        });
+      });
+
+      this.rectSubElementTargets.forEach((entry) => {
+        const paperItem = entry.paperItem;
+        const segs = paperItem?.segments || [];
+        const editSession = entry.domain?._editSession;
+        if (!editSession) return;
+        if (entry.mode === 'edge') {
+          const { i0, i1 } = editSession;
+          if (segs[i0]) segSet.add(segs[i0]);
+          if (segs[i1]) segSet.add(segs[i1]);
+        } else if (entry.mode === 'vertex') {
+          const { vIdx, uIdx, vAdjIdx } = editSession;
+          if (segs[vIdx]) segSet.add(segs[vIdx]);
+          if (segs[uIdx]) segSet.add(segs[uIdx]);
+          if (segs[vAdjIdx]) segSet.add(segs[vAdjIdx]);
+        }
+      });
+
+      ignoreItems = Array.from(entitySet);
+      ignoreSegments = Array.from(segSet);
+      ignoreHandles = handleList;
+    }
 
     const resolved = this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint: origin,
+      disableFromPoint: true,
       isShift,
-      ignoreEntities: ignoreItems
+      ignoreEntities: ignoreItems,
+      ignoreSegments,
+      ignoreHandles
     });
     const pt = resolved || rawPoint;
     this.runtime.hud?.updateHUD?.(pt);
     return pt;
+  }
+
+  _resolveRotationAngleAndTarget(rawPoint, isShift = false) {
+    const targetPt = this._resolveRotationTargetPoint(rawPoint, isShift);
+    if (!this.basePoint || !this.refPoint || !targetPt) {
+      return { targetPt, angleDeg: 0 };
+    }
+    const refVec = this.refPoint.subtract(this.basePoint);
+    const curVec = targetPt.subtract(this.basePoint);
+    if (refVec.length < MIN_VEC_LENGTH || curVec.length < MIN_VEC_LENGTH) {
+      return { targetPt, angleDeg: 0 };
+    }
+    const angleDeg = this._computeSignedAngleDeg(refVec, curVec);
+    return { targetPt, angleDeg };
   }
 
   _computeSignedAngleDeg(refVec, targetVec) {
@@ -470,8 +634,13 @@ export class RotateTool extends BaseTransformTool {
     } else {
       this._restoreInitialStates();
       if (Math.abs(paperAngle) > 1e-6) {
-        this.sourceEntries.forEach(({ paperItem }) => {
+        this.sourceEntries.forEach(({ domain, paperItem }) => {
           paperItem?.rotate?.(paperAngle, this.basePoint);
+          domain?.bakeTransformMatrix?.();
+        });
+        this.rectSubElementTargets.forEach((entry) => {
+          const rotatedAnchor = entry.initialAnchorPt.rotate(paperAngle, this.basePoint);
+          entry.domain?.updateRectEdit?.(rotatedAnchor);
         });
         this.subElementTargets.forEach((group) => {
           group.segments.forEach((s) => {
@@ -597,9 +766,7 @@ export class RotateTool extends BaseTransformTool {
     hud.feedbackTextDistance.style.color = primaryCss;
     hud.feedbackTextDistance.textContent = `Ángulo: ${relText}`;
     hud.feedbackTextAngle.style.color = secondaryCss;
-    hud.feedbackTextAngle.textContent = relText !== absText
-      ? `Abs: ${absText}`
-      : '';
+    hud.feedbackTextAngle.textContent = `Abs: ${absText}`;
     hud.feedbackEl.style.display = 'flex';
 
     const viewPx = this.paper.view.projectToView(anchorPt);
@@ -617,21 +784,16 @@ export class RotateTool extends BaseTransformTool {
 
   _previewRotationTo(rawPoint, isShift = false) {
     if (!rawPoint || !this.basePoint) return;
-    const targetPt = this._resolveRotationTargetPoint(rawPoint, isShift);
 
     if (this.phase === 'PICK_REF_POINT') {
+      const targetPt = this._resolveRotationTargetPoint(rawPoint, isShift);
       this._syncRotationGuides(targetPt, null, 0);
       this.paper?.view?.update?.();
       return;
     }
 
     if (this.phase === 'PICK_DEST_POINT' && this.refPoint) {
-      const refVec = this.refPoint.subtract(this.basePoint);
-      const curVec = targetPt.subtract(this.basePoint);
-      const angleDeg = curVec.length >= MIN_VEC_LENGTH
-        ? this._computeSignedAngleDeg(refVec, curVec)
-        : 0;
-
+      const { targetPt, angleDeg } = this._resolveRotationAngleAndTarget(rawPoint, isShift);
       this._applyRotationPreview(angleDeg);
       this._syncRotationGuides(targetPt, this.refPoint, angleDeg);
       this.paper?.view?.update?.();
@@ -692,7 +854,7 @@ export class RotateTool extends BaseTransformTool {
 
   _commitRotationByAngle(angleDeg) {
     const { logs } = CAD_CATALOG.tools.rotate;
-    if (!this.basePoint || (this.sourceEntries.length === 0 && this.subElementTargets.length === 0)) return;
+    if (!this.basePoint || (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0)) return;
 
     const cleanAngle = Math.abs(angleDeg) < 1e-6 ? 0 : angleDeg;
     if (cleanAngle === 0) {
@@ -724,6 +886,7 @@ export class RotateTool extends BaseTransformTool {
       if (typeof targetItem.rotate === 'function') {
         targetItem.rotate(paperAngle, this.basePoint);
       }
+      cloned.bakeTransformMatrix?.();
       createdClones.push(cloned);
     });
 
@@ -774,6 +937,26 @@ export class RotateTool extends BaseTransformTool {
   _commitInPlaceRotation(cleanAngle, paperAngle) {
     // Modo normal (sin copiar): aplicar rotación in-place con BatchTransformCommand
     this._restoreInitialStates();
+    const rectBatchEntries = [];
+    this.rectSubElementTargets.forEach((entry) => {
+      const rotatedAnchor = entry.initialAnchorPt.rotate(paperAngle, this.basePoint);
+      entry.domain?.updateRectEdit?.(rotatedAnchor);
+      const isValidSize = typeof entry.domain?.hasValidDimensions === 'function'
+        ? entry.domain.hasValidDimensions()
+        : true;
+      const finalState = entry.domain?.getRectTransformState?.();
+      entry.domain?.clearRectEdit?.();
+      if (isValidSize && entry.initialState && finalState) {
+        rectBatchEntries.push({
+          entity: entry.domain,
+          initialState: entry.initialState,
+          finalState
+        });
+      } else if (entry.initialState) {
+        entry.domain?.applyTransformState?.(entry.initialState);
+      }
+    });
+
     const allTransformTargets = [...this.sourceEntries, ...this.subElementTargets];
     const batchEntries = allTransformTargets.map((entry) => {
       if (entry.segments || entry.handles) {
@@ -801,11 +984,13 @@ export class RotateTool extends BaseTransformTool {
         });
       } else {
         entry.paperItem?.rotate?.(paperAngle, this.basePoint);
+        entry.domain?.bakeTransformMatrix?.();
       }
-      const finalSnapshot = typeof entry.paperItem?.clone === 'function'
+      const hasDomainTransform = Boolean(entry.domain && typeof entry.domain.getTransformState === 'function');
+      const finalSnapshot = !hasDomainTransform && typeof entry.paperItem?.clone === 'function'
         ? entry.paperItem.clone({ insert: false })
         : null;
-      const finalState = entry.domain && typeof entry.domain.getTransformState === 'function'
+      const finalState = hasDomainTransform
         ? entry.domain.getTransformState()
         : {
             position: entry.paperItem.position ? entry.paperItem.position.clone() : null,
@@ -818,6 +1003,8 @@ export class RotateTool extends BaseTransformTool {
         finalState
       };
     });
+
+    batchEntries.push(...rectBatchEntries);
 
     const cmd = new BatchTransformCommand(this.service, batchEntries, {
       tag: 'ROTAR',
@@ -835,6 +1022,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceEntries = [];
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
+    this.rectSubElementTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -920,6 +1108,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceEntries = [];
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
+    this.rectSubElementTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -1025,22 +1214,20 @@ export class RotateTool extends BaseTransformTool {
       const isShift = Boolean(event.event?.shiftKey);
       const refPt = this._resolveRotationTargetPoint(event.point, isShift);
       this.runtime.consoleManager?.logStepInput?.(this.formatCoords(refPt));
-      this._setReferencePoint(refPt, event.event || null);
+      this._setReferencePoint(refPt);
       return;
     }
 
     if (this.phase === 'PICK_DEST_POINT' && this.basePoint && this.refPoint) {
       this._clearDragHold();
       const isShift = Boolean(event.event?.shiftKey);
-      const destPt = this._resolveRotationTargetPoint(event.point, isShift);
-      const refVec = this.refPoint.subtract(this.basePoint);
-      const destVec = destPt.subtract(this.basePoint);
-      if (destVec.length < MIN_VEC_LENGTH) {
+      const { targetPt, angleDeg } = this._resolveRotationAngleAndTarget(event.point, isShift);
+      if (targetPt.subtract(this.basePoint).length < MIN_VEC_LENGTH) {
         this.logTagged(CAD_CATALOG.tools.rotate.logs.samePoint);
         return;
       }
-      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(destPt));
-      this._commitRotationByAngle(this._computeSignedAngleDeg(refVec, destVec));
+      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(targetPt));
+      this._commitRotationByAngle(angleDeg);
     }
   }
 
@@ -1111,10 +1298,12 @@ export class RotateTool extends BaseTransformTool {
     if (this.phase === 'PICK_DEST_POINT' && !this.copyMode) {
       this._restoreInitialStates();
     }
+    this.rectSubElementTargets.forEach((entry) => entry.domain?.clearRectEdit?.());
     this._clearDragHold();
     this.sourceEntries = [];
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
+    this.rectSubElementTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;

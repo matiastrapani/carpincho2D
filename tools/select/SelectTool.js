@@ -185,7 +185,19 @@ export class SelectTool extends BaseTool {
       return;
     }
 
-    const hits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom);
+    const hasActiveSubSelection =
+      (this.service.selectedSegments?.length || 0) > 0 ||
+      (this.service.selectedHandles?.length || 0) > 0 ||
+      (this.service.selectedCurves?.length || 0) > 0;
+
+    const hits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom).filter((h) => {
+      if (!hasActiveSubSelection) return true;
+      const rawHit = this._resolvePaperItem(h.entity);
+      const isEditingTarget = (this.service.editingEntities || []).some(
+        (ed) => this._resolvePaperItem(ed) === rawHit
+      );
+      return !isEditingTarget;
+    });
 
     if (hits.length > 0) {
       const alreadySelectedHit = !isShift

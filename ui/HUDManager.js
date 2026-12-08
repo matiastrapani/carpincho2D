@@ -164,6 +164,7 @@ export class HUDManager {
       this.runtime?.activePath ||
       activeTool?.previewLine ||
       activeTool?.previewCircle ||
+      activeTool?.previewRect ||
       activeTool?.previewRadiusLine ||
       this.dragRubberBand
     );
@@ -190,10 +191,14 @@ export class HUDManager {
     const { primaryCss, secondaryCss } = this._resolveFeedbackColors(options.color || null);
 
     this.feedbackTextDistance.style.color = primaryCss;
-    this.feedbackTextDistance.textContent = `${primaryLabel}: ${primaryValue.toFixed(2)}`;
+    this.feedbackTextDistance.textContent = typeof options.primaryText === 'string'
+      ? options.primaryText
+      : `${primaryLabel}: ${primaryValue.toFixed(2)}`;
 
     this.feedbackTextAngle.style.color = secondaryCss;
-    this.feedbackTextAngle.textContent = `A: ${angle.toFixed(1)}°`;
+    this.feedbackTextAngle.textContent = typeof options.secondaryText === 'string'
+      ? options.secondaryText
+      : `A: ${angle.toFixed(1)}°`;
 
     this.feedbackEl.style.display = 'flex';
 

@@ -24,7 +24,9 @@ export class EditModeMenuResolver {
 
   _getEntityName(entity) {
     if (!entity) return 'Entidad';
-    if (entity.data?.name || entity.name) return entity.data?.name || entity.name;
+    const domainEntity = entity.data?.entity || (entity.paperItem ? entity : null);
+    const resolvedName = domainEntity?.name || entity.name || entity.data?.name;
+    if (resolvedName) return resolvedName;
 
     const paperInst = this._getPaper();
     if (entity.data?.isPointEntity) return 'Punto';
@@ -55,6 +57,7 @@ export class EditModeMenuResolver {
     for (const rawEnt of this.service.editingEntities) {
       const ent = rawEnt?.paperItem || rawEnt;
       if (!ent || ent.visible === false) continue;
+      if (ent.data?.controller) continue;
       if (this._containsEntity(this.service.selectedEntities, ent)) continue;
       if (!(ent instanceof paperInst.Path) || !ent.curves || ent.data?.isPointEntity) continue;
       if (ent.bounds && !ent.bounds.expand(tolerance * 2).contains(point)) continue;
@@ -192,6 +195,7 @@ export class EditModeMenuResolver {
 
         const parentPath = data.segment.path;
         if (!parentPath || !this._containsEntity(this.service.editingEntities, parentPath)) return false;
+        if (parentPath.data?.controller) return false;
         if (this._containsEntity(this.service.selectedEntities, parentPath)) return false;
         return true;
       }

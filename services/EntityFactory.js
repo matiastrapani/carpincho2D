@@ -55,11 +55,17 @@ export class EntityFactory {
   }
 
   createRectangleEntity(fromPt, toPt, options = {}) {
-    if (!fromPt || !toPt) {
+    const hasOrderedPoints = Array.isArray(options?.points) && options.points.length >= 4;
+    if ((!fromPt || !toPt) && !hasOrderedPoints) {
       return null;
     }
     const entity = RectangleEntity.create(fromPt, toPt, this._buildBaseOptions(options));
-    return entity ? entity.paperItem : null;
+    if (!entity || !entity.paperItem) return null;
+    entity.paperItem.data = {
+      ...(entity.paperItem.data || {}),
+      entity
+    };
+    return entity.paperItem;
   }
 
   createImageEntity(source, options = {}) {

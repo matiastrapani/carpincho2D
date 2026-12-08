@@ -14,13 +14,16 @@ export class ParametricGripRenderer {
       hoveredParametricGrip,
       activeParametricGrip,
       showCornerGrips = true,
-      forceActiveHighlight = false
+      forceActiveHighlight = false,
+      getSelectionMultiplier = null,
+      getResolvedStrokeWidth = null
     }
   ) {
     const paperInst = paperArg;
     const controller = entity?.data?.controller;
     if (!paperInst || !controller || !controlHandlesGroup) return;
 
+    const paperItem = entity?.paperItem || entity;
     const { grips, outlineSegments } = controller.getGrips();
 
     const rawColor = propertyManager
@@ -56,12 +59,21 @@ export class ParametricGripRenderer {
         const edgeStrokeWidthPx = isEdgeActive
           ? (cfg.anchorStrokeWidthSelectedPx || 1.5)
           : (isEdgeHovered ? (cfg.anchorStrokeWidthHoverPx || 1.8) : (cfg.anchorStrokeWidthNormalPx || 1.0));
+        const highlightMult = typeof getSelectionMultiplier === 'function'
+          ? getSelectionMultiplier(paperItem)
+          : 1.5;
+        const resolvedHighlightWidth = typeof getResolvedStrokeWidth === 'function'
+          ? getResolvedStrokeWidth(paperItem, highlightMult, zoom)
+          : (edgeStrokeWidthPx / zoom);
+        const edgeStrokeWidth = isEdgeActive
+          ? Math.max(edgeStrokeWidthPx / zoom, resolvedHighlightWidth)
+          : (edgeStrokeWidthPx / zoom);
 
         const edgeLine = new paperInst.Path.Line({
           from: edge.from,
           to: edge.to,
           strokeColor: edgeStrokeColor,
-          strokeWidth: edgeStrokeWidthPx / zoom,
+          strokeWidth: edgeStrokeWidth,
           insert: false
         });
         edgeLine.guide = true;
@@ -75,15 +87,21 @@ export class ParametricGripRenderer {
         controlHandlesGroup.addChild(edgeLine);
       });
     } else if (outlineSegments && outlineSegments.length > 1) {
+      const highlightMult = typeof getSelectionMultiplier === 'function'
+        ? getSelectionMultiplier(paperItem)
+        : 1.5;
+      const resolvedHighlightWidth = typeof getResolvedStrokeWidth === 'function'
+        ? getResolvedStrokeWidth(paperItem, highlightMult, zoom)
+        : ((cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom);
+      const outlineWidth = forceActiveHighlight
+        ? Math.max((cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom, resolvedHighlightWidth)
+        : ((cfg.anchorStrokeWidthNormalPx || 1.0) / zoom);
+
       const boundingOutline = new paperInst.Path({
         segments: outlineSegments,
         closed: true,
         strokeColor: forceActiveHighlight ? activeColor : entityColor,
-        strokeWidth: (
-          forceActiveHighlight
-            ? (cfg.anchorStrokeWidthSelectedPx || 1.5)
-            : (cfg.anchorStrokeWidthNormalPx || 1.0)
-        ) / zoom,
+        strokeWidth: outlineWidth,
         insert: false
       });
       boundingOutline.guide = true;

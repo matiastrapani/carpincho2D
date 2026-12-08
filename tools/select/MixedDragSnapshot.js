@@ -32,12 +32,35 @@ export class MixedDragSnapshot {
     this.entitiesStart = null;
     this.segmentsStart = null;
     this.handlesStart = null;
+    this.extraIgnoreEntities = [];
+    this.extraIgnoreSegments = [];
+    this.extraIgnoreHandles = [];
   }
 
-  capture() {
+  capture({
+    excludeEntities = [],
+    extraIgnoreEntities = [],
+    extraIgnoreSegments = [],
+    extraIgnoreHandles = []
+  } = {}) {
     const paperInst = this.getPaper();
+    const excludedSet = new Set(
+      (Array.isArray(excludeEntities) ? excludeEntities : [])
+        .map((e) => e?.paperItem || e)
+        .filter(Boolean)
+    );
+    this.extraIgnoreEntities = Array.isArray(extraIgnoreEntities) ? extraIgnoreEntities.filter(Boolean) : [];
+    this.extraIgnoreSegments = Array.isArray(extraIgnoreSegments) ? extraIgnoreSegments.filter(Boolean) : [];
+    this.extraIgnoreHandles = Array.isArray(extraIgnoreHandles) ? extraIgnoreHandles.filter(Boolean) : [];
+    const selectedPaperSet = new Set(
+      (this.service.selectedEntities || [])
+        .map((e) => e?.paperItem || e)
+        .filter(Boolean)
+    );
 
-    this.entitiesStart = (this.service.selectedEntities || []).map((ent) => {
+    this.entitiesStart = (this.service.selectedEntities || [])
+      .filter((ent) => !excludedSet.has(ent?.paperItem || ent))
+      .map((ent) => {
       const isPoint = isPointEntityItem(ent);
       const isPath = Boolean(paperInst && ent instanceof paperInst.Path && !isPoint);
       return {
@@ -59,7 +82,7 @@ export class MixedDragSnapshot {
     const selectedHandles = this.service.selectedHandles || [];
 
     this.segmentsStart = (this.service.selectedSegments || [])
-      .filter((s) => s && s.path && !this.service.selectedEntities.includes(s.path))
+      .filter((s) => s && s.path && !selectedPaperSet.has(s.path) && !excludedSet.has(s.path))
       .map((s) => {
         const hasHandleIn = selectedHandles.some((h) => h?.segment === s && h.type === 'handleIn');
         const hasHandleOut = selectedHandles.some((h) => h?.segment === s && h.type === 'handleOut');
@@ -81,7 +104,8 @@ export class MixedDragSnapshot {
           h &&
           h.segment &&
           h.segment.path &&
-          !this.service.selectedEntities.includes(h.segment.path) &&
+          !selectedPaperSet.has(h.segment.path) &&
+          !excludedSet.has(h.segment.path) &&
           !this.service.selectedSegments.includes(h.segment)
       )
       .map((h) => ({
@@ -94,18 +118,33 @@ export class MixedDragSnapshot {
   }
 
   getIgnoreContext() {
-    const movedEntities = (this.entitiesStart || []).map((i) => i.entity).filter(Boolean);
+    const movedEntities = Array.from(
+      new Set([
+        ...(this.entitiesStart || []).map((i) => i.entity).filter(Boolean),
+        ...(this.extraIgnoreEntities || [])
+      ])
+    );
     const segmentPaths = (this.segmentsStart || []).map((i) => i.path).filter(Boolean);
     const handlePaths = (this.handlesStart || []).map((i) => i.path).filter(Boolean);
+    const ignoreSegments = Array.from(
+      new Set([
+        ...(this.segmentsStart || []).map((i) => i.segment).filter(Boolean),
+        ...(this.extraIgnoreSegments || [])
+      ])
+    );
+    const ignoreHandles = [
+      ...(this.handlesStart || []).map((i) => ({
+        segment: i.segment,
+        type: i.handleType
+      })),
+      ...(this.extraIgnoreHandles || [])
+    ];
 
     return {
       movedEntities,
       allAffectedEntities: Array.from(new Set([...movedEntities, ...segmentPaths, ...handlePaths])),
-      ignoreSegments: (this.segmentsStart || []).map((i) => i.segment).filter(Boolean),
-      ignoreHandles: (this.handlesStart || []).map((i) => ({
-        segment: i.segment,
-        type: i.handleType
-      }))
+      ignoreSegments,
+      ignoreHandles
     };
   }
 

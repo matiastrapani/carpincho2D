@@ -318,7 +318,7 @@ export class BaseTool {
         this.logTagged(logs.needStart || 'Especifique primero un punto de inicio.');
         return { handled: true };
       }
-      if (Number.isNaN(parsed.value) || parsed.value <= minDistance) {
+      if (Number.isNaN(parsed.value) || Math.abs(parsed.value) < minDistance) {
         this.logTagged(logs.invalidDistance || 'La distancia debe ser un número positivo.');
         return { handled: true };
       }
@@ -332,7 +332,7 @@ export class BaseTool {
         parsed: {
           type: 'POINT',
           mode: 'distance',
-          point: referencePoint.add(dir.normalize(parsed.value))
+          point: referencePoint.add(dir.normalize().multiply(parsed.value))
         }
       };
     }

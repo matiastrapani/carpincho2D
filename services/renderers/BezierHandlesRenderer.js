@@ -24,7 +24,7 @@ export class BezierHandlesRenderer {
 
     // 1. OVERLAY BASE DE ENTIDADES EN MODO EDICIÓN
     activeEntities.forEach((entity) => {
-      if (!entity.visible) return;
+      if (!entity.visible || entity.data?.controller) return;
 
       if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);
@@ -57,7 +57,7 @@ export class BezierHandlesRenderer {
 
     // 2. RENDERIZADO DE NODOS BÉZIER, SEGMENTOS SELECCIONADOS/HOVER Y VÉRTICES
     activeEntities.forEach((entity) => {
-      if (!entity.visible) return;
+      if (!entity.visible || entity.data?.controller) return;
 
       if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);
@@ -318,7 +318,7 @@ export class BezierHandlesRenderer {
     const activeEntitiesSet = new Set(activeEntities || []);
 
     selectableEntities.forEach((entity) => {
-      if (!entity.visible || activeEntitiesSet.has(entity) || entity.data?.isPointEntity) {
+      if (!entity.visible || activeEntitiesSet.has(entity) || entity.data?.isPointEntity || entity.data?.controller) {
         return;
       }
 

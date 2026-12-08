@@ -1,0 +1,471 @@
+/**
+ * tools/create/PerpendicularLineTool.js - Herramienta para líneas perpendiculares desde curvas o rectas
+ */
+
+import { BaseTool } from '../BaseTool.js';
+import { AddLineCommand } from '../../services/commands/cadCommands.js';
+import { PerpendicularSolver } from '../../services/engines/PerpendicularSolver.js';
+import { ConstraintPreviewRenderer } from '../../services/renderers/ConstraintPreviewRenderer.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+
+export class PerpendicularLineTool extends BaseTool {
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    this.initFromCatalog('line_perp', { defaultPromptKey: 'pick' });
+    this.cursorMode = 'pick';
+    this.step = 'pick'; // 'pick' | 'track'
+    this.perpTracker = null;
+    this.previewLine = null;
+    this.hoveredTargetEntity = null;
+    this.lastCursorPoint = null;
+    this.activeSolutionIndex = 0;
+    this.lastSolutionCount = 0;
+
+    this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
+      commandLabel: CAD_CATALOG.tools.line_perp.displayName,
+      entitiesOnly: true
+    });
+
+    this.previewRenderer = new ConstraintPreviewRenderer(
+      this.paper,
+      () => this.getHudLayer()
+    );
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  onActivate() {
+    this.resetTool(true);
+  }
+
+  _setPhase(phase) {
+    this.step = phase;
+    this.cursorMode = phase === 'pick' ? 'pick' : 'draw';
+    this.refreshCursorMode();
+  }
+
+  _getCurrentOptions() {
+    if (this.step !== 'track') return [];
+    const optsMeta = CAD_CATALOG.tools.line_perp.options;
+    const options = [];
+    if (this.lastSolutionCount > 1 && optsMeta.nextSolution) {
+      const currentNum = (this.activeSolutionIndex % this.lastSolutionCount) + 1;
+      options.push({
+        key: optsMeta.nextSolution.key,
+        label: `${optsMeta.nextSolution.label} (${currentNum}/${this.lastSolutionCount})`,
+        active: false
+      });
+    }
+    options.push({ ...optsMeta.changeEntity, active: false });
+    return options;
+  }
+
+  _announceStep() {
+    const prompts = CAD_CATALOG.tools.line_perp.prompts;
+    if (this.step === 'track') {
+      this.setStep(prompts.end, { options: this._getCurrentOptions() });
+      return;
+    }
+    this.setStep(prompts.pick);
+  }
+
+  _setHoveredTarget(entity) {
+    if (this.hoveredTargetEntity === entity) return;
+    this.hoveredTargetEntity = entity;
+    this.service.hoveredEntity = entity || null;
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+  }
+
+  _hidePreviewLine() {
+    this.previewRenderer.clearAlternatives();
+    if (this.previewLine) {
+      this.previewLine.remove();
+      this.previewLine = null;
+    }
+    this.runtime.hud.updateFeedbackLabels(null, null);
+  }
+
+  _resolvePerpendicularPair(rawPt, isShift = false, { cycleNext = false } = {}) {
+    const tracker = this.perpTracker;
+    if (!tracker || !rawPt) return null;
+
+    let endPt = rawPt;
+    let prevEndPt = null;
+    let startPt = tracker.lastPoint;
+    let lastSolved = null;
+
+    for (let i = 0; i < 3; i++) {
+      endPt = this.runtime.resolveConstrainedPoint(rawPt, {
+        fromPoint: startPt,
+        isShift
+      });
+      const converged = prevEndPt && endPt.getDistance(prevEndPt) < 1e-6;
+      const isFinalPass = i === 2 || converged;
+
+      lastSolved = PerpendicularSolver.solveAllSteps(tracker, endPt, {
+        commit: isFinalPass,
+        cycleNext: i === 0 && cycleNext
+      });
+
+      if (!lastSolved) {
+        return {
+          valid: false,
+          startPt: tracker.lastPoint.clone(),
+          endPt,
+          alternatives: [],
+          activeIndex: 0,
+          total: 0
+        };
+      }
+
+      startPt = lastSolved.active;
+      prevEndPt = endPt;
+      if (converged) break;
+    }
+
+    return {
+      valid: true,
+      startPt,
+      endPt,
+      alternatives: lastSolved.alternatives,
+      activeIndex: lastSolved.activeIndex,
+      total: lastSolved.total
+    };
+  }
+
+  _renderTrackPair(pair) {
+    if (!pair) return;
+    const prevCount = this.lastSolutionCount;
+    const prevIdx = this.activeSolutionIndex;
+    this.lastSolutionCount = pair.total || 0;
+    this.activeSolutionIndex = pair.activeIndex || 0;
+
+    if (prevCount !== this.lastSolutionCount || prevIdx !== this.activeSolutionIndex) {
+      this._announceStep();
+    }
+
+    this.runtime.hud.updateHUD(pair.endPt);
+    this.previewRenderer.syncAnchorMarker(pair.startPt, 'perpendicular');
+
+    if (pair.valid) {
+      this.previewLine = this.syncLineGuide(this.previewLine, pair.startPt, pair.endPt, { valid: true });
+      this.previewRenderer.syncAlternatives(
+        pair.alternatives,
+        pair.endPt,
+        this.resolvePreviewStyle({ valid: true }),
+        this.previewLine
+      );
+      this.runtime.hud.updateFeedbackLabels(pair.startPt, pair.endPt);
+    } else {
+      this.previewRenderer.clearAlternatives();
+      this.previewLine = this.syncLineGuide(this.previewLine, pair.startPt, pair.endPt, { valid: false });
+      this.previewLine.bringToFront();
+      this.getHudLayer().bringToFront();
+      this.runtime.hud.updateFeedbackLabels(null, null);
+    }
+  }
+
+  _refreshPreviewFromMouse() {
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+
+    if (this.step === 'pick') {
+      if (this.selectionHandler.isMenuOpen()) return;
+      this.runtime.hud.clear();
+      this._hidePreviewLine();
+      if (cursorPt) {
+        const tol = 14 / (this.paper.view?.zoom || 1);
+        const hit = PerpendicularSolver.pickTargetAt(this.service, cursorPt, tol, this.runtime.layerManager);
+        this._setHoveredTarget(hit?.entity || null);
+        this.previewRenderer.syncAnchorMarker(hit?.point || null, 'perpendicular');
+        this.runtime.hud.updateHUD(hit?.point || cursorPt);
+      } else {
+        this._setHoveredTarget(null);
+        this.previewRenderer.clearAnchorMarker();
+      }
+      this.paper.view.update();
+      return;
+    }
+
+    if (this.step === 'track' && this.perpTracker && cursorPt) {
+      this.runtime.hud.clear();
+      const pair = this._resolvePerpendicularPair(cursorPt, Boolean(this.runtime.isShiftPressed));
+      this._renderTrackPair(pair);
+      this.paper.view.update();
+      return;
+    }
+
+    this.clearPreviews();
+    this.runtime.hud.clear();
+    this.paper.view.update();
+  }
+
+  _getCursorDirection() {
+    const origin = this.perpTracker?.lastPoint;
+    if (!origin) return null;
+
+    if (this.previewLine?.lastSegment) {
+      const vec = this.previewLine.lastSegment.point.subtract(origin);
+      if (vec.length >= 0.001) return vec;
+    }
+
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    if (cursorPt) {
+      const constrained = this.runtime.resolveConstrainedPoint(cursorPt, {
+        fromPoint: origin,
+        isShift: Boolean(this.runtime.isShiftPressed)
+      });
+      const vec = constrained.subtract(origin);
+      if (vec.length >= 0.001) return vec;
+    }
+
+    return null;
+  }
+
+  _consolidateLine(startPt, endPt, { logInput = false } = {}) {
+    const cm = this.runtime.consoleManager;
+    const logs = CAD_CATALOG.tools.line_perp.logs;
+
+    if (!startPt || !endPt || startPt.getDistance(endPt) < 0.001) {
+      this.logTagged(logs.samePoint);
+      return;
+    }
+
+    const p1 = new this.paper.Point(startPt.x, startPt.y);
+    const p2 = new this.paper.Point(endPt.x, endPt.y);
+
+    if (logInput) cm?.logStepInput?.(this.formatCoords(p2));
+
+    const { length, angleDeg } = this.computeSegmentMetrics(p1, p2);
+    const lineEntity = this.service.createLineEntity(p1, p2, true, 1);
+
+    if (lineEntity) {
+      this.commitNewEntity(lineEntity, 'Línea', AddLineCommand);
+      this.logTagged(logs.created({
+        name: lineEntity.name || 'Línea',
+        startCoords: this.formatCoords(p1),
+        length: length.toFixed(2),
+        angle: angleDeg.toFixed(1)
+      }));
+    }
+
+    this.service.suppressOsnapUntilLeave?.(p2);
+    this.completeTool();
+  }
+
+  cycleSolution() {
+    if (this.step !== 'track' || this.lastSolutionCount <= 1) return false;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    if (!cursorPt) return false;
+
+    this.runtime.hud.clear();
+    const pair = this._resolvePerpendicularPair(cursorPt, Boolean(this.runtime.isShiftPressed), { cycleNext: true });
+    this._renderTrackPair(pair);
+    this.paper.view.update();
+    return true;
+  }
+
+  _activatePickedTarget(hit) {
+    if (!hit?.entity) {
+      this.logTagged(CAD_CATALOG.tools.line_perp.logs.invalidTarget);
+      return;
+    }
+
+    this._setHoveredTarget(null);
+    this.perpTracker = PerpendicularSolver.createTrackerFromHit(hit);
+    this.activeSolutionIndex = 0;
+    this.lastSolutionCount = 0;
+    this._setPhase('track');
+    this.logTagged(CAD_CATALOG.tools.line_perp.logs.picked({ name: hit.entity.name || 'Entidad' }));
+    this._announceStep();
+    this._refreshPreviewFromMouse();
+    this.refreshUndoRedoUI();
+  }
+
+  onKeyDown(event) {
+    const key = event.key || event.code;
+    if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
+      this.selectionHandler.closeMenu();
+      return true;
+    }
+    if (key === 'Tab' && this.step === 'track') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      this.cycleSolution();
+      return true;
+    }
+    return super.onKeyDown(event);
+  }
+
+  onUndo() {
+    if (this.step !== 'track') return false;
+    this.logTagged(CAD_CATALOG.tools.line_perp.logs.undoPick);
+    this.resetTool(true);
+    return true;
+  }
+
+  onMouseDown(event) {
+    if (event.event && event.event.button !== 0) return;
+
+    if (event.point) {
+      this.lastCursorPoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
+    }
+
+    const isShift = event.event ? Boolean(event.event.shiftKey) : false;
+
+    if (this.step === 'pick') {
+      const tol = 14 / (this.paper.view?.zoom || 1);
+      const clickPt = event.point.clone();
+
+      const matchesTarget = (hit, candidate) => {
+        if (!hit?.entity) return false;
+        return this._resolvePaperItem(hit.entity) === this._resolvePaperItem(candidate);
+      };
+
+      const resolvedByMenu = this.selectionHandler.pickSingleEntity(event, {
+        filter: (ent) => {
+          const hit = PerpendicularSolver.pickTargetAt(
+            { ...this.service, entities: [ent] },
+            clickPt,
+            tol,
+            this.runtime.layerManager
+          );
+          return matchesTarget(hit, ent);
+        },
+        onPicked: (chosenEntity) => {
+          const hit = PerpendicularSolver.pickTargetAt(
+            { ...this.service, entities: [chosenEntity] },
+            clickPt,
+            tol,
+            this.runtime.layerManager
+          );
+          this._activatePickedTarget(hit);
+        }
+      });
+
+      if (!resolvedByMenu) {
+        const hit = PerpendicularSolver.pickTargetAt(this.service, clickPt, tol, this.runtime.layerManager);
+        this._activatePickedTarget(hit);
+      }
+      return;
+    }
+
+    const pair = this._resolvePerpendicularPair(event.point, isShift);
+    if (!pair || !pair.valid) {
+      this.logTagged(CAD_CATALOG.tools.line_perp.logs.noPerpendicular);
+      return;
+    }
+
+    this._consolidateLine(pair.startPt, pair.endPt, { logInput: true });
+  }
+
+  onMouseMove(event) {
+    if (event.point) {
+      this.lastCursorPoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
+    }
+
+    if (this.step === 'pick') {
+      if (this.selectionHandler.isMenuOpen()) return;
+      this.runtime.hud.clear();
+      const tol = 14 / (this.paper.view?.zoom || 1);
+      const hit = PerpendicularSolver.pickTargetAt(this.service, event.point, tol, this.runtime.layerManager);
+      this._setHoveredTarget(hit?.entity || null);
+      this.previewRenderer.syncAnchorMarker(hit?.point || null, 'perpendicular');
+      this.runtime.hud.updateHUD(hit?.point || event.point);
+      return;
+    }
+
+    this.runtime.hud.clear();
+    const isShift = event.event ? Boolean(event.event.shiftKey) : false;
+    const pair = this._resolvePerpendicularPair(event.point, isShift);
+    this._renderTrackPair(pair);
+  }
+
+  onCommandInput(rawInput) {
+    const optsMeta = CAD_CATALOG.tools.line_perp.options;
+    const logs = CAD_CATALOG.tools.line_perp.logs;
+    const refPoint = this.perpTracker?.lastPoint || null;
+    const isTracking = this.step === 'track' && Boolean(refPoint);
+
+    const { handled, parsed } = this._parsePointInput(rawInput, {
+      options: this._getCurrentOptions(),
+      referencePoint: isTracking ? refPoint : null,
+      direction: () => (this.previewLine ? this._getCursorDirection() : null),
+      acceptDefault: false,
+      logs: {
+        needStart: logs.needTarget,
+        invalidDistance: logs.invalidDistance,
+        needDirection: this.previewLine ? logs.needDirection : logs.noPerpendicular
+      }
+    });
+    if (handled) return true;
+
+    if (parsed.type === 'OPTION') {
+      if (this._isOption(parsed, optsMeta.nextSolution) && this.step === 'track') {
+        this.cycleSolution();
+      } else if (this._isOption(parsed, optsMeta.changeEntity) && this.step === 'track') {
+        this.resetTool(true);
+      }
+      return true;
+    }
+
+    if (parsed.type === 'POINT') {
+      if (!isTracking || !this.perpTracker) {
+        this.logTagged(logs.needTarget);
+        return true;
+      }
+      const startPt = PerpendicularSolver.solveStep(this.perpTracker, parsed.point);
+      if (!startPt) {
+        this.logTagged(logs.noPerpendicular);
+        return true;
+      }
+      this._consolidateLine(startPt, parsed.point);
+      return true;
+    }
+
+    return false;
+  }
+
+  clearPreviews() {
+    this._hidePreviewLine();
+    this.previewRenderer.clearAll();
+    this._setHoveredTarget(null);
+  }
+
+  resetTool(announce = false) {
+    this.selectionHandler.reset();
+    this.clearPreviews();
+    this._setPhase('pick');
+    this.perpTracker = null;
+    this.lastCursorPoint = null;
+    this.activeSolutionIndex = 0;
+    this.lastSolutionCount = 0;
+    this.runtime.hud.clear();
+    if (announce) this._announceStep();
+    this.paper.view.update();
+    this.refreshUndoRedoUI();
+  }
+
+  onContextMenu(event) {
+    if (event?.preventDefault) event.preventDefault();
+    if (event?.event?.preventDefault) event.event.preventDefault();
+
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
+      return true;
+    }
+
+    this.cancel();
+    this.exitToSelect();
+    return true;
+  }
+
+  cancel() {
+    this.selectionHandler.cleanup();
+    this.resetTool(false);
+  }
+}

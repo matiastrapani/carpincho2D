@@ -67,6 +67,43 @@ export function collectPathGeometryCandidates({
     });
   }
 
+  if (snapFilters.center) {
+    snapTargets.forEach((path) => {
+      if (path?.data?.entity?.type !== 'rectangle') return;
+      if (!Array.isArray(path.segments) || path.segments.length < 4) return;
+      if (draggedPath && path === draggedPath) return;
+      if (draggedSegment && path.segments.includes(draggedSegment)) return;
+      if (path.segments.some((seg) => ignoreSegments.includes(seg))) return;
+
+      const center = path.segments[0].point.add(path.segments[2].point).multiply(0.5);
+      if (!isSelfPoint(center)) {
+        const dist = center.getDistance(mousePoint);
+        if (dist <= snapRadius) {
+          candidates.push({ point: center, type: 'center', entity: path, dist, priority: 2 });
+        }
+      }
+    });
+  }
+
+  if (snapFilters.center) {
+    snapTargets.forEach((path) => {
+      if (path?.data?.entity?.type !== 'rectangle') return;
+      if (!Array.isArray(path.segments) || path.segments.length < 4) return;
+      if (draggedPath && path === draggedPath) return;
+      if (draggedSegment && path.segments.includes(draggedSegment)) return;
+      if (path.segments.some((seg) => ignoreSegments.includes(seg))) return;
+
+      const center = path.segments[0].point.add(path.segments[2].point).multiply(0.5);
+      if (!isSelfPoint(center)) {
+        const edgePt = path.getNearestPoint(mousePoint);
+        const distToEdge = edgePt ? edgePt.getDistance(mousePoint) : Infinity;
+        if (distToEdge <= snapRadius) {
+          candidates.push({ point: center, type: 'center', entity: path, dist: distToEdge, priority: 3 });
+        }
+      }
+    });
+  }
+
   if (snapFilters.quadrant) {
     snapTargets.forEach((path) => {
       const quadCandidates = getCurveQuadrantCandidates(p, path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);

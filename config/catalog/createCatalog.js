@@ -122,6 +122,112 @@ export const CREATE_CATALOG = {
       needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
     }
   },
+  line_mediatrix: {
+    id: 'line_mediatrix',
+    displayName: 'Mediatriz',
+    aliases: ['MEDIATRIZ', 'MED'],
+    ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:mediatriz' },
+    prompts: {
+      start: 'Seleccione segmento o especifique primer punto',
+      secondPoint: 'Especifique segundo punto del segmento base',
+      length: 'Especifique longitud o punto extremo de la mediatriz'
+    },
+    options: {
+      bothSides: { key: 'A', label: 'Ambos lados' },
+      undo: { key: 'D', label: 'Deshacer' }
+    },
+    logs: {
+      segmentPicked: ({ name }) => `Segmento base: ${name}.`,
+      created: ({ name, midCoords, length, angle }) =>
+        `${name} (mediatriz) creada: Medio = (${midCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
+      modeChanged: ({ bothSides }) =>
+        `Extensión de mediatriz: ${bothSides ? 'Ambos lados (simétrica)' : 'Un solo lado'}`,
+      undoStep: 'Paso anterior deshecho.',
+      samePoint: 'Los puntos del segmento base no pueden coincidir.',
+      zeroLength: 'La longitud de la mediatriz debe ser mayor a cero.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor a un lado del segmento para indicar la dirección.'
+    }
+  },
+  line_bisector: {
+    id: 'line_bisector',
+    displayName: 'Bisectriz',
+    aliases: ['BISECTRIZ', 'BIS', 'BISEC'],
+    ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:bisectriz' },
+    prompts: {
+      start: 'Seleccione primera línea o especifique primer punto del ángulo',
+      secondLine: 'Seleccione segunda línea para definir el vértice',
+      vertex: 'Especifique el vértice del ángulo',
+      secondPoint: 'Especifique segundo punto del ángulo',
+      length: 'Especifique longitud o punto extremo de la bisectriz'
+    },
+    options: {
+      undo: { key: 'D', label: 'Deshacer' }
+    },
+    logs: {
+      firstLinePicked: ({ name }) => `Primera línea: ${name}.`,
+      created: ({ name, vertexCoords, angle, length }) =>
+        `${name} (bisectriz) creada: Vértice = (${vertexCoords}), Ángulo dividido = ${angle}°, Longitud = ${length}`,
+      undoStep: 'Paso anterior deshecho.',
+      sameLine: 'Seleccione una segunda línea diferente de la primera.',
+      parallelLines: 'Las líneas son paralelas o colineales; no definen un vértice.',
+      invalidLine: 'Seleccione una línea o segmento recto válido.',
+      samePoint: 'El punto coincide con el anterior.',
+      zeroLength: 'La longitud de la bisectriz debe ser mayor a cero.'
+    }
+  },
+  line_perp: {
+    id: 'line_perp',
+    displayName: 'Línea perpendicular desde',
+    aliases: ['LINEAPERPENDICULAR', 'PERPENDICULARDESDE', 'LPERP'],
+    ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:perpendiculardesde' },
+    prompts: {
+      pick: 'Seleccione la entidad base para la perpendicular',
+      end: 'Especifique punto final de la línea perpendicular'
+    },
+    options: {
+      nextSolution: { key: 'S', label: 'Siguiente solución' },
+      changeEntity: { key: 'E', label: 'Entidad' }
+    },
+    logs: {
+      picked: ({ name }) => `Entidad base: ${name}.`,
+      created: ({ name, startCoords, length, angle }) =>
+        `${name} perpendicular creada: Inicio = (${startCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
+      invalidTarget: 'Seleccione una línea, polilínea, círculo o curva válida.',
+      noPerpendicular: 'No es posible calcular una perpendicular desde esa ubicación.',
+      undoPick: 'Selección de entidad base deshecha.',
+      samePoint: 'El punto final coincide con el pie de la perpendicular.',
+      needTarget: 'Seleccione primero una entidad en el lienzo.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
+  line_tan: {
+    id: 'line_tan',
+    displayName: 'Línea tangente a 2 curvas',
+    aliases: ['LINEATANGENTE2', 'BITANGENTE', 'LTAN2'],
+    ui: { buttonId: 'btnLineGroup', iconId: 'currentLineIcon', iconName: 'custom:lineatangente' },
+    prompts: {
+      pick: 'Seleccione la primera curva para la línea tangente',
+      end: 'Seleccione segunda curva o especifique punto final'
+    },
+    options: {
+      nextSolution: { key: 'S', label: 'Siguiente solución' },
+      changeEntity: { key: 'E', label: 'Entidad' }
+    },
+    logs: {
+      picked: ({ name }) => `Primera curva: ${name}.`,
+      created: ({ name, startCoords, endCoords, length, angle }) =>
+        `${name} tangente creada: Inicio = (${startCoords}), Fin = (${endCoords}), Longitud = ${length}, Ángulo = ${angle}°`,
+      invalidTarget: 'Seleccione un círculo, arco, spline o curva válida.',
+      noTangent: 'No existe una línea tangente válida entre las geometrías seleccionadas.',
+      undoPick: 'Selección de primera curva deshecha.',
+      samePoint: 'Los puntos de tangencia coinciden.',
+      needTarget: 'Seleccione primero una curva en el lienzo.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
   spline: {
     id: 'spline',
     displayName: 'Spline',
@@ -189,43 +295,114 @@ export const CREATE_CATALOG = {
     id: 'circle',
     displayName: 'Círculo',
     aliases: ['CIRCULO', 'C'],
-    ui: { buttonId: 'btn-circle-tool' },
+    ui: { buttonId: 'btn-circle-tool', iconId: 'currentCircleIcon', iconName: 'custom:circulo' },
     prompts: {
       center: 'Especifique el centro del círculo',
       radius: 'Especifique el radio',
-      diameter: 'Especifique el diámetro'
+      diameter: 'Especifique el diámetro',
+      twoPtStart: 'Especifique primer extremo del diámetro',
+      twoPtEnd: 'Especifique segundo extremo del diámetro',
+      threePtFirst: 'Especifique primer punto del círculo',
+      threePtSecond: 'Especifique segundo punto del círculo',
+      threePtThird: 'Especifique tercer punto del círculo'
     },
     options: {
+      centerMode: { key: 'C', label: 'Centro' },
+      twoPtMode: { key: '2', label: '2Puntos' },
+      threePtMode: { key: '3', label: '3Puntos' },
       diameter: { key: 'D', label: 'Diámetro' },
-      radius: { key: 'R', label: 'Radio' }
+      radius: { key: 'R', label: 'Radio' },
+      undo: { key: 'D', label: 'Deshacer' }
     },
     logs: {
       created: ({ name, center, radius }) => `${name} creado: Centro = (${center}), Radio = ${radius}`,
+      modeChanged: ({ modeLabel }) => `Modo de círculo: ${modeLabel}`,
+      undoPoint: ({ coords }) => `Deshacer: Punto ${coords}`,
       invalidRadius: 'El radio debe ser mayor a cero.',
       invalidDiameter: 'El diámetro debe ser mayor a cero.',
-      needCenter: 'Indique primero el centro del círculo o ingrese coordenadas X,Y.'
+      samePoint: 'El punto coincide con el punto anterior.',
+      collinearPoints: 'Los tres puntos son colineales y no definen un círculo.',
+      needCenter: 'Indique primero el centro del círculo o ingrese coordenadas X,Y.',
+      needStart: 'Marque primero el punto inicial o ingrese coordenadas X,Y.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
+  circle_2pt: {
+    id: 'circle_2pt',
+    displayName: 'Círculo por 2 puntos',
+    aliases: ['CIRCULO2P', 'CIR2P', 'C2P'],
+    ui: { buttonId: 'btn-circle-tool', iconId: 'currentCircleIcon', iconName: 'custom:circulo2p' },
+    prompts: {
+      twoPtStart: 'Especifique primer extremo del diámetro',
+      twoPtEnd: 'Especifique segundo extremo del diámetro'
+    }
+  },
+  circle_3pt: {
+    id: 'circle_3pt',
+    displayName: 'Círculo por 3 puntos',
+    aliases: ['CIRCULO3P', 'CIR3P', 'C3P'],
+    ui: { buttonId: 'btn-circle-tool', iconId: 'currentCircleIcon', iconName: 'custom:circulo3p' },
+    prompts: {
+      threePtFirst: 'Especifique primer punto del círculo',
+      threePtSecond: 'Especifique segundo punto del círculo',
+      threePtThird: 'Especifique tercer punto del círculo'
     }
   },
   rectangle: {
     id: 'rectangle',
     displayName: 'Rectángulo',
     aliases: ['RECTANGULO', 'REC'],
-    ui: { buttonId: 'btnRectGroup', iconName: 'custom:rectangulo' },
+    ui: { buttonId: 'btnRectGroup', iconId: 'currentRectIcon', iconName: 'custom:rectangulo' },
     prompts: {
       start: 'Especifique primera esquina del rectángulo',
-      corner: 'Especifique esquina opuesta'
+      corner: 'Especifique esquina opuesta',
+      center: 'Especifique centro del rectángulo',
+      centerCorner: 'Especifique esquina del rectángulo',
+      baseStart: 'Especifique primer punto de la base',
+      baseEnd: 'Especifique segundo punto de la base',
+      heightPoint: 'Especifique altura del rectángulo'
     },
     options: {
+      corner: { key: 'E', label: 'Esquinas' },
+      center: { key: 'C', label: 'Centro' },
+      threePt: { key: '3', label: '3Puntos' },
       undo: { key: 'D', label: 'Deshacer' }
     },
     logs: {
       created: ({ name, width, height }) =>
         `${name} creado: Ancho = ${width}, Alto = ${height}`,
+      modeChanged: ({ modeLabel }) => `Modo de rectángulo: ${modeLabel}`,
       undoStart: ({ coords }) => `Deshacer: Primera esquina ${coords}`,
+      undoCenter: ({ coords }) => `Deshacer: Centro ${coords}`,
+      undoBaseStart: ({ coords }) => `Deshacer: Primer punto de base ${coords}`,
+      undoBaseEnd: ({ coords }) => `Deshacer: Segundo punto de base ${coords}`,
       samePoint: 'La esquina opuesta coincide con la esquina inicial.',
+      sameBasePoint: 'El segundo punto coincide con el inicio de la base.',
       zeroDimension: 'El ancho y el alto deben ser mayores a cero.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
       needStart: 'Marque primero la primera esquina o ingrese coordenadas X,Y.',
       needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
+  rectangle_center: {
+    id: 'rectangle_center',
+    displayName: 'Rectángulo por centro',
+    aliases: ['RECTANGULOCENTRO', 'RECCENTRO', 'RECC'],
+    ui: { buttonId: 'btnRectGroup', iconId: 'currentRectIcon', iconName: 'custom:rectangulocentro' },
+    prompts: {
+      center: 'Especifique centro del rectángulo',
+      centerCorner: 'Especifique esquina del rectángulo'
+    }
+  },
+  rectangle_3pt: {
+    id: 'rectangle_3pt',
+    displayName: 'Rectángulo por 3 puntos',
+    aliases: ['RECTANGULO3P', 'REC3P', 'REC3'],
+    ui: { buttonId: 'btnRectGroup', iconId: 'currentRectIcon', iconName: 'custom:rectangulo3p' },
+    prompts: {
+      baseStart: 'Especifique primer punto de la base',
+      baseEnd: 'Especifique segundo punto de la base',
+      heightPoint: 'Especifique altura del rectángulo'
     }
   }
 };

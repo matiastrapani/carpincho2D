@@ -3,6 +3,7 @@
  */
 
 import { MixedDragSession } from './MixedDragSession.js';
+import { TransformEntityCommand } from '../../services/commands/TransformCommands.js';
 
 export class HandleSelectionHandler {
   constructor(cadService, cadRuntime) {
@@ -19,6 +20,8 @@ export class HandleSelectionHandler {
     this.dragTargetMeta = null;
     this.handleDragStartPt = null;
     this.grabOffset = null;
+    this.activeRectEntity = null;
+    this.activeRectMode = null;
   }
 
   _updateSelectionOnMouseDown(seg, rawType, armHandleType, isShift) {
@@ -131,6 +134,55 @@ export class HandleSelectionHandler {
       }
 
       this.session.begin(point, nativeEvent);
+
+      const ownerEntity = seg.path?.data?.entity;
+      if (
+        rawType === 'anchor' &&
+        ownerEntity?.type === 'rectangle' &&
+        typeof ownerEntity.beginRectEdit === 'function' &&
+        (this.service.selectedHandles?.length || 0) === 0 &&
+        (this.service.selectedEntities?.length || 0) === 0
+      ) {
+        const selSegs = this.service.selectedSegments || [];
+        const pathSegs = seg.path?.segments || [];
+        const selectedCurvesCount = Array.isArray(seg.path?.curves)
+          ? seg.path.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
+          : 0;
+
+        const hasOppositePair =
+          selSegs.length === 2 &&
+          pathSegs.indexOf(selSegs[0]) >= 0 &&
+          pathSegs.indexOf(selSegs[1]) >= 0 &&
+          ((pathSegs.indexOf(selSegs[0]) + 2) % 4) === pathSegs.indexOf(selSegs[1]);
+
+        const hasConsecutiveEdgesOrMulti =
+          selectedCurvesCount >= 2 || selSegs.length >= 3;
+
+        if (hasOppositePair || hasConsecutiveEdgesOrMulti) {
+          if (ownerEntity.beginRectEdit('move', { segment: seg }, this.handleDragStartPt)) {
+            this.activeRectEntity = ownerEntity;
+            this.activeRectMode = 'move';
+          }
+        } else if (selSegs.length === 1 && selSegs[0] === seg) {
+          if (ownerEntity.beginRectEdit('vertex', { segment: seg }, this.handleDragStartPt)) {
+            this.activeRectEntity = ownerEntity;
+            this.activeRectMode = 'vertex';
+          }
+        } else if (selSegs.length === 2 && selSegs.includes(seg) && Array.isArray(seg.path?.curves)) {
+          const matchingCurve = seg.path.curves.find(
+            (c) =>
+              (c.segment1 === selSegs[0] && c.segment2 === selSegs[1]) ||
+              (c.segment1 === selSegs[1] && c.segment2 === selSegs[0])
+          );
+          if (
+            matchingCurve &&
+            ownerEntity.beginRectEdit('edge', { curve: matchingCurve, segment: seg }, this.handleDragStartPt)
+          ) {
+            this.activeRectEntity = ownerEntity;
+            this.activeRectMode = 'edge';
+          }
+        }
+      }
     } else {
       this.reset();
     }
@@ -164,6 +216,51 @@ export class HandleSelectionHandler {
     }
 
     const isShift = event.event ? event.event.shiftKey : false;
+
+    if (this.activeRectEntity && typeof this.activeRectEntity.updateRectEdit === 'function') {
+      const rawTargetPoint = event.point.add(this.grabOffset);
+      const startPt = this.handleDragStartPt;
+      let finalPoint;
+      if (this.activeRectMode === 'move') {
+        finalPoint = startPt
+          ? this.session.resolveSnappedPoint(startPt, rawTargetPoint, isShift)
+          : rawTargetPoint;
+        this.activeRectEntity.updateRectEdit(finalPoint);
+      } else {
+        const isVertexShift = this.activeRectMode === 'vertex' && isShift;
+        finalPoint = startPt
+          ? this.session.resolveSnappedPoint(startPt, rawTargetPoint, false, { updateRubberBand: !isVertexShift })
+          : rawTargetPoint;
+        this.activeRectEntity.updateRectEdit(finalPoint, { isShiftPressed: isShift });
+      }
+      const w = this.activeRectEntity.width;
+      const h = this.activeRectEntity.height;
+      const ratio = (w < 0.005 && h < 0.005)
+        ? '—'
+        : h < 0.005
+          ? '♾️'
+          : (w / h) > 9999
+            ? '♾️'
+            : (w / h).toFixed(2);
+      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
+      const hudEndPt = (this.activeRectMode === 'vertex' && isShift && typeof this.activeRectEntity.getEditedVertexPoint === 'function')
+        ? (this.activeRectEntity.getEditedVertexPoint() || finalPoint)
+        : finalPoint;
+      if (this.activeRectMode === 'vertex' && isShift) {
+        this.runtime.hud.updateDragRubberBand(startPt || hudEndPt, hudEndPt, { color: rbColor });
+      }
+      this.runtime.hud.updateFeedbackLabels(startPt || hudEndPt, hudEndPt, {
+        primaryText: `Ancho: ${w.toFixed(2)}, Alto: ${h.toFixed(2)}`,
+        secondaryText: `Proporción: ${ratio}`,
+        color: rbColor
+      });
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      const paperInst = this._getPaper();
+      if (paperInst?.view) paperInst.view.update();
+      return;
+    }
+
     const rawTargetPoint = event.point.add(this.grabOffset);
     const startPt = this.handleDragStartPt;
     const finalPoint = startPt
@@ -175,6 +272,25 @@ export class HandleSelectionHandler {
   }
 
   onMouseUp() {
+    if (this.activeRectEntity) {
+      const rectEntity = this.activeRectEntity;
+      const initialState = rectEntity.getInitialRectTransformState?.();
+      const finalState = rectEntity.getRectTransformState?.();
+      const isValidSize = typeof rectEntity.hasValidDimensions === 'function' ? rectEntity.hasValidDimensions() : true;
+      rectEntity.clearRectEdit?.();
+
+      if (this.session.isConfirmed && isValidSize && initialState && finalState) {
+        const cmd = new TransformEntityCommand(this.service, rectEntity, initialState, finalState);
+        this.service.executeCommand(cmd);
+      } else if (initialState) {
+        rectEntity.applyTransformState(initialState);
+      }
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.reset();
+      return;
+    }
+
     if (!this.activeHandleData || !this.handleDragStartPt || !this.session.isConfirmed) {
       this.reset();
       return;
@@ -185,6 +301,15 @@ export class HandleSelectionHandler {
   }
 
   cancelDrag() {
+    if (this.activeRectEntity) {
+      const initialState = this.activeRectEntity.getInitialRectTransformState?.();
+      this.activeRectEntity.clearRectEdit?.();
+      if (initialState) this.activeRectEntity.applyTransformState(initialState);
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.reset();
+      return;
+    }
     this.session.cancel();
     this.reset();
   }

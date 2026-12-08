@@ -216,7 +216,7 @@ export class ToolbarComponent {
                   <span class="text-[10px] text-zinc-400">Secuencia de segmentos</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="line_tan">
+              <div class="flyout-item" data-tool="line_tan">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:lineatangente"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Línea tangente a 2 curvas</span>
@@ -230,21 +230,21 @@ export class ToolbarComponent {
                   <span class="text-[10px] text-zinc-400">Tangente dinámica desde curva</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="line_perp">
+              <div class="flyout-item" data-tool="line_perp">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:perpendiculardesde"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Línea perpendicular desde</span>
                   <span class="text-[10px] text-zinc-400">Normal a una curva</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="line_bisector">
+              <div class="flyout-item" data-tool="line_bisector">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:bisectriz"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Bisectriz</span>
                   <span class="text-[10px] text-zinc-400">Divide un ángulo en dos</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="line_mediatrix">
+              <div class="flyout-item" data-tool="line_mediatrix">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:mediatriz"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Mediatriz</span>
@@ -256,7 +256,7 @@ export class ToolbarComponent {
 
           <div class="relative">
             <button id="btnRectGroup" class="cad-button cad-button-square has-flyout" data-default-tool="rectangle" data-tooltip="Rectángulo">
-              <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulo"></span>
+              <span id="currentRectIcon" class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulo"></span>
             </button>
             <div class="flyout-menu">
               <div class="flyout-item" data-tool="rectangle">
@@ -266,14 +266,14 @@ export class ToolbarComponent {
                   <span class="text-[10px] text-zinc-400">Esquina a esquina opuesta</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="rectangle_center">
+              <div class="flyout-item" data-tool="rectangle_center">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulocentro"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Rectángulo por centro</span>
                   <span class="text-[10px] text-zinc-400">Centro y una esquina</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="rectangle_3pt">
+              <div class="flyout-item" data-tool="rectangle_3pt">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:rectangulo3p"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Rectángulo por 3 puntos</span>
@@ -292,7 +292,7 @@ export class ToolbarComponent {
 
           <div class="relative">
             <button id="btn-circle-tool" class="cad-button cad-button-square has-flyout" data-default-tool="circle" data-tooltip="Círculo">
-              <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:circulo"></span>
+              <span id="currentCircleIcon" class="iconify text-2xl leading-none shrink-0" data-icon="custom:circulo"></span>
             </button>
             <div class="flyout-menu">
               <div class="flyout-item" data-tool="circle">
@@ -302,14 +302,14 @@ export class ToolbarComponent {
                   <span class="text-[10px] text-zinc-400">Círculo por centro y radio o diámetro</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="circle_2pt">
+              <div class="flyout-item" data-tool="circle_2pt">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:circulo2p"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Círculo por 2 puntos</span>
                   <span class="text-[10px] text-zinc-400">Por extremos opuestos del diámetro</span>
                 </div>
               </div>
-              <div class="flyout-item disabled" data-tool="circle_3pt">
+              <div class="flyout-item" data-tool="circle_3pt">
                 <span class="iconify text-2xl leading-none shrink-0" data-icon="custom:circulo3p"></span>
                 <div class="flex flex-col">
                   <span class="font-medium text-zinc-200">Círculo por 3 puntos</span>

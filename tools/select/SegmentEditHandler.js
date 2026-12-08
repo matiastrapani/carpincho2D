@@ -6,6 +6,7 @@ import { CAD_THEME } from '../../config/cadTheme.js';
 import { getShortcutLabel } from '../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { TransformEntityCommand } from '../../services/commands/TransformCommands.js';
 
 export class SegmentEditHandler {
   constructor(cadService, cadRuntime) {
@@ -60,6 +61,7 @@ export class SegmentEditHandler {
     this.runtime?.hud?.clearDragRubberBand?.();
     this.session?.reset();
     this.dragAnchorSegment = null;
+    this.grabOffset = null;
     this.pivotPoint = null;
     this.activeRectEntity = null;
   }
@@ -130,7 +132,7 @@ export class SegmentEditHandler {
 
     this.service.editingEntities.forEach((rawEnt) => {
       const entity = this._resolvePaperItem(rawEnt);
-      if (!entity || entity.visible === false) return;
+      if (!entity || entity.visible === false || entity.data?.controller) return;
 
       const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
       const layer = this.runtime.layerManager?.layers?.get(layerId);
@@ -216,14 +218,27 @@ export class SegmentEditHandler {
         }
       });
 
+      const ownerEntity = curve.path?.data?.entity;
+      const isRectEdge = Boolean(ownerEntity && ownerEntity.type === 'rectangle' && typeof ownerEntity.beginRectEdit === 'function');
+      const nearestCurvePt = isRectEdge && typeof curve.getNearestPoint === 'function'
+        ? curve.getNearestPoint(point)
+        : null;
+
       this.dragAnchorSegment = activePivotSeg;
-      this.pivotPoint = activePivotSeg ? activePivotSeg.point.clone() : point.clone();
+      this.pivotPoint = nearestCurvePt
+        ? nearestCurvePt.clone()
+        : (activePivotSeg ? activePivotSeg.point.clone() : point.clone());
+      this.grabOffset = this.pivotPoint.subtract(point);
       this.session.begin(point, nativeEvent);
 
-      const ownerEntity = curve.path?.data?.entity;
-      if (ownerEntity && ownerEntity.type === 'rectangle' && typeof ownerEntity.beginRectEdit === 'function') {
-        const kind = activePivotSeg ? 'vertex' : 'edge';
-        if (ownerEntity.beginRectEdit(kind, { curve, segment: activePivotSeg }, point)) {
+      if (isRectEdge) {
+        const selectedCurvesCount = Array.isArray(curve.path?.curves)
+          ? curve.path.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
+          : 0;
+        const rectEditMode = (selectedCurvesCount >= 2 || (this.service.selectedSegments?.length || 0) >= 3)
+          ? 'move'
+          : 'edge';
+        if (ownerEntity.beginRectEdit(rectEditMode, { curve, segment: activePivotSeg }, this.pivotPoint)) {
           this.activeRectEntity = ownerEntity;
         }
       }
@@ -248,6 +263,7 @@ export class SegmentEditHandler {
       !isAlreadyInEditMode ||
       isEntityFullySelected ||
       !paperInst ||
+      rawItem.data?.controller ||
       !(rawItem instanceof paperInst.Path) ||
       rawItem.data?.isPointEntity
     ) {
@@ -293,7 +309,7 @@ export class SegmentEditHandler {
     const isAlreadyInEditMode = this._containsItem(this.service.editingEntities, rawTarget);
     const isEntityFullySelected = this._containsItem(this.service.selectedEntities, rawTarget);
 
-    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || !(rawTarget instanceof paperInst.Path) || rawTarget.data?.isPointEntity) {
+    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || rawTarget.data?.controller || !(rawTarget instanceof paperInst.Path) || rawTarget.data?.isPointEntity) {
       return false;
     }
 
@@ -322,12 +338,29 @@ export class SegmentEditHandler {
     const isShift = event.event ? event.event.shiftKey : false;
 
     if (this.activeRectEntity && typeof this.activeRectEntity.updateRectEdit === 'function') {
-      const startMousePt = this.session.startPoint || this.pivotPoint || event.point;
-      const targetPt = this.runtime.applyOrthoConstraint
-        ? this.runtime.applyOrthoConstraint(startMousePt, event.point, isShift)
-        : event.point;
-      this.activeRectEntity.updateRectEdit(targetPt);
+      const startPt = this.pivotPoint || this.session.mouseStartPt || event.point;
+      const rawTargetPoint = this.grabOffset ? event.point.add(this.grabOffset) : event.point;
+      const targetPt = this.session.resolveSnappedPoint(startPt, rawTargetPoint, false);
+      this.activeRectEntity.updateRectEdit(targetPt, { isShiftPressed: isShift });
+      const w = this.activeRectEntity.width;
+      const h = this.activeRectEntity.height;
+      const ratio = (w < 0.005 && h < 0.005)
+        ? '—'
+        : h < 0.005
+          ? '♾️'
+          : (w / h) > 9999
+            ? '♾️'
+            : (w / h).toFixed(2);
+      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
+      this.runtime.hud.updateFeedbackLabels(startPt, targetPt, {
+        primaryText: `Ancho: ${w.toFixed(2)}, Alto: ${h.toFixed(2)}`,
+        secondaryText: `Proporción: ${ratio}`,
+        color: rbColor
+      });
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.runtime.selectionRenderer?.renderBezierHandles?.();
+      const paperInst = this._getPaper();
+      if (paperInst?.view) paperInst.view.update();
       return true;
     }
 
@@ -361,20 +394,17 @@ export class SegmentEditHandler {
       const rectEntity = this.activeRectEntity;
       const initialState = rectEntity.getInitialRectTransformState?.();
       const finalState = rectEntity.getRectTransformState?.();
+      const isValidSize = typeof rectEntity.hasValidDimensions === 'function' ? rectEntity.hasValidDimensions() : true;
       rectEntity.clearRectEdit?.();
 
-      if (this.session.isConfirmed && initialState && finalState) {
-        if (typeof this.service?.executeCommand === 'function') {
-          this.service.executeCommand({
-            execute: () => rectEntity.applyTransformState(finalState),
-            undo: () => rectEntity.applyTransformState(initialState)
-          });
-        } else {
-          rectEntity.applyTransformState(finalState);
-        }
+      if (this.session.isConfirmed && isValidSize && initialState && finalState) {
+        const cmd = new TransformEntityCommand(this.service, rectEntity, initialState, finalState);
+        this.service.executeCommand(cmd);
       } else if (initialState) {
         rectEntity.applyTransformState(initialState);
       }
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
       this.reset();
       return true;
     }
@@ -394,6 +424,15 @@ export class SegmentEditHandler {
   }
 
   cancelDrag() {
+    if (this.activeRectEntity) {
+      const initialState = this.activeRectEntity.getInitialRectTransformState?.();
+      this.activeRectEntity.clearRectEdit?.();
+      if (initialState) this.activeRectEntity.applyTransformState(initialState);
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.reset();
+      return;
+    }
     this.session.cancel();
     this.reset();
   }
@@ -432,7 +471,7 @@ export class SegmentEditHandler {
     let hitCurve = null;
     for (const rawEnt of this.service.editingEntities) {
       const ent = this._resolvePaperItem(rawEnt);
-      if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity) {
+      if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity && !ent.data?.controller) {
         if (ent.bounds && !ent.bounds.intersects(mouseBox)) continue;
         const loc = ent.getNearestLocation(point);
         if (loc?.point && loc.point.getDistance(point) <= (8 / zoom)) {

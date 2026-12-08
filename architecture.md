@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — Reglas Inviolables del Proyecto CAD
 
 ## Guías Especializadas y Contratos (Consultar según la tarea)
-- **`project_areas.yaml`**: Mapa oficial de pertenencia de archivos por área. Todo archivo nuevo o reubicado debe registrarse en su única área correspondiente.
+- **`areas.yaml`**: Mapa oficial de pertenencia de archivos por área. Todo archivo nuevo o reubicado debe registrarse en su única área correspondiente.
 - **`TOOLS_GUIDELINES.md`**: Leer antes de crear o modificar herramientas interactivas, reglas de capas en Paper.js, previsualizaciones geométricas en `hudLayer` o cálculos/renderizado de OSNAP.
 - **`CONSOLE_GUIDE.md`**: Leer antes de modificar `ConsoleManager`, `InputDispatcher`, `CommandInputParser`, `config/cadCatalog.js` o los pasos, opciones y logs de cualquier herramienta.
 - **`UI_GUIDELINES.md`**: Leer antes de crear o modificar paneles HTML, hojas CSS, tooltips, popovers con vista previa, overlays DOM del HUD o controles de edición continua.
@@ -39,7 +39,7 @@
 - **Aislamiento en Módulos Nuevos:** Prohibido invocar `paper` o `window.paper` ni usar `window.*` directamente en módulos nuevos o refactorizados; todas las dependencias entran por `constructor` o `this.runtime.paper`.
 
 ## 6. Protocolo de Trabajo IA <-> Usuario
-1. **Plan antes de código:** Antes de escribir JS, explicar en español qué archivos y métodos se tocan (acotado al mínimo indispensable, idealmente 1–2 archivos por paso), por qué es la solución definitiva y qué puede verse afectado. Esperar aprobación explícita. Indicar los archivos requeridos para el paso separados por comas.
+1. **Plan antes de código:** Antes de escribir JS, explicar en español qué archivos y métodos se tocan (acotado al mínimo indispensable, idealmente 1–2 archivos por paso), por qué es la solución definitiva y qué puede verse afectado. Esperar aprobación explícita. Indicar explicitamente que se necesita y cuales son los archivos requeridos para el paso separados por comas ", ". no incluir otro tipo de separador (y, o) ni explicacion en la lista, tiene que estar lista para copiar y pegar en un script. Si ya se tienen los archivos no se pasa la lista.
 2. **Formato de Salida (`Unified Diff`):** Una vez aprobado el plan, responder con un único bloque de código en formato `diff` compatible con `git apply` y scripts automáticos de parcheo, cumpliendo estrictamente:
    - **Encabezados:** Usar siempre `--- a/ruta/relativa/archivo.ext` y `+++ b/ruta/relativa/archivo.ext` respetando la ruta exacta del encabezado `ARCHIVO:` proporcionado (para archivos nuevos: `--- /dev/null` y `+++ b/ruta/relativa/nuevo.ext`).
    - **Contexto exacto:** Cada hunk (`@@ ... @@`) debe incluir exactamente 3 líneas de contexto sin modificar arriba y 3 líneas de contexto sin modificar abajo prefijadas con un espacio en blanco (o todas las disponibles hasta el borde si está al inicio o fin del archivo).
@@ -47,7 +47,7 @@
    - **Fidelidad de formato:** Respetar exactamente espacios, tabulaciones, saltos de línea y líneas en blanco del archivo original.
    - **Bloques independientes:** Separar cambios distantes de un mismo archivo en distintos hunks `@@ ... @@` (si se refactoriza un método completo, reemplazarlo íntegro dentro de su hunk con 3 líneas de contexto antes y después).
 3. **Orden de Migración Estructural:** Cuando se evolucione una entidad, motor o contrato compartido, actualizar primero la clase base/servicio y todos sus consumidores directos antes de cambiar el tipo de dato emitido en origen, garantizando que el sistema compile y funcione sin estados intermedios rotos.
-4. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador e indicar que probar para verificar los cambios, hacer `git commit` (actualizando `project_areas.yaml` si se crearon o movieron archivos) y abrir chat nuevo adjuntando este `ARCHITECTURE.md`. Hacer un balance de lo que quedaría pendiente de lo que se hizo o se podría mejorar u optimizar.
+4. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador e indicar que probar para verificar los cambios, hacer `git commit` (actualizando `areas.yaml` si se crearon o movieron archivos) y abrir chat nuevo adjuntando este `ARCHITECTURE.md`. Hacer un balance de lo que quedaría pendiente de lo que se hizo o se podría mejorar u optimizar.
 
 ## 7. Extensibilidad y Contratos Modulares
 - **Datos Planos e Invariantes:** Toda propiedad específica de una entidad (`radius`, `width`, `height`, `dashArray`, etc.) debe almacenarse como dato serializable en `entity.data`. La validación de rangos físicos y el recálculo de geometría/handles ocurren en el Servicio o Comando, nunca en la UI.

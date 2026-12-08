@@ -6,6 +6,7 @@ import { BaseTransformTool } from './BaseTransformTool.js';
 import { SegmentChainCloner } from './SegmentChainCloner.js';
 import { CopyEntitiesCommand } from '../../services/commands/BatchTransformCommands.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
+import { ImageGripHelper } from '../../entities/ImageGripHelper.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class CopyTool extends BaseTransformTool {
@@ -148,16 +149,39 @@ export class CopyTool extends BaseTransformTool {
 
   _cloneEntityDetached(sourceEnt, newName = null) {
     const domain = this.service._resolveDomainEntity(sourceEnt);
-    if (domain && typeof domain.clone === 'function') {
+    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
+    if (isDomainWrapper) {
       const cloned = domain.clone();
-      if (cloned && newName) cloned.name = newName;
+      if (cloned && newName) {
+        cloned.name = newName;
+        if (cloned.paperItem) {
+          cloned.paperItem.name = newName;
+          if (!cloned.paperItem.data) cloned.paperItem.data = {};
+          cloned.paperItem.data.name = newName;
+        }
+      }
       return cloned;
     }
 
     const paperItem = sourceEnt?.paperItem || sourceEnt;
     if (!paperItem || typeof paperItem.clone !== 'function') return null;
-    const clonedItem = paperItem.clone({ insert: false });
-    if (newName) clonedItem.name = newName;
+    const clonedItem = paperItem.clone(false);
+    clonedItem.remove();
+    if (clonedItem.data) {
+      delete clonedItem.data.entity;
+      if (
+        clonedItem.data.isImageEntity ||
+        clonedItem.data.controller instanceof ImageGripHelper ||
+        (this.paper?.Raster && clonedItem instanceof this.paper.Raster)
+      ) {
+        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.runtime?.layerManager);
+      }
+    }
+    if (newName) {
+      clonedItem.name = newName;
+      if (!clonedItem.data) clonedItem.data = {};
+      clonedItem.data.name = newName;
+    }
     return clonedItem;
   }
 
@@ -170,7 +194,7 @@ export class CopyTool extends BaseTransformTool {
       .map((src) => {
         const rawItem = src?.paperItem || src;
         if (!rawItem || typeof rawItem.clone !== 'function') return null;
-        const ghost = rawItem.clone({ insert: false });
+        const ghost = rawItem.clone(false);
         ghost.guide = true;
         ghost.selected = false;
 
@@ -300,11 +324,6 @@ export class CopyTool extends BaseTransformTool {
       : rawPoint;
     const delta = destPoint.subtract(this.basePoint);
 
-    if (delta.length < 0.001) {
-      this.logTagged(CAD_CATALOG.tools.copy.logs.samePoint);
-      return;
-    }
-
     const translateClone = (cloned) => {
       if (cloned instanceof BaseEntity) {
         cloned.moveBy(delta);
@@ -318,7 +337,7 @@ export class CopyTool extends BaseTransformTool {
     const entityClones = [];
     this.sourceEntities.forEach((src) => {
       const srcName = src?.name || src?.data?.name || 'Entidad';
-      const nextName = this._buildUniqueCloneName(srcName);
+      const nextName = this.runtime.generateCopyEntityName(srcName);
       const cloned = this._cloneEntityDetached(src, nextName);
       if (!cloned) return;
       translateClone(cloned);
@@ -327,7 +346,7 @@ export class CopyTool extends BaseTransformTool {
 
     const segmentClones = [];
     this.sourceSegmentChains.forEach((chain) => {
-      const nextName = this._buildUniqueCloneName(chain.baseName);
+      const nextName = this.runtime.generateCopyEntityName(chain.baseName);
       const created = this.chainCloner.createEntityFromSegmentChain(chain, nextName);
       if (!created) return;
       translateClone(created);
@@ -410,6 +429,7 @@ export class CopyTool extends BaseTransformTool {
       options: this._getCurrentOptions(),
       referencePoint: isDestPhase ? this.basePoint : null,
       direction: () => this._getCursorDirection(),
+      numberAsDistance: !isDestPhase,
       logs: {
         needStart: needStartMsg,
         invalidDistance: logs.invalidDistance,
@@ -424,6 +444,25 @@ export class CopyTool extends BaseTransformTool {
       } else if (this._isOption(parsed, options.finish)) {
         this._finishCopySession();
       }
+      return true;
+    }
+
+    if (parsed.type === 'NUMBER' && isDestPhase) {
+      if (Number.isNaN(parsed.value)) {
+        this.logTagged(logs.invalidDistance || 'La distancia debe ser un número válido.');
+        return true;
+      }
+      if (Math.abs(parsed.value) < 1e-9) {
+        this._commitCopyAt(this.basePoint.clone(), false, { snap: false });
+        return true;
+      }
+      const dir = this._getCursorDirection();
+      if (!dir || dir.length < 0.001) {
+        this.logTagged(logs.needDirection || 'Mueva el cursor para indicar una dirección.');
+        return true;
+      }
+      const targetPt = this.basePoint.add(dir.normalize().multiply(parsed.value));
+      this._commitCopyAt(targetPt, false, { snap: false });
       return true;
     }
 

@@ -6,6 +6,10 @@ import { PropertyManager } from './PropertyManager.js';
 import { SelectTool } from '../tools/select/SelectTool.js';
 import { LineTool } from '../tools/create/LineTool.js';
 import { TangentLineTool } from '../tools/create/TangentLineTool.js';
+import { PerpendicularBisectorTool } from '../tools/create/PerpendicularBisectorTool.js';
+import { BisectorTool } from '../tools/create/BisectorTool.js';
+import { PerpendicularLineTool } from '../tools/create/PerpendicularLineTool.js';
+import { BitangentLineTool } from '../tools/create/BitangentLineTool.js';
 import { PolylineTool } from '../tools/create/PolylineTool.js';
 import { RectangleTool } from '../tools/create/RectangleTool.js';
 import { CircleTool } from '../tools/create/CircleTool.js';
@@ -24,7 +28,9 @@ import { MoveTool } from '../tools/transform/MoveTool.js';
 import { CopyTool } from '../tools/transform/CopyTool.js';
 import { RotateTool } from '../tools/transform/RotateTool.js';
 import { VisibilityLockTool } from '../tools/utility/VisibilityLockTool.js';
+import { CopyEntitiesCommand } from './commands/BatchTransformCommands.js';
 import { DeleteCommand } from './commands/cadCommands.js';
+import { ImageGripHelper } from '../entities/ImageGripHelper.js';
 
 import { HUDManager } from '../ui/HUDManager.js';
 import { CanvasViewportManager } from './CanvasViewportManager.js';
@@ -80,6 +86,7 @@ export class CADRuntime {
     this.selectedHandle = null;
     this.selectionBoxRect = null;
     this.selectionStartPoint = null;
+    this.clipboardItems = [];
 
     // 7. Sub-Módulos Delegados (UI y Gestor de Herramientas)
     this.hud = new HUDManager(this);
@@ -161,9 +168,19 @@ export class CADRuntime {
     // Geometría Básica y Líneas
     this.toolManager.registerTool('line', new LineTool(this.service, this));
     this.toolManager.registerTool('line_tangent', new TangentLineTool(this.service, this));
+    this.toolManager.registerTool('line_mediatrix', new PerpendicularBisectorTool(this.service, this));
+    this.toolManager.registerTool('line_bisector', new BisectorTool(this.service, this));
+    this.toolManager.registerTool('line_perp', new PerpendicularLineTool(this.service, this));
+    this.toolManager.registerTool('line_tan', new BitangentLineTool(this.service, this));
     this.toolManager.registerTool('polyline', new PolylineTool(this.service, this));
-    this.toolManager.registerTool('rectangle', new RectangleTool(this.service, this));
-    this.toolManager.registerTool('circle', new CircleTool(this.service, this));
+    const rectangleToolInstance = new RectangleTool(this.service, this);
+    this.toolManager.registerTool('rectangle', rectangleToolInstance);
+    this.toolManager.registerTool('rectangle_center', rectangleToolInstance);
+    this.toolManager.registerTool('rectangle_3pt', rectangleToolInstance);
+    const circleToolInstance = new CircleTool(this.service, this);
+    this.toolManager.registerTool('circle', circleToolInstance);
+    this.toolManager.registerTool('circle_2pt', circleToolInstance);
+    this.toolManager.registerTool('circle_3pt', circleToolInstance);
 
     // Curvas Complejas
     this.toolManager.registerTool('spline', new SplineTool(this.service, this));
@@ -428,6 +445,8 @@ export class CADRuntime {
     isShift = false,
     excludeEntity = null,
     ignoreEntities = null,
+    ignoreSegments = null,
+    ignoreHandles = null,
     selectedPointsCoords = null,
     disableFromPoint = false,
     osnapMode = null,
@@ -439,6 +458,8 @@ export class CADRuntime {
     const osnapOptions = {};
     if (fromPoint) osnapOptions.fromPoint = fromPoint;
     if (ignoreEntities) osnapOptions.ignoreEntities = ignoreEntities;
+    if (ignoreSegments) osnapOptions.ignoreSegments = ignoreSegments;
+    if (ignoreHandles) osnapOptions.ignoreHandles = ignoreHandles;
     if (selectedPointsCoords) osnapOptions.selectedPointsCoords = selectedPointsCoords;
     if (disableFromPoint) osnapOptions.disableFromPoint = true;
     if (osnapMode) osnapOptions.osnapMode = osnapMode;
@@ -540,6 +561,190 @@ export class CADRuntime {
     return `${basePrefix} ${maxNum + 1}`;
   }
 
+  _isEntityNameTaken(candidateName, excludeEntity = null) {
+    const needle = String(candidateName || '').trim().toLowerCase();
+    if (!needle) return false;
+
+    const excludePaper = excludeEntity?.paperItem || excludeEntity || null;
+    const entities = this.service?.entities || [];
+
+    return entities.some((ent) => {
+      const entPaper = ent?.paperItem || ent;
+      if (excludeEntity && (ent === excludeEntity || (excludePaper && entPaper === excludePaper))) {
+        return false;
+      }
+      const existing = String(ent?.name || entPaper?.name || entPaper?.data?.name || '').trim().toLowerCase();
+      return existing === needle;
+    });
+  }
+
+  ensureUniqueEntityName(desiredName, excludeEntity = null) {
+    const clean = String(desiredName || '').trim() || 'Entidad';
+    if (!this._isEntityNameTaken(clean, excludeEntity)) {
+      return clean;
+    }
+
+    const match = clean.match(/^(.*?)(?:\s+(\d+))?$/);
+    const stem = (match?.[1] || clean).trim() || 'Entidad';
+    let counter = match?.[2] ? parseInt(match[2], 10) + 1 : 2;
+
+    let candidate = `${stem} ${counter}`;
+    while (this._isEntityNameTaken(candidate, excludeEntity)) {
+      counter += 1;
+      candidate = `${stem} ${counter}`;
+    }
+    return candidate;
+  }
+
+  generateCopyEntityName(sourceName) {
+    const clean = String(sourceName || '').trim() || 'Entidad';
+    const copyStemMatch = clean.match(/^(.*?)\s+copia(?:\s+\d+)?$/i);
+    const baseRoot = (copyStemMatch ? copyStemMatch[1] : clean).trim() || 'Entidad';
+
+    const firstCandidate = `${baseRoot} copia`;
+    if (!this._isEntityNameTaken(firstCandidate)) {
+      return firstCandidate;
+    }
+
+    let counter = 2;
+    let candidate = `${baseRoot} copia ${counter}`;
+    while (this._isEntityNameTaken(candidate)) {
+      counter += 1;
+      candidate = `${baseRoot} copia ${counter}`;
+    }
+    return candidate;
+  }
+
+  _extractBaseEntityName(rawName) {
+    return String(rawName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
+  }
+
+  _cloneEntityDetached(sourceEnt, newName = null) {
+    const domain = this.service?._resolveDomainEntity?.(sourceEnt);
+    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
+    if (isDomainWrapper) {
+      const cloned = domain.clone();
+      cloned?.paperItem?.remove?.();
+      if (cloned && newName) {
+        cloned.name = newName;
+        if (cloned.paperItem) {
+          cloned.paperItem.name = newName;
+          if (!cloned.paperItem.data) cloned.paperItem.data = {};
+          cloned.paperItem.data.name = newName;
+        }
+      }
+      return cloned;
+    }
+
+    const paperItem = sourceEnt?.paperItem || sourceEnt;
+    if (!paperItem || typeof paperItem.clone !== 'function') return null;
+    const clonedItem = paperItem.clone(false);
+    clonedItem.remove();
+    if (clonedItem.data) {
+      delete clonedItem.data.entity;
+      if (
+        clonedItem.data.isImageEntity ||
+        clonedItem.data.controller instanceof ImageGripHelper ||
+        (this.paper?.Raster && clonedItem instanceof this.paper.Raster)
+      ) {
+        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.layerManager);
+      }
+    }
+    if (newName) {
+      clonedItem.name = newName;
+      if (!clonedItem.data) clonedItem.data = {};
+      clonedItem.data.name = newName;
+    }
+    return clonedItem;
+  }
+
+  copySelectionToClipboard() {
+    const selected = this.service?.selectedEntities || [];
+    if (selected.length === 0) return false;
+
+    const entries = [];
+    selected.forEach((src) => {
+      const paperItem = src?.paperItem || src;
+      const rawName = src?.name || paperItem?.name || paperItem?.data?.name || 'Entidad';
+      const layerId = paperItem?.data?.layerId || null;
+      const template = this._cloneEntityDetached(src);
+      if (!template) return;
+      (template.paperItem || template)?.remove?.();
+
+      entries.push({
+        template,
+        sourceName: String(rawName).trim() || 'Entidad',
+        layerId
+      });
+    });
+
+    if (entries.length === 0) return false;
+    this.clipboardItems = entries;
+
+    const count = entries.length;
+    const msg = count === 1
+      ? '[COPIAR] 1 entidad copiada al portapapeles.'
+      : `[COPIAR] ${count} entidades copiadas al portapapeles.`;
+    this.consoleManager?.logSystem?.(msg, { grouped: false });
+    return true;
+  }
+
+  pasteFromClipboard() {
+    if (!Array.isArray(this.clipboardItems) || this.clipboardItems.length === 0) {
+      return false;
+    }
+
+    const activeLayerId = this.layerManager?.getActiveLayer?.()?.id || null;
+    const hasLayer = (id) => {
+      if (!id || !this.layerManager) return false;
+      if (this.layerManager.layers instanceof Map) {
+        return this.layerManager.layers.has(String(id));
+      }
+      if (typeof this.layerManager.getLayerById === 'function') {
+        return Boolean(this.layerManager.getLayerById(id));
+      }
+      return Array.isArray(this.layerManager.layers)
+        ? this.layerManager.layers.some((l) => String(l.id) === String(id))
+        : false;
+    };
+
+    const pastedEntities = [];
+    this.clipboardItems.forEach(({ template, sourceName, baseName, layerId }) => {
+      const originName = sourceName || baseName || 'Entidad';
+      const nextName = this.generateCopyEntityName(originName);
+      const cloned = this._cloneEntityDetached(template, nextName);
+      if (!cloned) return;
+
+      const clonedPaper = cloned.paperItem || cloned;
+      if (clonedPaper) {
+        if (!clonedPaper.data) clonedPaper.data = {};
+        clonedPaper.data.layerId = hasLayer(layerId) ? layerId : activeLayerId;
+      }
+      pastedEntities.push(cloned);
+    });
+
+    if (pastedEntities.length === 0) return false;
+
+    const cmd = new CopyEntitiesCommand(this.service, pastedEntities, {
+      tag: 'PEGAR',
+      skipExecuteLog: true
+    });
+    this.service.executeCommand(cmd);
+
+    this.service.deselectAllEntities();
+    pastedEntities.forEach((ent) => this.service.selectEntity(ent, true));
+    this.selectionRenderer?.updateEntitiesStroke?.();
+    this.selectionRenderer?.renderBezierHandles?.();
+    this.paper?.view?.update?.();
+
+    const count = pastedEntities.length;
+    const msg = count === 1
+      ? '[PEGAR] 1 entidad pegada.'
+      : `[PEGAR] ${count} entidades pegadas.`;
+    this.consoleManager?.logSystem?.(msg, { grouped: false });
+    return true;
+  }
+
   cleanup() {
     if (this.cadUI && typeof this.cadUI.cleanup === 'function') {
       this.cadUI.cleanup();
@@ -578,5 +783,6 @@ export class CADRuntime {
     }
 
     this.activePath = null;
+    this.clipboardItems = [];
   }
 }

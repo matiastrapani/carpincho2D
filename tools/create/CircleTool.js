@@ -1,22 +1,45 @@
 /**
- * tools/create/CircleTool.js - Herramienta de Creación de Círculo (Centro y Radio/Diámetro)
+ * tools/create/CircleTool.js - Herramienta de Creación de Círculo (Centro/Radio, 2 Puntos, 3 Puntos)
  */
 
 import { BaseTool } from '../BaseTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
+const MODE_BY_TOOL = {
+  circle: 'center',
+  circle_2pt: '2pt',
+  circle_3pt: '3pt'
+};
+
+const MODE_LABELS = {
+  center: 'Centro y radio',
+  '2pt': 'Por 2 puntos',
+  '3pt': 'Por 3 puntos'
+};
+
 export class CircleTool extends BaseTool {
   constructor(cadService, cadRuntime) {
     super(cadService, cadRuntime);
     this.initFromCatalog('circle', { defaultPromptKey: 'center' });
-    this.centerPoint = null;
+    this.creationMode = 'center';
+    this.points = [];
     this.lastRadius = null;
     this.previewCircle = null;
     this.previewRadiusLine = null;
     this._unitCircleSegments = null;
+    this.lastCursorPoint = null;
+    this._suppressInvalidAnchor = null;
     this.hasCreatedInSession = false;
     this.setToolOption('isDiameterMode', false);
   }
+
+  get commandName() {
+    const toolId = this.runtime?.currentToolMode;
+    const entry = CAD_CATALOG.tools[toolId] || CAD_CATALOG.tools.circle;
+    return (entry?.displayName || 'CÍRCULO').toUpperCase();
+  }
+
+  set commandName(_val) {}
 
   get isDiameterMode() {
     return Boolean(this.getToolOption('isDiameterMode', false));
@@ -26,33 +49,64 @@ export class CircleTool extends BaseTool {
     this.setToolOption('isDiameterMode', Boolean(value));
   }
 
+  _resolveInitialMode() {
+    return MODE_BY_TOOL[this.runtime?.currentToolMode] || 'center';
+  }
+
   onActivate() {
+    this.creationMode = this._resolveInitialMode();
     this.hasCreatedInSession = false;
     this.resetTool(true);
   }
 
   _getCurrentOptions() {
-    if (!this.centerPoint) return [];
     const optsMeta = CAD_CATALOG.tools.circle.options;
-    return this.isDiameterMode
-      ? [{ ...optsMeta.radius, active: false }]
-      : [{ ...optsMeta.diameter, active: false }];
+    if (this.points.length === 0) {
+      const list = [];
+      if (this.creationMode !== 'center') list.push({ ...optsMeta.centerMode, active: false });
+      if (this.creationMode !== '2pt') list.push({ ...optsMeta.twoPtMode, active: false });
+      if (this.creationMode !== '3pt') list.push({ ...optsMeta.threePtMode, active: false });
+      return list;
+    }
+    if (this.creationMode === 'center') {
+      return this.isDiameterMode
+        ? [{ ...optsMeta.radius, active: false }]
+        : [{ ...optsMeta.diameter, active: false }];
+    }
+    return [{ ...optsMeta.undo, active: false }];
   }
 
   _announceStep() {
     const prompts = CAD_CATALOG.tools.circle.prompts;
-    if (!this.centerPoint) {
-      this.setStep(prompts.center);
+    const options = this._getCurrentOptions();
+
+    if (this.points.length === 0) {
+      const key = this.creationMode === '2pt'
+        ? 'twoPtStart'
+        : this.creationMode === '3pt'
+          ? 'threePtFirst'
+          : 'center';
+      this.setStep(prompts[key], { options });
       return;
     }
 
-    const hasDefault = this.lastRadius !== null && this.lastRadius > 0.001;
-    const defaultValue = hasDefault
-      ? (this.isDiameterMode ? (this.lastRadius * 2).toFixed(2) : this.lastRadius.toFixed(2))
-      : null;
-    const instruction = this.isDiameterMode ? prompts.diameter : prompts.radius;
+    if (this.creationMode === 'center') {
+      const hasDefault = this.lastRadius !== null && this.lastRadius > 0.001;
+      const defaultValue = hasDefault
+        ? (this.isDiameterMode ? (this.lastRadius * 2).toFixed(2) : this.lastRadius.toFixed(2))
+        : null;
+      const instruction = this.isDiameterMode ? prompts.diameter : prompts.radius;
+      this.setStep(instruction, { defaultValue, options });
+      return;
+    }
 
-    this.setStep(instruction, { defaultValue, options: this._getCurrentOptions() });
+    if (this.creationMode === '2pt') {
+      this.setStep(prompts.twoPtEnd, { options });
+      return;
+    }
+
+    const key = this.points.length === 1 ? 'threePtSecond' : 'threePtThird';
+    this.setStep(prompts[key], { options });
   }
 
   _ensurePreviewItems() {
@@ -91,22 +145,37 @@ export class CircleTool extends BaseTool {
     if (this.previewRadiusLine.parent !== hudLayer) hudLayer.addChild(this.previewRadiusLine);
   }
 
-  _updatePreview(pt) {
+  _computeCircumcircle(p1, p2, p3) {
+    const d = 2 * (p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y));
+    if (Math.abs(d) < 1e-8) return null;
+
+    const p1Sq = p1.x * p1.x + p1.y * p1.y;
+    const p2Sq = p2.x * p2.x + p2.y * p2.y;
+    const p3Sq = p3.x * p3.x + p3.y * p3.y;
+
+    const ux = (p1Sq * (p2.y - p3.y) + p2Sq * (p3.y - p1.y) + p3Sq * (p1.y - p2.y)) / d;
+    const uy = (p1Sq * (p3.x - p2.x) + p2Sq * (p1.x - p3.x) + p3Sq * (p2.x - p1.x)) / d;
+    const center = new this.paper.Point(ux, uy);
+    const radius = center.getDistance(p1);
+    if (!Number.isFinite(radius) || radius <= 0.001 || radius > 1e7) return null;
+
+    return { center, radius };
+  }
+
+  _syncCircleAndLineGuide({ center = null, radius = 0, lineFrom = null, lineTo = null, valid = true } = {}) {
     this._ensurePreviewItems();
+    const style = this.resolvePreviewStyle({ valid });
+    const showCircle = Boolean(center) && radius > 1e-6;
 
-    const cx = this.centerPoint.x;
-    const cy = this.centerPoint.y;
-    const rawDist = this.centerPoint.getDistance(pt);
-    const currentRadius = this.isDiameterMode ? rawDist / 2 : rawDist;
-    const style = this.resolvePreviewStyle();
-
-    this.previewCircle.visible = currentRadius > 1e-6;
-    if (this.previewCircle.visible) {
+    this.previewCircle.visible = showCircle;
+    if (showCircle) {
+      const cx = center.x;
+      const cy = center.y;
       this.previewCircle.segments.forEach((seg, idx) => {
         const u = this._unitCircleSegments[idx];
-        seg.point.set(cx + u.px * currentRadius, cy + u.py * currentRadius);
-        seg.handleIn.set(u.ix * currentRadius, u.iy * currentRadius);
-        seg.handleOut.set(u.ox * currentRadius, u.oy * currentRadius);
+        seg.point.set(cx + u.px * radius, cy + u.py * radius);
+        seg.handleIn.set(u.ix * radius, u.iy * radius);
+        seg.handleOut.set(u.ox * radius, u.oy * radius);
       });
       this.previewCircle.strokeColor = style.color;
       this.previewCircle.strokeWidth = style.strokeWidth;
@@ -114,72 +183,237 @@ export class CircleTool extends BaseTool {
       this.previewCircle.opacity = style.opacity;
     }
 
-    this.previewRadiusLine.visible = true;
-    this.previewRadiusLine.segments[0].point.set(cx, cy);
-    this.previewRadiusLine.segments[1].point.set(pt.x, pt.y);
-    this.previewRadiusLine.strokeColor = style.color;
-    this.previewRadiusLine.strokeWidth = style.strokeWidth;
-    this.previewRadiusLine.dashArray = style.dashArray;
-    this.previewRadiusLine.opacity = style.opacity;
+    if (lineFrom && lineTo) {
+      this.previewRadiusLine.visible = true;
+      this.previewRadiusLine.segments[0].point.set(lineFrom.x, lineFrom.y);
+      this.previewRadiusLine.segments[1].point.set(lineTo.x, lineTo.y);
+      this.previewRadiusLine.strokeColor = style.color;
+      this.previewRadiusLine.strokeWidth = style.strokeWidth;
+      this.previewRadiusLine.dashArray = style.dashArray;
+      this.previewRadiusLine.opacity = style.opacity;
+    } else {
+      this.previewRadiusLine.visible = false;
+    }
   }
 
-  _getFeedbackOptions(pt) {
-    const dist = this.centerPoint ? this.centerPoint.getDistance(pt) : 0;
-    return {
-      primaryLabel: this.isDiameterMode ? 'D' : 'R',
-      primaryValue: dist
-    };
+  _resolvePointerTarget(rawPoint, isShift = false) {
+    if (this.points.length === 0) {
+      return this.runtime.resolveConstrainedPoint(rawPoint);
+    }
+    if (this.creationMode === 'center') {
+      return this.runtime.resolveConstrainedPoint(rawPoint, {
+        fromPoint: this.points[0],
+        isShift,
+        osnapMode: 'circleRadius'
+      });
+    }
+    if (this.creationMode === '3pt' && this.points.length === 2) {
+      return this.runtime.resolveConstrainedPoint(rawPoint, {
+        fromPoint: null,
+        disableFromPoint: true,
+        isShift: false
+      });
+    }
+    return this.runtime.resolveConstrainedPoint(rawPoint, {
+      fromPoint: this.points[0],
+      isShift,
+      selectedPointsCoords: [this.points[0]]
+    });
+  }
+
+  _shouldSuppressInvalidVisual(resolvedPt) {
+    if (!this._suppressInvalidAnchor || !resolvedPt) return false;
+    const zoom = this.paper?.view?.zoom || 1;
+    const leaveThreshold = 14 / zoom;
+    if (resolvedPt.getDistance(this._suppressInvalidAnchor) <= leaveThreshold) {
+      return true;
+    }
+    this._suppressInvalidAnchor = null;
+    return false;
+  }
+
+  _renderStepPreview(pt) {
+    this.runtime.hud.updateHUD(pt);
+
+    if (this.points.length === 0) {
+      this.clearPreviews();
+      this.paper.view.update();
+      return;
+    }
+
+    if (this.creationMode === 'center') {
+      const center = this.points[0];
+      const rawDist = center.getDistance(pt);
+      const radius = this.isDiameterMode ? rawDist / 2 : rawDist;
+      this._syncCircleAndLineGuide({ center, radius, lineFrom: center, lineTo: pt });
+      this.runtime.hud.updateFeedbackLabels(center, pt, {
+        primaryLabel: this.isDiameterMode ? 'D' : 'R',
+        primaryValue: rawDist
+      });
+      this.paper.view.update();
+      return;
+    }
+
+    if (this.creationMode === '2pt') {
+      const p0 = this.points[0];
+      const center = p0.add(pt).multiply(0.5);
+      const diameter = p0.getDistance(pt);
+      const isSuppressed = this._shouldSuppressInvalidVisual(pt);
+      const valid = isSuppressed ? true : (diameter >= 0.005);
+      this._syncCircleAndLineGuide({ center, radius: diameter / 2, lineFrom: p0, lineTo: pt, valid });
+      this.runtime.hud.updateFeedbackLabels(p0, pt, {
+        primaryLabel: 'D',
+        primaryValue: diameter
+      });
+      this.paper.view.update();
+      return;
+    }
+
+    if (this.points.length === 1) {
+      const p0 = this.points[0];
+      const isSuppressed = this._shouldSuppressInvalidVisual(pt);
+      const valid = isSuppressed ? true : (p0.getDistance(pt) >= 0.005);
+      this._syncCircleAndLineGuide({ center: null, radius: 0, lineFrom: p0, lineTo: pt, valid });
+      this.runtime.hud.updateFeedbackLabels(p0, pt);
+      this.paper.view.update();
+      return;
+    }
+
+    const circum = this._computeCircumcircle(this.points[0], this.points[1], pt);
+    if (circum) {
+      this._syncCircleAndLineGuide({
+        center: circum.center,
+        radius: circum.radius,
+        lineFrom: this.points[0],
+        lineTo: this.points[1],
+        valid: true
+      });
+      this.runtime.hud.updateFeedbackLabels(circum.center, pt, {
+        primaryLabel: 'R',
+        primaryValue: circum.radius
+      });
+    } else {
+      const isSuppressed = this._shouldSuppressInvalidVisual(pt);
+      this._syncCircleAndLineGuide({
+        center: null,
+        radius: 0,
+        lineFrom: this.points[0],
+        lineTo: this.points[1],
+        valid: isSuppressed
+      });
+    }
+    this.paper.view.update();
   }
 
   _refreshPreviewFromMouse() {
-    const cursorPt = this.runtime?.lastMousePoint;
-    if (this.centerPoint && cursorPt) {
-      this.runtime.hud.clear();
-      const pt = this.runtime.resolveConstrainedPoint(cursorPt, {
-        fromPoint: this.centerPoint,
-        isShift: Boolean(this.runtime.isShiftPressed),
-        osnapMode: 'circleRadius'
-      });
-      this.runtime.hud.updateHUD(pt);
-      this._updatePreview(pt);
-      this.runtime.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    this.runtime.hud.clear();
+    if (!cursorPt) {
+      this.clearPreviews();
       this.paper.view.update();
+      return;
     }
+    const pt = this._resolvePointerTarget(cursorPt, Boolean(this.runtime?.isShiftPressed));
+    this._renderStepPreview(pt);
   }
 
-  _setCenter(pt, { logInput = false } = {}) {
-    if (logInput) {
-      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pt));
-    }
-    this.centerPoint = pt.clone();
+  _getCursorDirection() {
+    if (this.points.length === 0) return null;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    if (!cursorPt) return null;
+    const resolved = this._resolvePointerTarget(cursorPt, Boolean(this.runtime?.isShiftPressed));
+    const refPt = this.points[this.points.length - 1];
+    const vec = resolved.subtract(refPt);
+    return vec.length >= 0.001 ? vec : null;
+  }
+
+  _setCreationMode(nextMode) {
+    if (!MODE_LABELS[nextMode] || this.creationMode === nextMode) return;
+    this.creationMode = nextMode;
+    this.logTagged(CAD_CATALOG.tools.circle.logs.modeChanged({
+      modeLabel: MODE_LABELS[nextMode]
+    }));
     this._announceStep();
     this._refreshPreviewFromMouse();
   }
 
-  onMouseDown(event) {
-    if (event.event && event.event.button !== 0) return;
-    if (event.point) this.runtime.lastMousePoint = event.point.clone();
+  _advanceToPoint(pt, { logInput = false } = {}) {
+    const cm = this.runtime.consoleManager;
+    const logs = CAD_CATALOG.tools.circle.logs;
 
-    const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.runtime.resolveConstrainedPoint(event.point, {
-      fromPoint: this.centerPoint,
-      isShift,
-      osnapMode: this.centerPoint ? 'circleRadius' : null
-    });
-
-    if (!this.centerPoint) {
-      this._setCenter(pt, { logInput: true });
+    if (this.points.length === 0) {
+      if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
+      this.points.push(pt.clone());
+      this._suppressInvalidAnchor = (this.creationMode === '2pt' || this.creationMode === '3pt') ? pt.clone() : null;
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      this.refreshUndoRedoUI();
       return;
     }
 
-    const dist = this.centerPoint.getDistance(pt);
-    const radius = this.isDiameterMode ? dist / 2 : dist;
-    this.commitCircle(radius, { logInputValue: this.formatCoords(pt) });
+    if (this.creationMode === 'center') {
+      const dist = this.points[0].getDistance(pt);
+      const radius = this.isDiameterMode ? dist / 2 : dist;
+      this.commitCircle(radius, {
+        centerPt: this.points[0],
+        logInputValue: logInput ? this.formatCoords(pt) : null
+      });
+      return;
+    }
+
+    if (this.points[this.points.length - 1].getDistance(pt) < 0.001) {
+      this.logTagged(logs.samePoint);
+      return;
+    }
+
+    if (this.creationMode === '2pt') {
+      const p0 = this.points[0];
+      const centerPt = p0.add(pt).multiply(0.5);
+      const radius = p0.getDistance(pt) / 2;
+      this.commitCircle(radius, {
+        centerPt,
+        logInputValue: logInput ? this.formatCoords(pt) : null
+      });
+      return;
+    }
+
+    if (this.points.length === 1) {
+      if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
+      this.points.push(pt.clone());
+      this._suppressInvalidAnchor = pt.clone();
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      this.refreshUndoRedoUI();
+      return;
+    }
+
+    const circum = this._computeCircumcircle(this.points[0], this.points[1], pt);
+    if (!circum) {
+      this.logTagged(logs.collinearPoints);
+      return;
+    }
+
+    this.commitCircle(circum.radius, {
+      centerPt: circum.center,
+      logInputValue: logInput ? this.formatCoords(pt) : null
+    });
   }
 
-  commitCircle(radius, { logInputValue = null } = {}) {
+  onMouseDown(event) {
+    if (event.event && event.event.button !== 0) return;
+    if (event.point) {
+      this.lastCursorPoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
+    }
+    const isShift = event.event ? Boolean(event.event.shiftKey) : false;
+    const pt = this._resolvePointerTarget(event.point, isShift);
+    this._advanceToPoint(pt, { logInput: true });
+  }
+
+  commitCircle(radius, { centerPt = null, logInputValue = null } = {}) {
     const logs = CAD_CATALOG.tools.circle.logs;
-    if (!this.centerPoint || Number.isNaN(radius) || radius <= 0.001) {
+    const targetCenter = centerPt || (this.creationMode === 'center' ? this.points[0] : null);
+    if (!targetCenter || Number.isNaN(radius) || radius <= 0.001) {
       this.logTagged(this.isDiameterMode ? logs.invalidDiameter : logs.invalidRadius);
       return;
     }
@@ -189,12 +423,12 @@ export class CircleTool extends BaseTool {
     }
 
     this.lastRadius = radius;
-    const circleEntity = this.service.createCircleEntity(this.centerPoint, radius, true, 1);
+    const circleEntity = this.service.createCircleEntity(targetCenter, radius, true, 1);
     if (circleEntity) {
       this.commitNewEntity(circleEntity, 'Círculo');
       this.logTagged(logs.created({
         name: circleEntity.name || 'Círculo',
-        center: this.formatCoords(this.centerPoint),
+        center: this.formatCoords(targetCenter),
         radius: radius.toFixed(2)
       }));
     }
@@ -204,19 +438,21 @@ export class CircleTool extends BaseTool {
   }
 
   commitDefaultRadius() {
-    if (!this.centerPoint || this.lastRadius === null || this.lastRadius <= 0.001) {
+    if (this.creationMode !== 'center' || this.points.length === 0 || this.lastRadius === null || this.lastRadius <= 0.001) {
       return false;
     }
     const defaultStr = this.isDiameterMode
       ? (this.lastRadius * 2).toFixed(2)
       : this.lastRadius.toFixed(2);
-    this.commitCircle(this.lastRadius, { logInputValue: defaultStr });
+    this.commitCircle(this.lastRadius, { centerPt: this.points[0], logInputValue: defaultStr });
     return true;
   }
 
   onConfirmDefault() {
-    if (this.centerPoint) return this.commitDefaultRadius();
-    if (this.hasCreatedInSession) {
+    if (this.creationMode === 'center' && this.points.length > 0) {
+      return this.commitDefaultRadius();
+    }
+    if (this.points.length === 0 && this.hasCreatedInSession) {
       this.completeTool();
       return true;
     }
@@ -225,16 +461,28 @@ export class CircleTool extends BaseTool {
 
   onCommandInput(rawInput) {
     const { options, logs } = CAD_CATALOG.tools.circle;
+    const allowScalar = this.creationMode !== 'center' && this.points.length === 1;
+    const refPt = this.points.length > 0 ? this.points[this.points.length - 1] : null;
+
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
-      referencePoint: this.centerPoint,
-      numberAsDistance: false,
+      referencePoint: refPt,
+      numberAsDistance: allowScalar,
+      direction: () => this._getCursorDirection(),
       logs
     });
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (this._isOption(parsed, options.diameter)) {
+      if (this._isOption(parsed, options.centerMode)) {
+        this._setCreationMode('center');
+      } else if (this._isOption(parsed, options.twoPtMode)) {
+        this._setCreationMode('2pt');
+      } else if (this._isOption(parsed, options.threePtMode)) {
+        this._setCreationMode('3pt');
+      } else if (this._isOption(parsed, options.undo)) {
+        this.onUndo();
+      } else if (this._isOption(parsed, options.diameter)) {
         this.isDiameterMode = true;
         this._announceStep();
         this._refreshPreviewFromMouse();
@@ -247,17 +495,12 @@ export class CircleTool extends BaseTool {
     }
 
     if (parsed.type === 'POINT') {
-      if (!this.centerPoint) {
-        this._setCenter(parsed.point);
-      } else {
-        const dist = this.centerPoint.getDistance(parsed.point);
-        this.commitCircle(this.isDiameterMode ? dist / 2 : dist);
-      }
+      this._advanceToPoint(parsed.point);
       return true;
     }
 
     if (parsed.type === 'NUMBER') {
-      if (!this.centerPoint) {
+      if (this.creationMode !== 'center' || this.points.length === 0) {
         this.logTagged(logs.needCenter);
         return true;
       }
@@ -271,11 +514,11 @@ export class CircleTool extends BaseTool {
   onKeyDown(event) {
     const key = event.key || event.code;
     if (key === 'Enter' || key === 'NumpadEnter') {
-      if (this.centerPoint && this.commitDefaultRadius()) {
+      if (this.creationMode === 'center' && this.points.length > 0 && this.commitDefaultRadius()) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         return true;
       }
-      if (!this.centerPoint && this.hasCreatedInSession) {
+      if (this.points.length === 0 && this.hasCreatedInSession) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         this.completeTool();
         return true;
@@ -285,22 +528,14 @@ export class CircleTool extends BaseTool {
   }
 
   onMouseMove(event) {
-    if (event.point) this.runtime.lastMousePoint = event.point.clone();
-
+    if (event.point) {
+      this.lastCursorPoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
+    }
     this.runtime.hud.clear();
     const isShift = event.event ? Boolean(event.event.shiftKey) : false;
-    const pt = this.runtime.resolveConstrainedPoint(event.point, {
-      fromPoint: this.centerPoint,
-      isShift,
-      osnapMode: this.centerPoint ? 'circleRadius' : null
-    });
-
-    this.runtime.hud.updateHUD(pt);
-
-    if (this.centerPoint) {
-      this._updatePreview(pt);
-      this.runtime.hud.updateFeedbackLabels(this.centerPoint, pt, this._getFeedbackOptions(pt));
-    }
+    const pt = this._resolvePointerTarget(event.point, isShift);
+    this._renderStepPreview(pt);
   }
 
   clearPreviews() {
@@ -317,7 +552,9 @@ export class CircleTool extends BaseTool {
 
   resetTool(announce = false) {
     this.clearPreviews();
-    this.centerPoint = null;
+    this.points = [];
+    this.lastCursorPoint = null;
+    this._suppressInvalidAnchor = null;
     this.runtime.hud.clear();
     if (announce) this._announceStep();
     this.paper.view.update();
@@ -325,8 +562,17 @@ export class CircleTool extends BaseTool {
   }
 
   onUndo() {
-    if (!this.centerPoint) return false;
-    this.resetTool(true);
+    if (this.points.length === 0) return false;
+    const removedPt = this.points.pop();
+    this._suppressInvalidAnchor = null;
+    this.clearPreviews();
+    this.runtime.hud.clear();
+    this.logTagged(CAD_CATALOG.tools.circle.logs.undoPoint({
+      coords: this.formatCoords(removedPt)
+    }));
+    this._announceStep();
+    this._refreshPreviewFromMouse();
+    this.refreshUndoRedoUI();
     return true;
   }
 
@@ -339,11 +585,11 @@ export class CircleTool extends BaseTool {
     if (event?.preventDefault) event.preventDefault();
     if (event?.event?.preventDefault) event.event.preventDefault();
 
-    if (this.centerPoint && this.commitDefaultRadius()) {
+    if (this.creationMode === 'center' && this.points.length > 0 && this.commitDefaultRadius()) {
       return true;
     }
 
-    if (this.hasCreatedInSession) {
+    if (this.points.length === 0 && this.hasCreatedInSession) {
       this.completeTool();
       return true;
     }

@@ -121,6 +121,7 @@ export class SelectionManager {
     if (!addToSelection) {
       this._selectedEntities = [];
       this.selectedSegments = [];
+      this.deselectAllCurves();
       this.deselectAllHandles();
     }
 
@@ -144,6 +145,7 @@ export class SelectionManager {
     if (!addToSelection) {
       this._selectedEntities = [];
       this.selectedSegments = [];
+      this.deselectAllCurves();
       this.deselectAllHandles();
     }
 
@@ -186,6 +188,7 @@ export class SelectionManager {
 
     this.editingEntities = [];
     this.selectedSegments = [];
+    this.deselectAllCurves();
     this.selectedHandles = [];
     this._selectedEntities = [...selectable];
 
@@ -279,6 +282,10 @@ export class SelectionManager {
 
     this.selectedSegments = this.selectedSegments.filter((seg) => seg?.path !== paperItem);
     this.selectedHandles = this.selectedHandles.filter((h) => h?.segment?.path !== paperItem);
+    this.selectedCurves = this.selectedCurves.filter((curve) => {
+      const path = curve?.segment1?.path || curve?.segment2?.path;
+      return Boolean(path && path !== paperItem);
+    });
 
     this._refreshRender();
     this._notify();
@@ -291,12 +298,16 @@ export class SelectionManager {
     this._invalidateViewportCache();
     const toRemove = new Set(list.map((ent) => this._resolvePaperItem(ent)).filter(Boolean));
 
-    const prevTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length;
+    const prevTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length + this.selectedCurves.length;
     this._selectedEntities = this._selectedEntities.filter((ent) => !toRemove.has(this._resolvePaperItem(ent)));
     this.selectedSegments = this.selectedSegments.filter((seg) => !seg?.path || !toRemove.has(seg.path));
     this.selectedHandles = this.selectedHandles.filter((h) => !h?.segment?.path || !toRemove.has(h.segment.path));
+    this.selectedCurves = this.selectedCurves.filter((curve) => {
+      const path = curve?.segment1?.path || curve?.segment2?.path;
+      return Boolean(path && !toRemove.has(path));
+    });
 
-    const nextTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length;
+    const nextTotal = this._selectedEntities.length + this.selectedSegments.length + this.selectedHandles.length + this.selectedCurves.length;
     if (nextTotal !== prevTotal) {
       this._refreshRender();
       this._notify();
@@ -332,6 +343,24 @@ export class SelectionManager {
     }
   }
 
+  _syncCurvesForSelectedSegments(path) {
+    if (!path || !Array.isArray(path.curves)) return;
+    path.curves.forEach((curve) => {
+      const s1 = curve?.segment1;
+      const s2 = curve?.segment2;
+      if (!s1 || !s2) return;
+      if (this.selectedSegments.includes(s1) && this.selectedSegments.includes(s2)) {
+        const explicitlyDeselected = this._explicitlyDeselectedCurves.has(curve);
+        if (!explicitlyDeselected && !this.selectedCurves.includes(curve)) {
+          this.selectedCurves.push(curve);
+        }
+      } else if (this.selectedCurves.includes(curve)) {
+        const idx = this.selectedCurves.indexOf(curve);
+        if (idx !== -1) this.selectedCurves.splice(idx, 1);
+      }
+    });
+  }
+
   selectSegment(segment, addToSelection = false) {
     if (!segment || !segment.path) return;
     if (!this._isEntityInteractive(segment.path)) return;
@@ -339,6 +368,7 @@ export class SelectionManager {
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
       this.selectedSegments = [];
+      this.deselectAllCurves();
     }
 
     if (!this.selectedSegments.includes(segment)) {
@@ -346,6 +376,7 @@ export class SelectionManager {
     }
 
     this._clearExplicitDeselectionForSegment(segment);
+    this._syncCurvesForSelectedSegments(segment.path);
 
     this._refreshRender({ stroke: false, handles: true });
     this._notify();
@@ -357,9 +388,11 @@ export class SelectionManager {
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
       this.selectedSegments = [];
+      this.deselectAllCurves();
     }
 
     const selectedSet = new Set(this.selectedSegments);
+    const affectedPaths = new Set();
     let changed = !addToSelection;
 
     for (let i = 0; i < list.length; i++) {
@@ -369,10 +402,13 @@ export class SelectionManager {
 
       this.selectedSegments.push(segment);
       selectedSet.add(segment);
+      affectedPaths.add(segment.path);
       this._clearExplicitDeselectionForSegment(segment);
       changed = true;
     }
-
+    
+    affectedPaths.forEach((path) => this._syncCurvesForSelectedSegments(path));
+    
     if (changed) {
       this._refreshRender({ stroke: false, handles: true });
       this._notify();
@@ -394,6 +430,12 @@ export class SelectionManager {
       if (curve.segment1 === segment || curve.segment2 === segment) {
         seenCurves.add(curve);
         affectedCurves.push(curve);
+        this._explicitlyDeselectedCurves.add(curve);
+        const curveIdx = this.selectedCurves.indexOf(curve);
+        if (curveIdx !== -1) {
+          this.selectedCurves.splice(curveIdx, 1);
+          changed = true;
+        }
       }
     };
 
@@ -409,7 +451,12 @@ export class SelectionManager {
       });
     }
     if (segment && Array.isArray(segment.path?.curves)) {
-      segment.path.curves.forEach(addAffectedCurve);
+      segment.path.curves.forEach((curve) => {
+        if (curve && (curve.segment1 === segment || curve.segment2 === segment)) {
+          addAffectedCurve(curve);
+          changed = true;
+        }
+      });
     }
 
     if (segment && this._explicitlyDeselectedCurves.size > 0) {
@@ -426,17 +473,6 @@ export class SelectionManager {
       }
     }
 
-    for (const curve of affectedCurves) {
-      const otherSeg = curve.segment1 === segment ? curve.segment2 : curve.segment1;
-      if (otherSeg && this.selectedSegments.includes(otherSeg) && !this._isSegmentStillActive(otherSeg, curve)) {
-        const otherIdx = this.selectedSegments.indexOf(otherSeg);
-        if (otherIdx !== -1) {
-          this.selectedSegments.splice(otherIdx, 1);
-          changed = true;
-        }
-      }
-    }
-
     if (changed) {
       this._refreshRender({ stroke: false, handles: true });
       this._notify();
@@ -445,7 +481,7 @@ export class SelectionManager {
 
   deselectAllSegments() {
     this.selectedSegments = [];
-    this._explicitlyDeselectedCurves.clear();
+    this.deselectAllCurves();
   }
 
   isSelectedCurve(curve) {

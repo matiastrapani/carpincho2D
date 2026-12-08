@@ -99,6 +99,13 @@ export class BaseEntity {
     if (data.opacityByLayer === undefined) data.opacityByLayer = true;
     if (data.widthByLayer === undefined) data.widthByLayer = true;
     if (data.isLocked === undefined) data.isLocked = false;
+
+    const initialName = options.name ?? this.paperItem.name ?? data.name;
+    if (initialName !== undefined && initialName !== null) {
+      const normalized = String(initialName);
+      this.paperItem.name = normalized;
+      data.name = normalized;
+    }
   }
 
   get id() {
@@ -106,12 +113,16 @@ export class BaseEntity {
   }
 
   get name() {
-    return this.paperItem ? (this.paperItem.name || '') : '';
+    if (!this.paperItem) return '';
+    return this.paperItem.name || this.paperItem.data?.name || '';
   }
 
   set name(value) {
     if (this.paperItem) {
-      this.paperItem.name = value != null ? String(value) : '';
+      const normalized = value != null ? String(value) : '';
+      this.paperItem.name = normalized;
+      if (!this.paperItem.data) this.paperItem.data = {};
+      this.paperItem.data.name = normalized;
     }
   }
 
@@ -232,9 +243,11 @@ export class BaseEntity {
 
   clone(options = {}) {
     if (!this.paperItem) return null;
-    const clonedItem = this.paperItem.clone({ insert: false });
+    const clonedItem = this.paperItem.clone(false);
+    clonedItem.remove();
     if (clonedItem.data) {
       delete clonedItem.data.entity;
+      delete clonedItem.data.controller;
     }
 
     const EntityClass = this.constructor;

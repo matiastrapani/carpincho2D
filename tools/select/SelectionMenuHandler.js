@@ -247,7 +247,8 @@ export class SelectionMenuHandler {
       fallbackType = entity.segments?.length === 2 && !entity.closed ? 'Línea' : 'Curva';
     }
 
-    const name = entity.data?.name || entity.name || fallbackType;
+    const domainEntity = entity.data?.entity || (entity.paperItem ? entity : null);
+    const name = domainEntity?.name || entity.name || entity.data?.name || fallbackType;
     const color = this.runtime.propertyManager?.getResolvedColor(entity)
       || layer?.color
       || entity.strokeColor?.toCSS?.(true)

@@ -114,6 +114,39 @@ export class InputDispatcher {
       return;
     }
 
+    // 3b. Copiar selección al portapapeles (Ctrl+C / Cmd+C)
+    if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
+      const browserSelection = window.getSelection?.()?.toString();
+      if (browserSelection && browserSelection.length > 0) {
+        return;
+      }
+      if (isConsoleInput && activeElement.selectionStart !== activeElement.selectionEnd) {
+        return;
+      }
+
+      if ((this.service?.selectedEntities?.length || 0) > 0) {
+        e.preventDefault();
+        cadRuntime?.copySelectionToClipboard?.();
+      }
+      return;
+    }
+
+    // 3c. Pegar desde portapapeles (Ctrl+V / Cmd+V)
+    if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'v' || e.code === 'KeyV')) {
+      if (isConsoleInput) {
+        return;
+      }
+
+      if ((cadRuntime?.clipboardItems?.length || 0) > 0) {
+        e.preventDefault();
+        if (cadRuntime?.currentToolMode !== 'select' && typeof cadRuntime?.setTool === 'function') {
+          cadRuntime.setTool('select');
+        }
+        cadRuntime?.pasteFromClipboard?.();
+      }
+      return;
+    }
+
     // 4. Deshacer / Rehacer
     if (isCtrlOrCmd && e.key.toLowerCase() === 'z' && !e.shiftKey) {
       e.preventDefault();

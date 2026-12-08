@@ -34,7 +34,7 @@ Antes de dar por cerrada una entidad nueva, verificar:
 * **Capas y persistencia:** respeta `entity.data.layerId`, no muta `paper.project.activeLayer` en previsualizaciones ni grillas, y conserva su capa al recortar o restaurar.
 * **Selección y edición:** funciona por clic y recuadro, respeta capas bloqueadas/ocultas, y sus grips/edición (si los tiene) pasan por comandos con historial.
 * **Motores geométricos:** se comporta de forma predecible en OSNAP, `Trim`, `Extend` y `Move`.
-* **Higiene de código:** sin referencias a `paper` global ni `window.*` en módulos nuevos/tocados, sin strings mágicos de capa, con `project_areas.yaml` actualizado si se crean archivos y manteniendo los archivos nuevos o refactorizados acotados en tamaño.
+* **Higiene de código:** sin referencias a `paper` global ni `window.*` en módulos nuevos/tocados, sin strings mágicos de capa, con `areas.yaml` actualizado si se crean archivos y manteniendo los archivos nuevos o refactorizados acotados en tamaño.
 
 ## 4. Relación con el `backlog.md`
 * **Cerrar como `OK` / acotar:** los ítems de selección directa en `paper.Item`, limpieza de adaptadores rotos y persistencia de `layerId` en `Trim` / `restoreEntity`.

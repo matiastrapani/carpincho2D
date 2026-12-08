@@ -37,20 +37,44 @@ export class ImageGripHelper {
   }
 
   /**
+   * Proyecta un punto del espacio local del Raster al espacio global del lienzo.
+   */
+  _toWorldPoint(x, y) {
+    const PointCtor = this.raster?.position?.constructor;
+    const pt = typeof PointCtor === 'function' ? new PointCtor(x, y) : { x, y };
+    return this.raster?.matrix ? this.raster.matrix.transform(pt) : pt;
+  }
+
+  /**
    * Obtiene las posiciones exactas de los 8 grips + centro + contorno de la imagen.
    */
   getGrips() {
     if (!this.raster || !this.raster.bounds) return { grips: [], outlineSegments: [] };
 
-    const b = this.raster.bounds;
+    const w = this.raster.width || 0;
+    const h = this.raster.height || 0;
+    let corners;
 
-    const corners = {
-      nw: b.topLeft,
-      ne: b.topRight,
-      se: b.bottomRight,
-      sw: b.bottomLeft,
-      center: b.center
-    };
+    if (w > 0 && h > 0 && this.raster.matrix) {
+      const halfW = w / 2;
+      const halfH = h / 2;
+      corners = {
+        nw: this._toWorldPoint(-halfW, -halfH),
+        ne: this._toWorldPoint(halfW, -halfH),
+        se: this._toWorldPoint(halfW, halfH),
+        sw: this._toWorldPoint(-halfW, halfH),
+        center: this._toWorldPoint(0, 0)
+      };
+    } else {
+      const b = this.raster.bounds;
+      corners = {
+        nw: b.topLeft,
+        ne: b.topRight,
+        se: b.bottomRight,
+        sw: b.bottomLeft,
+        center: b.center
+      };
+    }
 
     const grips = [
       { id: 'nw', point: corners.nw, cursor: 'nwse-resize' },
@@ -112,6 +136,53 @@ export class ImageGripHelper {
   }
 
   _scaleFromCorner(gripId, currentPt, startPt, isShift) {
+    const m0 = this.initialMatrix;
+    const w = this.raster.width || 0;
+    const h = this.raster.height || 0;
+
+    if (m0 && w > 0 && h > 0) {
+      const localStart = m0.inverseTransform(startPt);
+      const localCurr = m0.inverseTransform(currentPt);
+      if (!localStart || !localCurr) return;
+
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const PointCtor = startPt.constructor;
+      let localAnchor;
+
+      if (isShift) {
+        localAnchor = new PointCtor(0, 0);
+      } else if (gripId === 'se') {
+        localAnchor = new PointCtor(-halfW, -halfH);
+      } else if (gripId === 'sw') {
+        localAnchor = new PointCtor(halfW, -halfH);
+      } else if (gripId === 'nw') {
+        localAnchor = new PointCtor(halfW, halfH);
+      } else if (gripId === 'ne') {
+        localAnchor = new PointCtor(-halfW, halfH);
+      } else {
+        return;
+      }
+
+      const initialDist = localStart.getDistance(localAnchor);
+      const currentDist = localCurr.getDistance(localAnchor);
+      if (initialDist < 0.001) return;
+
+      const worldScaleX = Math.hypot(m0.a, m0.b) || 1;
+      const worldScaleY = Math.hypot(m0.c, m0.d) || 1;
+      const minScale = Math.max(
+        0.05,
+        5 / Math.max(1e-6, w * worldScaleX),
+        5 / Math.max(1e-6, h * worldScaleY)
+      );
+      const scaleFactor = Math.max(minScale, currentDist / initialDist);
+
+      const nextMatrix = m0.clone();
+      nextMatrix.scale(scaleFactor, scaleFactor, localAnchor);
+      this.raster.matrix = nextMatrix;
+      return;
+    }
+
     const b = this.initialBounds;
     const initialCenter = b.center;
 
@@ -150,6 +221,62 @@ export class ImageGripHelper {
   }
 
   _stretchFromEdge(gripId, currentPt, isShift) {
+    const m0 = this.initialMatrix;
+    const w = this.raster.width || 0;
+    const h = this.raster.height || 0;
+
+    if (m0 && w > 0 && h > 0) {
+      const localCurr = m0.inverseTransform(currentPt);
+      if (!localCurr) return;
+
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const worldScaleX = Math.hypot(m0.a, m0.b) || 1;
+      const worldScaleY = Math.hypot(m0.c, m0.d) || 1;
+      const minLocalW = 5 / worldScaleX;
+      const minLocalH = 5 / worldScaleY;
+      const PointCtor = currentPt.constructor;
+
+      let sx = 1;
+      let sy = 1;
+      let localAnchor = new PointCtor(0, 0);
+
+      if (isShift) {
+        if (gripId === 'e' || gripId === 'w') {
+          const newHalfW = Math.max(minLocalW * 0.5, Math.abs(localCurr.x));
+          sx = newHalfW / halfW;
+        } else if (gripId === 's' || gripId === 'n') {
+          const newHalfH = Math.max(minLocalH * 0.5, Math.abs(localCurr.y));
+          sy = newHalfH / halfH;
+        } else {
+          return;
+        }
+      } else if (gripId === 'e') {
+        const newW = Math.max(minLocalW, localCurr.x + halfW);
+        sx = newW / w;
+        localAnchor = new PointCtor(-halfW, 0);
+      } else if (gripId === 'w') {
+        const newW = Math.max(minLocalW, halfW - localCurr.x);
+        sx = newW / w;
+        localAnchor = new PointCtor(halfW, 0);
+      } else if (gripId === 's') {
+        const newH = Math.max(minLocalH, localCurr.y + halfH);
+        sy = newH / h;
+        localAnchor = new PointCtor(0, -halfH);
+      } else if (gripId === 'n') {
+        const newH = Math.max(minLocalH, halfH - localCurr.y);
+        sy = newH / h;
+        localAnchor = new PointCtor(0, halfH);
+      } else {
+        return;
+      }
+
+      const nextMatrix = m0.clone();
+      nextMatrix.scale(sx, sy, localAnchor);
+      this.raster.matrix = nextMatrix;
+      return;
+    }
+
     const b = this.initialBounds;
     const initialCenter = b.center;
 

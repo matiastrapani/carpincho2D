@@ -90,3 +90,10 @@ mejorar el nombre de las entidades agregando para separar el tag #
 grilla zoom max y min y unidades de grilla
 unidades de medida mm, cm, m, etc.
   [x] no permitir ocultar al estar usando extend
+
+  [x] se debe permitir la copia inplace
+  [x] se debe permitir la copia de entidades con ctrl-c ctrl-v inplace
+  [x] quitar la transparencia en imagenes al bloquear
+  [x] copia de imagenes
+  [x] nombre de entidades al hacer trim
+en seleccion de subelementos segmentos o curvas marcar el hover

@@ -48,6 +48,14 @@ export class CopyEntitiesCommand {
 
       this.service.registerEntity(rawEnt);
       this.service.restoreEntity(rawEnt);
+
+      const resolvedName = rawEnt?.name || paperItem.name || paperItem.data?.name;
+      if (resolvedName) {
+        if (rawEnt !== paperItem) rawEnt.name = resolvedName;
+        paperItem.name = resolvedName;
+        if (!paperItem.data) paperItem.data = {};
+        paperItem.data.name = resolvedName;
+      }
     });
 
     layerManager?.syncZOrder();
@@ -128,6 +136,12 @@ export class BatchTransformCommand {
       const state = useFinal ? finalState : initialState;
       if (!entity || !state) return;
 
+      const domain = this._resolveDomainEntity(entity);
+      if (domain && typeof domain.applyTransformState === 'function') {
+        domain.applyTransformState(state);
+        return;
+      }
+
       const paperItem = this._resolvePaperItem(entity);
       const snap = state._snapshotItem;
       if (snap && paperItem) {
@@ -140,12 +154,6 @@ export class BatchTransformCommand {
         } else if (snap.position) {
           paperItem.position = snap.position.clone();
         }
-      }
-
-      const domain = this._resolveDomainEntity(entity);
-      if (domain && typeof domain.applyTransformState === 'function') {
-        domain.applyTransformState(state);
-        return;
       }
 
       const controller = paperItem?.data?.controller;
