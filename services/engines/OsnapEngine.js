@@ -306,6 +306,10 @@ export class OsnapEngine {
       if (restrictedSet && !restrictedSet.has(ent)) return false;
       if (draggedPath && ent === draggedPath) return false;
       if (ignoredSet && ignoredSet.has(ent)) return false;
+      const centerPt = ent.data?.centerPt || ent.data?.entity?.center;
+      if (centerPt && centerPt.getDistance(mousePoint) <= snapRadius) {
+        return true;
+      }
       return Boolean(ent.bounds && ent.bounds.intersects(snapBox));
     };
 

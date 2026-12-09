@@ -27,6 +27,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = [];
     this.subElementTargets = []; // [{ domain, paperItem, initialState, segments, handles }]
     this.rectSubElementTargets = []; // [{ domain, paperItem, mode, initialAnchorPt, initialState }]
+    this.parametricGripTargets = []; // [{ entity, domain, paperItem, gripId, initialGripPt, initialState }]
     this.looseSubElementsCount = 0;
     this.refPoint = null;
     this.copiesPlacedCount = 0;
@@ -77,6 +78,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
     this.rectSubElementTargets = [];
+    this.parametricGripTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -173,6 +175,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = captured.sourceSegmentChains;
     this.looseSubElementsCount = captured.looseSubElementsCount;
     this.rectSubElementTargets = captured.rectSubElementTargets;
+    this.parametricGripTargets = captured.parametricGripTargets || [];
     this.subElementTargets = captured.subElementTargets;
   }
 
@@ -180,6 +183,7 @@ export class RotateTool extends BaseTransformTool {
     this.snapshotHelper.restoreInitialStates({
       sourceEntries: this.sourceEntries,
       rectSubElementTargets: this.rectSubElementTargets,
+      parametricGripTargets: this.parametricGripTargets,
       subElementTargets: this.subElementTargets
     });
   }
@@ -191,7 +195,7 @@ export class RotateTool extends BaseTransformTool {
 
   _beginRotationAtCenter(pt) {
     this._captureSourceEntries();
-    if (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0) return;
+    if (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0 && this.parametricGripTargets.length === 0) return;
 
     this.basePoint = pt.clone();
     this.refPoint = null;
@@ -231,7 +235,8 @@ export class RotateTool extends BaseTransformTool {
       ? this.snapshotHelper.buildIgnoreContext({
           sourceEntries: this.sourceEntries,
           subElementTargets: this.subElementTargets,
-          rectSubElementTargets: this.rectSubElementTargets
+          rectSubElementTargets: this.rectSubElementTargets,
+          parametricGripTargets: this.parametricGripTargets
         })
       : { ignoreEntities: null, ignoreSegments: null, ignoreHandles: null };
 
@@ -297,6 +302,7 @@ export class RotateTool extends BaseTransformTool {
           const rotatedAnchor = entry.initialAnchorPt.rotate(paperAngle, this.basePoint);
           entry.domain?.updateRectEdit?.(rotatedAnchor);
         });
+        this.snapshotHelper.rotateParametricGrips(this.parametricGripTargets, paperAngle, this.basePoint);
         this.snapshotHelper.rotateSubElements(this.subElementTargets, paperAngle, this.basePoint);
       }
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
@@ -353,7 +359,7 @@ export class RotateTool extends BaseTransformTool {
 
   _commitRotationByAngle(angleDeg) {
     const { logs } = CAD_CATALOG.tools.rotate;
-    if (!this.basePoint || (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0)) return;
+    if (!this.basePoint || (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0 && this.parametricGripTargets.length === 0)) return;
 
     const cleanAngle = Math.abs(angleDeg) < 1e-6 ? 0 : angleDeg;
     if (cleanAngle === 0) {
@@ -460,10 +466,12 @@ export class RotateTool extends BaseTransformTool {
       }
     });
 
-    const allTransformTargets = [...this.sourceEntries, ...this.subElementTargets];
+    const allTransformTargets = [...this.sourceEntries, ...this.subElementTargets, ...this.parametricGripTargets];
     const batchEntries = allTransformTargets.map((entry) => {
       if (entry.segments || entry.handles) {
         this.snapshotHelper.rotateSubElements([entry], paperAngle, this.basePoint);
+      } else if (entry.gripId) {
+        this.snapshotHelper.rotateParametricGrips([entry], paperAngle, this.basePoint);
       } else {
         if (entry.domain && typeof entry.domain.rotate === 'function') {
           entry.domain.rotate(paperAngle, this.basePoint);
@@ -499,6 +507,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
     this.rectSubElementTargets = [];
+    this.parametricGripTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -584,6 +593,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
     this.rectSubElementTargets = [];
+    this.parametricGripTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;
@@ -779,6 +789,7 @@ export class RotateTool extends BaseTransformTool {
     this.sourceSegmentChains = [];
     this.subElementTargets = [];
     this.rectSubElementTargets = [];
+    this.parametricGripTargets = [];
     this.looseSubElementsCount = 0;
     this.basePoint = null;
     this.refPoint = null;

@@ -244,7 +244,18 @@ export class ArcEntity extends BaseEntity {
   }
 
   isEditable() {
-    return false;
+    if (!this.paperItem || !this.paperItem.parent || this.paperItem.visible === false) {
+      return false;
+    }
+    return this.isInteractive;
+  }
+
+  hasParametricGrips() {
+    return true;
+  }
+
+  getEditModeSummary() {
+    return this.name || 'Arco';
   }
 
   get center() {
@@ -431,6 +442,15 @@ export class ArcEntity extends BaseEntity {
     };
   }
 
+  getInitialTransformState() {
+    const base = super.getInitialTransformState();
+    if (!base) return null;
+    return {
+      ...base,
+      center: this._initialTransformState?.center ? this._initialTransformState.center.clone() : null
+    };
+  }
+
   applyTransformState(state) {
     if (!this.paperItem || !state) return;
     if (state.center && Number.isFinite(state.radius)) {
@@ -445,7 +465,7 @@ export class ArcEntity extends BaseEntity {
     this._initialArcState = this.getTransformState();
   }
 
-  onGripDrag(gripId, currentPt, _startPt, _options = {}) {
+  onGripDrag(gripId, currentPt, _startPt, options = {}) {
     if (!this.paperItem || !currentPt || !this._initialArcState) return;
 
     if (gripId === 'center') {
@@ -454,35 +474,51 @@ export class ArcEntity extends BaseEntity {
     }
 
     const anchorCenter = this._initialArcState.center;
-    if (!anchorCenter) return;
+    const initRadius = this._initialArcState.radius;
+    const initStart = this._initialArcState.startAngle;
+    const initEnd = this._initialArcState.endAngle;
+    const initAnti = this._initialArcState.anticlockwise;
+    if (!anchorCenter || !Number.isFinite(initRadius)) return;
+
+    const PointCtor = this.paper?.Point || currentPt.constructor;
 
     if (gripId === 'start' || gripId === 'end') {
-      const nextAngle = Math.atan2(
-        currentPt.y - anchorCenter.y,
-        currentPt.x - anchorCenter.x
-      ) * RAD_TO_DEG;
-      if (gripId === 'start') {
-        this.startAngle = nextAngle;
-      } else {
-        this.endAngle = nextAngle;
+      // Cmd/Ctrl: mantiene centro y radio fijos, recorta/extiende ángulo sobre la circunferencia
+      if (options.isCtrlPressed) {
+        const nextAngle = Math.atan2(
+          currentPt.y - anchorCenter.y,
+          currentPt.x - anchorCenter.x
+        ) * RAD_TO_DEG;
+        this.setArcParameters({
+          center: anchorCenter,
+          radius: initRadius,
+          startAngle: gripId === 'start' ? nextAngle : initStart,
+          endAngle: gripId === 'end' ? nextAngle : initEnd,
+          anticlockwise: initAnti
+        });
+        return;
+      }
+
+      // Normal: mantiene fijos el extremo opuesto y el punto medio original (arco por 3 puntos)
+      const initMidAngle = ArcEntity.computeMidAngle(initStart, initEnd, initAnti);
+      const pMid = ArcEntity._pointOnCircle(anchorCenter, initRadius, initMidAngle, PointCtor);
+      const pStart = gripId === 'start'
+        ? currentPt
+        : ArcEntity._pointOnCircle(anchorCenter, initRadius, initStart, PointCtor);
+      const pEnd = gripId === 'end'
+        ? currentPt
+        : ArcEntity._pointOnCircle(anchorCenter, initRadius, initEnd, PointCtor);
+
+      const solved = ArcEntity.circleFromThreePoints(pStart, pMid, pEnd, PointCtor);
+      if (solved) {
+        this.setArcParameters(solved);
       }
       return;
     }
 
     if (gripId === 'mid') {
-      const PointCtor = this.paper?.Point || currentPt.constructor;
-      const p1 = ArcEntity._pointOnCircle(
-        anchorCenter,
-        this._initialArcState.radius,
-        this._initialArcState.startAngle,
-        PointCtor
-      );
-      const p3 = ArcEntity._pointOnCircle(
-        anchorCenter,
-        this._initialArcState.radius,
-        this._initialArcState.endAngle,
-        PointCtor
-      );
+      const p1 = ArcEntity._pointOnCircle(anchorCenter, initRadius, initStart, PointCtor);
+      const p3 = ArcEntity._pointOnCircle(anchorCenter, initRadius, initEnd, PointCtor);
       const solved = ArcEntity.circleFromThreePoints(p1, currentPt, p3, PointCtor);
       if (solved) {
         this.setArcParameters(solved);

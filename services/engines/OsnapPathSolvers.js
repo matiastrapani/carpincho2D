@@ -182,8 +182,8 @@ export function collectIntersectionCandidates({
       if (draggedPath && (entA === draggedPath || entB === draggedPath)) continue;
       if (!entA.bounds || !entB.bounds || !entA.bounds.expand(1e-3).intersects(entB.bounds)) continue;
 
-      const isCircleA = Boolean(entA.data?.isCircleEntity);
-      const isCircleB = Boolean(entB.data?.isCircleEntity);
+      const isCircleA = Boolean(entA.data?.isCircleEntity || entA.data?.isArcEntity);
+      const isCircleB = Boolean(entB.data?.isCircleEntity || entB.data?.isArcEntity);
 
       if (isCircleA && isCircleB) {
         intersectCircleCircle(p, entA, entB).forEach((pt) => pushUniqueCandidate(pt, entA));
@@ -234,6 +234,19 @@ export function collectEditingHandleCandidates({
     if (!ent.segments || ent.segments.length < 2) return;
     if ((unwrappedDragged && ent === unwrappedDragged) || ignoredSet.has(ent)) return;
     if (layerManager && !layerManager.isEntityInteractive(ent)) return;
+
+    const domain = rawEnt?.paperItem ? rawEnt : ent.data?.entity;
+    if (domain?.hasParametricGrips?.() && typeof domain.getGrips === 'function') {
+      const { grips } = domain.getGrips();
+      (grips || []).forEach((g) => {
+        if (!g?.point || isSelfPoint(g.point)) return;
+        const dist = g.point.getDistance(mousePoint);
+        if (dist <= snapRadius) {
+          candidates.push({ point: g.point.clone(), type: 'node', entity: ent, dist, priority: 0 });
+        }
+      });
+      return;
+    }
 
     ent.segments.forEach((seg) => {
       if ((unwrappedDragged && seg === draggedSegment) || ignoreSegments.includes(seg)) return;

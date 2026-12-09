@@ -79,6 +79,9 @@ export class CADService {
   get selectedCurves() { return this.selectionManager.selectedCurves; }
   set selectedCurves(val) { this.selectionManager.selectedCurves = val; }
 
+  get selectedParametricGrips() { return this.selectionManager.selectedParametricGrips; }
+  set selectedParametricGrips(val) { this.selectionManager.selectedParametricGrips = val; }
+
   _notifyHistoryChange() {
     if (typeof this.onHistoryChange === 'function') {
       this.onHistoryChange();
@@ -271,6 +274,26 @@ export class CADService {
 
   isSelectedCurve(curve) {
     return this.selectionManager.isSelectedCurve(curve);
+  }
+
+  selectParametricGrip(entity, gripId, addToSelection = false) {
+    return this.selectionManager.selectParametricGrip(entity, gripId, addToSelection);
+  }
+
+  selectParametricGrips(entries, addToSelection = false) {
+    return this.selectionManager.selectParametricGrips(entries, addToSelection);
+  }
+
+  deselectParametricGrip(entity, gripId) {
+    return this.selectionManager.deselectParametricGrip(entity, gripId);
+  }
+
+  deselectAllParametricGrips() {
+    return this.selectionManager.deselectAllParametricGrips();
+  }
+
+  isSelectedParametricGrip(entity, gripId) {
+    return this.selectionManager.isSelectedParametricGrip(entity, gripId);
   }
 
   deleteSelectedElements(renderBezierFn) {

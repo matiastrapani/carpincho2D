@@ -12,7 +12,9 @@ export class MoveTool extends BaseTransformTool {
     super(cadService, cadRuntime, 'move', { allowSubElements: true });
     this.session = new MixedDragSession(cadService, cadRuntime);
     this._rectEditEntries = [];
+    this._parametricGripEntries = [];
     this._subElementDisplacementBand = null;
+    this._parametricRadialBand = null;
   }
 
   _announceStep() {
@@ -34,6 +36,7 @@ export class MoveTool extends BaseTransformTool {
     this.selectionPhase.reset();
     this.session.reset();
     this._clearRectEditSessions({ restore: false });
+    this._clearParametricGripSessions({ restore: false });
     this._clearDragHold();
     this.basePoint = null;
     this.lastCursorPoint = null;
@@ -156,11 +159,94 @@ export class MoveTool extends BaseTransformTool {
     this._rectEditEntries = [];
   }
 
+  _beginParametricGripSessions() {
+    this._clearParametricGripSessions({ restore: false });
+    const selectedPaperSet = new Set(
+      (this.service?.selectedEntities || []).map((e) => e?.paperItem || e).filter(Boolean)
+    );
+    const editingPaperSet = new Set(
+      (this.service?.editingEntities || []).map((e) => e?.paperItem || e).filter(Boolean)
+    );
+
+    const gripsByPaper = new Map();
+    (this.service?.selectedParametricGrips || []).forEach((entry) => {
+      const domain = entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity;
+      const paperItem = domain?.paperItem;
+      const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
+      if (!domain || !isCircular || !paperItem || selectedPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
+      if (!gripsByPaper.has(paperItem)) {
+        gripsByPaper.set(paperItem, { domain, paperItem, gripIds: new Set() });
+      }
+      if (entry.gripId) gripsByPaper.get(paperItem).gripIds.add(entry.gripId);
+    });
+
+    gripsByPaper.forEach(({ domain, paperItem, gripIds }) => {
+      const ids = Array.from(gripIds);
+      if (ids.length === 0) return;
+      const initialState = domain.getTransformState();
+      if (ids.length >= 2 || ids.includes('center')) {
+        this._parametricGripEntries.push({ domain, paperItem, mode: 'whole', initialState });
+        return;
+      }
+      const gripId = ids[0];
+      const { grips } = domain.getGrips();
+      const gripDef = (grips || []).find((g) => g.id === gripId);
+      if (!gripDef?.point) return;
+      this._parametricGripEntries.push({
+        domain,
+        paperItem,
+        mode: 'single',
+        gripId,
+        initialGripPt: gripDef.point.clone(),
+        initialState
+      });
+    });
+  }
+
+  _updateParametricGripSessions(delta) {
+    for (const entry of this._parametricGripEntries) {
+      entry.domain.applyTransformState(entry.initialState);
+      if (entry.mode === 'whole') {
+        entry.domain.moveBy(delta);
+      } else if (entry.mode === 'single') {
+        const nextGripPt = entry.initialGripPt.add(delta);
+        entry.domain.startTransform();
+        entry.domain.onGripDrag(entry.gripId, nextGripPt, entry.initialGripPt, {});
+        entry.domain.endTransform();
+      }
+    }
+  }
+
+  _commitParametricGripSessions() {
+    if (this._parametricGripEntries.length === 0) return;
+    for (const entry of this._parametricGripEntries) {
+      const finalState = entry.domain.getTransformState();
+      if (entry.initialState && finalState) {
+        const cmd = new TransformEntityCommand(this.service, entry.domain, entry.initialState, finalState);
+        this.service.executeCommand(cmd);
+      }
+    }
+    this._parametricGripEntries = [];
+  }
+
+  _clearParametricGripSessions({ restore = false } = {}) {
+    for (const entry of this._parametricGripEntries) {
+      if (restore && entry.initialState) {
+        entry.domain.applyTransformState(entry.initialState);
+      }
+    }
+    this._parametricGripEntries = [];
+  }
+
   _clearSubElementDisplacementBand() {
     if (this._subElementDisplacementBand) {
       this._subElementDisplacementBand.remove();
       this._subElementDisplacementBand = null;
      }
+    if (this._parametricRadialBand) {
+      this._parametricRadialBand.remove();
+      this._parametricRadialBand = null;
+    }
   }
 
   _clearVisualGuides() {
@@ -168,7 +254,31 @@ export class MoveTool extends BaseTransformTool {
     super._clearVisualGuides();
   }
 
-  _syncSubElementDisplacementBand() {
+  _syncSubElementDisplacementBand(delta = null) {
+    if (this._rectEditEntries.length === 0 && this._parametricGripEntries.length === 1 && delta) {
+      const entry = this._parametricGripEntries[0];
+      if (entry.mode === 'single' && entry.initialGripPt) {
+        const fromPt = entry.initialGripPt;
+        const toPt = fromPt.add(delta);
+        const strokeColor = this._resolveSelectionGuideColor();
+
+        if (entry.domain?.center && entry.gripId !== 'center') {
+          const radialSynced = this.syncLineGuide(this._parametricRadialBand, entry.domain.center, toPt, { valid: true });
+          if (strokeColor) radialSynced.strokeColor = strokeColor;
+          this._parametricRadialBand = radialSynced;
+        }
+
+        if (this.basePoint && this.basePoint.getDistance(fromPt) < 1e-4) {
+          this._clearSubElementDisplacementBand();
+          return;
+        }
+        const synced = this.syncLineGuide(this._subElementDisplacementBand, fromPt, toPt, { valid: true });
+        if (strokeColor) synced.strokeColor = strokeColor;
+        this._subElementDisplacementBand = synced;
+        return;
+      }
+    }
+
     if (this._rectEditEntries.length !== 1) {
       this._clearSubElementDisplacementBand();
       return;
@@ -233,6 +343,7 @@ export class MoveTool extends BaseTransformTool {
     this.basePoint = pt.clone();
     this._beginDragHold(pointerEvent);
     this._beginRectEditSessions(this.basePoint);
+    this._beginParametricGripSessions();
 
     const excludedPaperItems = [];
     const extraIgnoreEntities = [];
@@ -255,6 +366,13 @@ export class MoveTool extends BaseTransformTool {
         if (segs[vIdx]) extraIgnoreSegments.push(segs[vIdx]);
         if (segs[uIdx]) extraIgnoreSegments.push(segs[uIdx]);
         if (segs[vAdjIdx]) extraIgnoreSegments.push(segs[vAdjIdx]);
+      }
+    }
+
+    for (const entry of this._parametricGripEntries) {
+      if (entry.paperItem) {
+        excludedPaperItems.push(entry.paperItem);
+        extraIgnoreEntities.push(entry.paperItem);
       }
     }
 
@@ -298,12 +416,30 @@ export class MoveTool extends BaseTransformTool {
 
     const isSingleEdgeMode = Boolean(this._getSingleEdgeNormalDir());
     const destPoint = this.session.resolveSnappedPoint(this.basePoint, rawPoint, isSingleEdgeMode ? false : isShift);
+    const delta = destPoint.subtract(this.basePoint);
 
     if (this._rectEditEntries.length > 0) {
       this._updateRectEditSessions(destPoint);
-      this._syncSubElementDisplacementBand();
     }
-    this.session.applyDelta(destPoint.subtract(this.basePoint));
+    if (this._parametricGripEntries.length > 0) {
+      this._updateParametricGripSessions(delta);
+    }
+    this._syncSubElementDisplacementBand(delta);
+    this.session.applyDelta(delta);
+
+    if (this._rectEditEntries.length === 0 && this._parametricGripEntries.length === 1) {
+      const entry = this._parametricGripEntries[0];
+      if (entry.mode === 'single' && entry.gripId !== 'center' && entry.domain?.center && entry.initialGripPt) {
+        const toPt = entry.initialGripPt.add(delta);
+        const rbColor = this.runtime.hud?.resolveSelectionRubberBandColor?.();
+        this.runtime.hud?.updateFeedbackLabels?.(entry.domain.center, toPt, {
+          primaryLabel: 'R',
+          primaryValue: entry.domain.radius,
+          color: rbColor,
+          force: true
+        });
+      }
+    }
 
     this._refreshView();
     if (typeof this.runtime.renderPivotMarker === 'function') {
@@ -332,6 +468,10 @@ export class MoveTool extends BaseTransformTool {
       this._updateRectEditSessions(destPoint);
       this._commitRectEditSessions();
     }
+    if (this._parametricGripEntries.length > 0) {
+      this._updateParametricGripSessions(delta);
+      this._commitParametricGripSessions();
+    }
     this.session.applyDelta(delta);
     this.session.commitMoveCommand({ skipTargetLog: true });
     this.session.reset();
@@ -348,6 +488,7 @@ export class MoveTool extends BaseTransformTool {
       this.session.restoreInitialState();
       this.session.reset();
       this._clearRectEditSessions({ restore: true });
+      this._clearParametricGripSessions({ restore: true });
       this.logTagged(CAD_CATALOG.tools.move.logs.undoBasePoint);
       this._enterBasePointPhase();
       return true;
@@ -527,6 +668,7 @@ export class MoveTool extends BaseTransformTool {
     if (this.phase === 'PICK_DEST_POINT') {
       this.session.restoreInitialState();
       this._clearRectEditSessions({ restore: true });
+      this._clearParametricGripSessions({ restore: true });
     }
     this.session.reset();
     this._clearDragHold();

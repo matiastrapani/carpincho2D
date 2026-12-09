@@ -174,11 +174,30 @@ export class TransformSnapshotHelper {
       });
     });
 
+    const parametricGripTargets = (plan.parametricGripTargets || [])
+      .map((entry) => {
+        const { domain, paperItem, gripId } = entry;
+        if (!domain || !paperItem || !gripId || typeof domain.getGrips !== 'function') return null;
+        const { grips } = domain.getGrips();
+        const gripDef = (grips || []).find((g) => g.id === gripId);
+        if (!gripDef?.point) return null;
+        return {
+          entity: domain,
+          domain,
+          paperItem,
+          gripId,
+          initialGripPt: gripDef.point.clone(),
+          initialState: this.buildSnapshotState(domain, paperItem)
+        };
+      })
+      .filter(Boolean);
+
     return {
       sourceEntries,
       sourceSegmentChains: plan.segmentChains,
       looseSubElementsCount: plan.looseCount,
       rectSubElementTargets,
+      parametricGripTargets,
       subElementTargets: Array.from(pathMap.values())
     };
   }
@@ -218,12 +237,15 @@ export class TransformSnapshotHelper {
     }
   }
 
-  restoreInitialStates({ sourceEntries = [], rectSubElementTargets = [], subElementTargets = [] }) {
+  restoreInitialStates({ sourceEntries = [], rectSubElementTargets = [], parametricGripTargets = [], subElementTargets = [] }) {
     sourceEntries.forEach((entry) => {
       this.applyStateToEntry(entry, entry.initialState);
     });
     rectSubElementTargets.forEach((entry) => {
       entry.domain?.applyTransformState?.(entry.initialState);
+    });
+    parametricGripTargets.forEach((entry) => {
+      this.applyStateToEntry(entry, entry.initialState);
     });
     subElementTargets.forEach((group) => {
       group.segments.forEach((s) => {
@@ -264,9 +286,21 @@ export class TransformSnapshotHelper {
     });
   }
 
-  buildIgnoreContext({ sourceEntries = [], subElementTargets = [], rectSubElementTargets = [] }) {
+  rotateParametricGrips(parametricGripTargets, paperAngle, pivotPoint) {
+    (parametricGripTargets || []).forEach((entry) => {
+      const rotatedGripPt = entry.initialGripPt.rotate(paperAngle, pivotPoint);
+      entry.domain.startTransform();
+      entry.domain.onGripDrag(entry.gripId, rotatedGripPt, entry.initialGripPt, {});
+      entry.domain.endTransform();
+    });
+  }
+
+  buildIgnoreContext({ sourceEntries = [], subElementTargets = [], rectSubElementTargets = [], parametricGripTargets = [] }) {
     const entitySet = new Set(
-      sourceEntries.map((e) => e.paperItem).filter(Boolean)
+      [
+        ...sourceEntries.map((e) => e.paperItem),
+        ...parametricGripTargets.map((e) => e.paperItem)
+      ].filter(Boolean)
     );
     const segSet = new Set();
     const handleList = [];

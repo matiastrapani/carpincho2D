@@ -83,32 +83,39 @@ export class SelectionDragHandler {
     if (!targetItem || !point) return;
 
     const paperInst = this._getPaper();
-    const rawItem = targetItem.paperItem || targetItem;
-    const domainEntity = targetItem.data?.entity || (targetItem.paperItem ? targetItem : null);
+    const domainEntity = targetItem.paperItem ? targetItem : (targetItem.data?.entity || null);
+    const rawItem = domainEntity?.paperItem || targetItem;
     this.dragAnchorEntity = targetItem;
 
-    const isPivotFromPoint = this.session.isPointEntity(targetItem);
+    const isPivotFromPoint = this.session.isPointEntity(domainEntity || rawItem);
     let closestVertex = null;
     let minDistance = Infinity;
+
+    const considerCandidate = (candidatePt) => {
+      if (!candidatePt || typeof candidatePt.getDistance !== 'function') return;
+      const dist = candidatePt.getDistance(point);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestVertex = candidatePt.clone();
+      }
+    };
 
     if (isPivotFromPoint) {
       closestVertex = rawItem.position || rawItem.bounds?.center;
     } else if (domainEntity?.type === 'image' || (paperInst && rawItem instanceof paperInst.Raster)) {
-      this._getRasterPivotCandidates(paperInst, domainEntity, rawItem).forEach((pt) => {
-        const dist = pt.getDistance(point);
-        if (dist < minDistance) {
-          minDistance = dist;
-          closestVertex = pt.clone();
+      this._getRasterPivotCandidates(paperInst, domainEntity, rawItem).forEach(considerCandidate);
+    } else {
+      if (domainEntity && typeof domainEntity.getGrips === 'function') {
+        const gripResult = domainEntity.getGrips();
+        const grips = Array.isArray(gripResult) ? gripResult : gripResult?.grips;
+        if (Array.isArray(grips)) {
+          grips.forEach((g) => considerCandidate(g?.point));
         }
-      });
-    } else if (paperInst && rawItem instanceof paperInst.Path && rawItem.segments) {
-      rawItem.segments.forEach((seg) => {
-        const dist = seg.point.getDistance(point);
-        if (dist < minDistance) {
-          minDistance = dist;
-          closestVertex = seg.point.clone();
-        }
-      });
+      }
+
+      if (!closestVertex && Array.isArray(rawItem?.segments)) {
+        rawItem.segments.forEach((seg) => considerCandidate(seg?.point));
+      }
     }
 
     this.pivotPoint = closestVertex ? closestVertex.clone() : point.clone();

@@ -175,13 +175,44 @@ export class BoxSelectHandler {
     if (hasEditingEntities) {
       const segmentsToSelect = [];
       const handlesToSelect = [];
+      const parametricGripsToSelect = [];
+      const circularEntitiesToSelect = [];
       const seenSegments = new Set(isShift ? this.service.selectedSegments : []);
       const seenHandles = new Set(
         isShift ? this.service.selectedHandles.map((h) => `${h.segment?._id ?? h.segment?.index}:${h.type}`) : []
       );
+      const seenParametricGrips = new Set(
+        isShift
+          ? (this.service.selectedParametricGrips || []).map((g) => `${(g.entity?.paperItem || g.entity)?.id}:${g.gripId}`)
+          : []
+      );
 
       this.service.editingEntities.forEach((rawEntity) => {
         const entity = this._resolvePaperItem(rawEntity);
+        const domainEntity = rawEntity?.paperItem ? rawEntity : entity?.data?.entity;
+        const isCircular = domainEntity?.type === 'circle' || domainEntity?.type === 'arc';
+        if (isCircular && domainEntity?.hasParametricGrips?.() && typeof domainEntity.getGrips === 'function') {
+          const { grips } = domainEntity.getGrips();
+          if (!isWindowSelection) {
+            const hitsAnyGrip = (grips || []).some((g) => g?.point && boxBounds.contains(g.point));
+            const hitsCurve = this._isPathSelectedByBox(entity, boxBounds, false);
+            if (hitsAnyGrip || hitsCurve) {
+              circularEntitiesToSelect.push(domainEntity);
+            }
+            return;
+          }
+
+          (grips || []).forEach((g) => {
+            if (!g?.point || !boxBounds.contains(g.point)) return;
+            const key = `${entity?.id}:${g.id}`;
+            if (!seenParametricGrips.has(key)) {
+              seenParametricGrips.add(key);
+              parametricGripsToSelect.push({ entity: domainEntity, gripId: g.id });
+            }
+          });
+          return;
+        }
+
         if (
           paperInst &&
           entity instanceof paperInst.Path &&
@@ -220,8 +251,19 @@ export class BoxSelectHandler {
         }
       });
 
-      this.service.selectionManager.selectSegments(segmentsToSelect, isShift);
-      this.service.selectionManager.selectHandles(handlesToSelect, isShift);
+      const hasWholeCircular = circularEntitiesToSelect.length > 0;
+      if (hasWholeCircular) {
+        this.service.selectionManager.selectEntities(circularEntitiesToSelect, isShift);
+      }
+
+      const additiveSubSelection = isShift || hasWholeCircular;
+      this.service.selectionManager.selectSegments(segmentsToSelect, additiveSubSelection);
+      this.service.selectionManager.selectHandles(handlesToSelect, additiveSubSelection);
+      if (parametricGripsToSelect.length > 0) {
+        this.service.selectionManager.selectParametricGrips?.(parametricGripsToSelect, additiveSubSelection);
+      } else if (!additiveSubSelection) {
+        this.service.selectionManager.deselectAllParametricGrips?.();
+      }
       if (curvesToSelect.length > 0) {
         const selectCurveFn = this.service.selectCurve || this.service.selectionManager?.selectCurve;
         const targetCtx = this.service.selectCurve ? this.service : this.service.selectionManager;

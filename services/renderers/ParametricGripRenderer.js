@@ -13,6 +13,7 @@ export class ParametricGripRenderer {
       propertyManager,
       hoveredParametricGrip,
       activeParametricGrip,
+      selectedParametricGrips = [],
       showCornerGrips = true,
       forceActiveHighlight = false,
       getSelectionMultiplier = null,
@@ -20,11 +21,11 @@ export class ParametricGripRenderer {
     }
   ) {
     const paperInst = paperArg;
-    const controller = entity?.data?.controller;
-    if (!paperInst || !controller || !controlHandlesGroup) return;
+    const gripProvider = typeof entity?.getGrips === 'function' ? entity : entity?.data?.controller;
+    if (!paperInst || !gripProvider || !controlHandlesGroup) return;
 
     const paperItem = entity?.paperItem || entity;
-    const { grips, outlineSegments } = controller.getGrips();
+    const { grips, outlineSegments } = gripProvider.getGrips();
 
     const rawColor = propertyManager
       ? propertyManager.getResolvedColor(entity)
@@ -119,14 +120,17 @@ export class ParametricGripRenderer {
         hoveredParametricGrip.entity === entity &&
         hoveredParametricGrip.gripId === grip.id
       );
-      const isActiveGrip = forceActiveHighlight || Boolean(
+      const isSelectedGrip = Array.isArray(selectedParametricGrips) && selectedParametricGrips.some(
+        (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === grip.id
+      );
+      const isActiveGrip = forceActiveHighlight || isSelectedGrip || Boolean(
         activeParametricGrip &&
         activeParametricGrip.entity === entity &&
         activeParametricGrip.gripId === grip.id
       );
 
-      const normalSide = isCenter ? 8.0 : (cfg.anchorSizeNormalPx || 7.0);
-      const selectedSide = isCenter ? 9.0 : (cfg.anchorSizeSelectedPx || 7.5);
+      const normalSide = cfg.anchorSizeNormalPx || 7.0;
+      const selectedSide = cfg.anchorSizeSelectedPx || 7.5;
       const baseStrokeW = cfg.anchorStrokeWidthNormalPx || 1.0;
 
       let sizePx = normalSide;
@@ -138,36 +142,21 @@ export class ParametricGripRenderer {
 
       if (isActiveGrip) {
         sizePx = selectedSide;
-        strokeW = isCenter ? baseStrokeW : (cfg.anchorStrokeWidthSelectedPx || 1.5);
+        strokeW = cfg.anchorStrokeWidthSelectedPx || 1.5;
         strokeColor = activeColor;
       } else if (isHovered) {
         sizePx = normalSide + 0.5;
-        strokeW = isCenter ? baseStrokeW : (cfg.anchorStrokeWidthHoverPx || 1.8);
+        strokeW = cfg.anchorStrokeWidthHoverPx || 1.8;
       }
 
       const size = sizePx / zoom;
-
-      let gripMarker;
-      if (isCenter) {
-        gripMarker = new paperInst.CompoundPath({
-          children: [
-            new paperInst.Path.Circle({ center: grip.point, radius: size / 1.5 }),
-            new paperInst.Path.Line(grip.point.subtract([size, 0]), grip.point.add([size, 0])),
-            new paperInst.Path.Line(grip.point.subtract([0, size]), grip.point.add([0, size]))
-          ],
-          strokeColor,
-          strokeWidth: strokeW / zoom,
-          fillColor: null
-        });
-      } else {
-        gripMarker = new paperInst.Path.Rectangle({
-          point: [grip.point.x - size / 2, grip.point.y - size / 2],
-          size: [size, size],
-          fillColor,
-          strokeColor,
-          strokeWidth: strokeW / zoom
-        });
-      }
+      const gripMarker = new paperInst.Path.Rectangle({
+        point: [grip.point.x - size / 2, grip.point.y - size / 2],
+        size: [size, size],
+        fillColor,
+        strokeColor,
+        strokeWidth: strokeW / zoom
+      });
 
       gripMarker.data = {
         isParametricGrip: true,

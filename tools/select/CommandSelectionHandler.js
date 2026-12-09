@@ -82,7 +82,10 @@ export class CommandSelectionHandler {
 
     const hasSegments = (this.service.selectedSegments || []).some((seg) => this._isLayerEditable(seg?.path));
     const hasHandles = (this.service.selectedHandles || []).some((h) => this._isLayerEditable(h?.segment?.path));
-    return hasEntities || hasSegments || hasHandles;
+    const hasParametricGrips = (this.service.selectedParametricGrips || []).some(
+      (g) => this._isLayerEditable(g?.entity)
+    );
+    return hasEntities || hasSegments || hasHandles || hasParametricGrips;
   }
 
   isMenuOpen() {
@@ -106,7 +109,8 @@ export class CommandSelectionHandler {
       : (this.service.selectedHandles || []).filter(
           (h) => !this.service.selectedSegments?.includes(h.segment)
         ).length;
-    const total = entitiesCount + segmentsCount + handlesCount;
+    const gripsCount = this.entitiesOnly ? 0 : (this.service.selectedParametricGrips || []).length;
+    const total = entitiesCount + segmentsCount + handlesCount + gripsCount;
 
     if (total > 0) {
       this._setPrompt(
@@ -197,6 +201,39 @@ export class CommandSelectionHandler {
     }
 
     if (!this.entitiesOnly) {
+      const handlesGroup = this.runtime.controlHandlesGroup;
+      if (handlesGroup) {
+        const zoom = this._getPaper()?.view?.zoom || 1;
+        const hitGrip = handlesGroup.hitTest(event.point, {
+          fill: true,
+          stroke: true,
+          tolerance: 8 / zoom,
+          match: (res) => {
+            if (!res.item?.data?.isParametricGrip || res.item.data.isParametricEdge) return false;
+            const gripDomain = this._toDomainEntity(res.item.data.entity);
+            return gripDomain?.type === 'circle' && this._isEntityInList(this.service.editingEntities, gripDomain);
+          }
+        });
+        if (hitGrip?.item?.data) {
+          const gripDomain = this._toDomainEntity(hitGrip.item.data.entity);
+          const gripId = hitGrip.item.data.gripId;
+          if (!this._isEntityInList(this.service.selectedEntities, gripDomain)) {
+            const sm = this.service.selectionManager;
+            if (isShift) {
+              if (sm?.isSelectedParametricGrip?.(gripDomain, gripId)) {
+                sm.deselectParametricGrip(gripDomain, gripId);
+              } else {
+                sm?.selectParametricGrip?.(gripDomain, gripId, true);
+              }
+            } else {
+              sm?.selectParametricGrip?.(gripDomain, gripId, false);
+            }
+            this.refreshSelectionVisuals();
+            return;
+          }
+        }
+      }
+
       const hitHandle = this.handleModule.hitTest(event.point);
       if (hitHandle) {
         const segPath = hitHandle.item?.data?.segment?.path || hitHandle.segment?.path;
@@ -319,6 +356,7 @@ export class CommandSelectionHandler {
         if (!this.entitiesOnly) {
           this.service.deselectAllSegments();
           this.service.deselectAllHandles();
+          this.service.selectionManager?.deselectAllParametricGrips?.();
         }
         this.boxSelectHandler.clean();
         this._notifySelectionChanged();

@@ -4,6 +4,12 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class BezierHandlesRenderer {
+  _isParametricEntity(entity) {
+    if (!entity) return false;
+    const domain = entity.data?.entity || (entity.paperItem ? entity : null);
+    return Boolean(domain?.hasParametricGrips?.() || entity.data?.controller);
+  }
+
   renderEditingEntities(activeEntities, controlHandlesGroup, context) {
     const {
       paper: paperInst,
@@ -24,7 +30,7 @@ export class BezierHandlesRenderer {
 
     // 1. OVERLAY BASE DE ENTIDADES EN MODO EDICIÓN
     activeEntities.forEach((entity) => {
-      if (!entity.visible || entity.data?.controller) return;
+      if (!entity.visible || this._isParametricEntity(entity)) return;
 
       if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);
@@ -57,7 +63,7 @@ export class BezierHandlesRenderer {
 
     // 2. RENDERIZADO DE NODOS BÉZIER, SEGMENTOS SELECCIONADOS/HOVER Y VÉRTICES
     activeEntities.forEach((entity) => {
-      if (!entity.visible || entity.data?.controller) return;
+      if (!entity.visible || this._isParametricEntity(entity)) return;
 
       if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);

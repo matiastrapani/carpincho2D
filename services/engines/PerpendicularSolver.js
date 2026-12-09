@@ -4,6 +4,7 @@
  */
 
 import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import { getCurveOffsetAtTime, shortestAngleDiff } from './TangentMath.js';
 
 const TWO_PI = Math.PI * 2;
@@ -35,23 +36,43 @@ export class PerpendicularSolver {
       if (ent.data?.isImageEntity || (paperLib.Raster && ent instanceof paperLib.Raster)) continue;
       if (layerManager && !layerManager.isEntityInteractive(ent)) continue;
 
-      if (ent.data?.isCircleEntity) {
-        const center = ent.position;
+      if (ent.data?.isCircleEntity || ent.data?.isArcEntity) {
+        const center = resolveCircleCenter(ent);
         const radius = getCircleRadius(ent);
-        if (radius <= 0) continue;
+        if (!center || radius <= 0) continue;
 
+        const isArc = Boolean(ent.data?.isArcEntity);
         const vec = point.subtract(center);
         const distFromCenter = vec.length;
-        const distToEdge = Math.abs(distFromCenter - radius);
+        const angle = distFromCenter > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
+        const radialPt = new paperLib.Point(
+          center.x + radius * Math.cos(angle),
+          center.y + radius * Math.sin(angle)
+        );
+
+        let snapPt = radialPt;
+        let snapAngle = angle;
+        let distToEdge = Math.abs(distFromCenter - radius);
+
+        if (isArc && !isPointOnArc(ent, radialPt)) {
+          const keys = getArcKeyPoints(paperLib, ent);
+          if (!keys) continue;
+          const dStart = point.getDistance(keys.startPoint);
+          const dEnd = point.getDistance(keys.endPoint);
+          if (dStart <= dEnd) {
+            snapPt = keys.startPoint;
+            snapAngle = Math.atan2(snapPt.y - center.y, snapPt.x - center.x);
+            distToEdge = dStart;
+          } else {
+            snapPt = keys.endPoint;
+            snapAngle = Math.atan2(snapPt.y - center.y, snapPt.x - center.x);
+            distToEdge = dEnd;
+          }
+        }
 
         if (distToEdge <= bestDist) {
-          const angle = distFromCenter > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
-          const snapPt = new paperLib.Point(
-            center.x + radius * Math.cos(angle),
-            center.y + radius * Math.sin(angle)
-          );
           bestDist = distToEdge;
-          bestHit = { entity: ent, kind: 'circle', point: snapPt, angle, offset: null };
+          bestHit = { entity: ent, kind: 'circle', point: snapPt, angle: snapAngle, offset: null };
         }
         continue;
       }
@@ -135,15 +156,17 @@ export class PerpendicularSolver {
     if (!entity || !rawPoint) return null;
     const paperLib = this._resolvePaper(entity, cadService);
 
-    if (entity.data?.isCircleEntity) {
-      const center = entity.position;
+    if (entity.data?.isCircleEntity || entity.data?.isArcEntity) {
+      const center = resolveCircleCenter(entity);
       const radius = getCircleRadius(entity);
-      if (radius <= 0) return null;
+      if (!center || radius <= 0) return null;
       const vec = rawPoint.subtract(center);
       const angle = vec.length > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
       const normal = new paperLib.Point(Math.cos(angle), Math.sin(angle));
+      const pt = center.add(normal.multiply(radius));
+      if (!isPointOnArc(entity, pt)) return null;
       return {
-        point: center.add(normal.multiply(radius)),
+        point: pt,
         normal,
         directions: [normal],
         angle,
@@ -256,7 +279,7 @@ export class PerpendicularSolver {
   static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false, cycleDirection = 0 } = {}) {
     if (!tracker?.entity || !targetPoint) return null;
     const dir = cycleDirection !== 0 ? cycleDirection : (cycleNext ? 1 : 0);
-    if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity) {
+    if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity || tracker.entity.data?.isArcEntity) {
       return this._solveCircleAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
     return this._solvePathAll(tracker, targetPoint, { commit, cycleDirection: dir });
@@ -309,8 +332,9 @@ export class PerpendicularSolver {
 
   static _solveCircleAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
     const circle = tracker.entity;
-    const center = circle.position;
+    const center = resolveCircleCenter(circle);
     const radius = getCircleRadius(circle);
+    if (!center || radius <= 0) return null;
     const dx = targetPoint.x - center.x;
     const dy = targetPoint.y - center.y;
     const dist = Math.hypot(dx, dy);
@@ -327,7 +351,10 @@ export class PerpendicularSolver {
           center.x + radius * Math.cos(angle),
           center.y + radius * Math.sin(angle)
         )
-      }));
+      }))
+      .filter((cand) => isPointOnArc(circle, cand.point));
+
+    if (ordered.length === 0) return null;
 
     let idx = 0;
     if (tracker.lastAngle !== null && tracker.lastAngle !== undefined) {

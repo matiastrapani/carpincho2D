@@ -62,7 +62,10 @@ export class MixedDragSnapshot {
       .filter((ent) => !excludedSet.has(ent?.paperItem || ent))
       .map((ent) => {
       const paperItem = ent?.paperItem || ent;
-      const domain = this.service._resolveDomainEntity?.(paperItem) || (ent?.paperItem ? ent : null);
+      const domain =
+        this.service._resolveDomainEntity?.(paperItem) ||
+        paperItem?.data?.entity ||
+        (ent?.paperItem ? ent : null);
       const isPoint = isPointEntityItem(paperItem);
       const isParametricCircular = Boolean(
         domain?.type === 'circle' || domain?.type === 'arc' ||

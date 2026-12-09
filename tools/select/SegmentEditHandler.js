@@ -78,7 +78,8 @@ export class SegmentEditHandler {
     this.lastClickEntity = rawTarget;
 
     const paperInst = this._getPaper();
-    const isParametric = Boolean(rawTarget?.data?.controller);
+    const domainEntity = rawTarget?.data?.entity || (targetEntity?.paperItem ? targetEntity : null);
+    const isParametric = Boolean(domainEntity?.hasParametricGrips?.() || rawTarget?.data?.controller);
     const isEditablePath = Boolean(paperInst && rawTarget instanceof paperInst.Path && !rawTarget.data?.isPointEntity);
 
     if (!isDoubleClick || (!isEditablePath && !isParametric)) {
@@ -115,10 +116,12 @@ export class SegmentEditHandler {
     event.preventDefault();
     this.service.deselectAllHandles();
     this.service.deselectAllSegments();
+    this.service.selectionManager?.deselectAllParametricGrips?.();
 
     const paperInst = this._getPaper();
 
     const handlesToSelect = [];
+    const parametricGripsToSelect = [];
     const collectSegmentAndHandles = (seg) => {
       if (!seg) return;
       this.service.selectSegment(seg, true);
@@ -132,7 +135,18 @@ export class SegmentEditHandler {
 
     this.service.editingEntities.forEach((rawEnt) => {
       const entity = this._resolvePaperItem(rawEnt);
+      const domain = entity?.data?.entity || (rawEnt?.paperItem ? rawEnt : null);
       if (!entity || entity.visible === false || entity.data?.controller) return;
+
+      if (domain?.hasParametricGrips?.()) {
+        if (domain.type === 'circle' && typeof domain.getGrips === 'function') {
+          const { grips } = domain.getGrips();
+          (grips || []).forEach((g) => {
+            if (g?.id) parametricGripsToSelect.push({ entity: domain, gripId: g.id });
+          });
+        }
+        return;
+      }
 
       const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
       const layer = this.runtime.layerManager?.layers?.get(layerId);
@@ -151,6 +165,10 @@ export class SegmentEditHandler {
 
     if (handlesToSelect.length > 0 && typeof this.service.selectHandles === 'function') {
       this.service.selectHandles(handlesToSelect, true);
+    }
+
+    if (parametricGripsToSelect.length > 0) {
+      this.service.selectionManager?.selectParametricGrips?.(parametricGripsToSelect, true);
     }
 
     this.runtime.selectionRenderer?.renderBezierHandles?.();
@@ -258,12 +276,14 @@ export class SegmentEditHandler {
     const rawItem = this._resolvePaperItem(targetItem);
     const isAlreadyInEditMode = this._containsItem(this.service.editingEntities, rawItem);
     const isEntityFullySelected = this._containsItem(this.service.selectedEntities, rawItem);
+    const domainEntity = rawItem?.data?.entity || (targetItem?.paperItem ? targetItem : null);
+    const isParametric = Boolean(domainEntity?.hasParametricGrips?.() || rawItem?.data?.controller);
 
     if (
       !isAlreadyInEditMode ||
       isEntityFullySelected ||
       !paperInst ||
-      rawItem.data?.controller ||
+      isParametric ||
       !(rawItem instanceof paperInst.Path) ||
       rawItem.data?.isPointEntity
     ) {
@@ -308,8 +328,10 @@ export class SegmentEditHandler {
     const rawTarget = this._resolvePaperItem(targetItem);
     const isAlreadyInEditMode = this._containsItem(this.service.editingEntities, rawTarget);
     const isEntityFullySelected = this._containsItem(this.service.selectedEntities, rawTarget);
+    const domainEntity = rawTarget?.data?.entity || (targetItem?.paperItem ? targetItem : null);
+    const isParametric = Boolean(domainEntity?.hasParametricGrips?.() || rawTarget?.data?.controller);
 
-    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || rawTarget.data?.controller || !(rawTarget instanceof paperInst.Path) || rawTarget.data?.isPointEntity) {
+    if (!isAlreadyInEditMode || isEntityFullySelected || !paperInst || isParametric || !(rawTarget instanceof paperInst.Path) || rawTarget.data?.isPointEntity) {
       return false;
     }
 
@@ -471,7 +493,9 @@ export class SegmentEditHandler {
     let hitCurve = null;
     for (const rawEnt of this.service.editingEntities) {
       const ent = this._resolvePaperItem(rawEnt);
-      if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity && !ent.data?.controller) {
+      const domain = ent?.data?.entity || (rawEnt?.paperItem ? rawEnt : null);
+      const isParametric = Boolean(domain?.hasParametricGrips?.() || ent?.data?.controller);
+      if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity && !isParametric) {
         if (ent.bounds && !ent.bounds.intersects(mouseBox)) continue;
         const loc = ent.getNearestLocation(point);
         if (loc?.point && loc.point.getDistance(point) <= (8 / zoom)) {

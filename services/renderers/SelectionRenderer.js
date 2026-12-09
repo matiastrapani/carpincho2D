@@ -49,6 +49,12 @@ export class SelectionRenderer {
     return entity.data?.entity || (entity.paperItem ? entity : null);
   }
 
+  _isParametricGripTarget(entity) {
+    if (!entity) return false;
+    const domain = this._getDomainEntity(entity);
+    return Boolean(domain?.hasParametricGrips?.() || entity.data?.controller);
+  }
+
   _getSelectionStyleConfig(entity) {
     if (!CAD_THEME?.selection) return {};
     const domain = this._getDomainEntity(entity);
@@ -294,9 +300,30 @@ export class SelectionRenderer {
     const selectableSet = new Set(selectableEntities);
 
     activeEntities.forEach((entity) => {
-      if (entity.visible && entity.data?.controller) {
+      if (entity.visible && this._isParametricGripTarget(entity)) {
         renderedParametric.add(entity);
         const domainEntity = this._getDomainEntity(entity) || entity;
+        const allSelectedGrips = service.selectedParametricGrips || [];
+        const entitySelectedGrips = allSelectedGrips.filter(
+          (g) => g?.entity === domainEntity || this._resolvePaperItem(g?.entity) === entity
+        );
+        const isCircularWholeSelected =
+          (domainEntity?.type === 'circle' || domainEntity?.type === 'arc') &&
+          (entitySelectedGrips.length >= 2 || entitySelectedGrips.some((g) => g.gripId === 'center'));
+        const isForceHighlighted = selectableSet.has(entity) || isCircularWholeSelected;
+
+        if (isForceHighlighted && entity instanceof paperInst.Path) {
+          const styleConfig = this._getSelectionStyleConfig(entity);
+          const mult = this._getSelectionMultiplier(entity);
+          const selOverlay = entity.clone({ insert: false });
+          selOverlay.data = {};
+          selOverlay.guide = true;
+          selOverlay.opacity = 1.0;
+          selOverlay.strokeColor = styleConfig.strokeColor || '#ffff00';
+          selOverlay.strokeWidth = this._getResolvedStrokeWidth(entity, mult, zoom);
+          this.controlHandlesGroup.addChild(selOverlay);
+        }
+
         this.parametricGripRenderer.render(domainEntity, this.controlHandlesGroup, {
           paper: paperInst,
           zoom,
@@ -304,9 +331,10 @@ export class SelectionRenderer {
           propertyManager,
           hoveredParametricGrip,
           activeParametricGrip,
+          selectedParametricGrips: allSelectedGrips,
           showCornerGrips: true,
           showCenterGrip: true,
-          forceActiveHighlight: selectableSet.has(entity),
+          forceActiveHighlight: isForceHighlighted,
           ...styleHelpers
         });
       }

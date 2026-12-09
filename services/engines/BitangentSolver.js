@@ -4,6 +4,7 @@
  */
 
 import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 import { isTrulyCurved } from './TangentMath.js';
 
 const EPS = 1e-6;
@@ -29,8 +30,8 @@ export class BitangentSolver {
     if (ent1 === ent2) return null;
     const paperLib = this._resolvePaper(ent1, cadService);
 
-    const isCircle1 = Boolean(ent1.data?.isCircleEntity);
-    const isCircle2 = Boolean(ent2.data?.isCircleEntity);
+    const isCircle1 = Boolean(ent1.data?.isCircleEntity || ent1.data?.isArcEntity);
+    const isCircle2 = Boolean(ent2.data?.isCircleEntity || ent2.data?.isArcEntity);
 
     let rawPairs = [];
     if (isCircle1 && isCircle2) {
@@ -81,11 +82,11 @@ export class BitangentSolver {
   }
 
   static _solveCircleCircle(c1, c2, paperLib) {
-    const p1 = c1.position;
-    const p2 = c2.position;
+    const p1 = resolveCircleCenter(c1);
+    const p2 = resolveCircleCenter(c2);
     const r1 = getCircleRadius(c1);
     const r2 = getCircleRadius(c2);
-    if (r1 <= EPS || r2 <= EPS) return [];
+    if (!p1 || !p2 || r1 <= EPS || r2 <= EPS) return [];
 
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
@@ -110,6 +111,7 @@ export class BitangentSolver {
 
         const start = new paperLib.Point(p1.x + r1 * nx, p1.y + r1 * ny);
         const end = new paperLib.Point(p2.x + sign * r2 * nx, p2.y + sign * r2 * ny);
+        if (!isPointOnArc(c1, start) || !isPointOnArc(c2, end)) continue;
 
         if (!results.some((item) => item.start.getDistance(start) < 1e-3 && item.end.getDistance(end) < 1e-3)) {
           results.push({ start, end });
@@ -181,9 +183,9 @@ export class BitangentSolver {
   }
 
   static _solveCirclePath(circle, pathEntity, paperLib) {
-    const center = circle.position;
+    const center = resolveCircleCenter(circle);
     const radius = getCircleRadius(circle);
-    if (radius <= EPS) return [];
+    if (!center || radius <= EPS) return [];
 
     const evaluators = this._collectCurvedSegments(pathEntity);
     if (!evaluators.length) return [];
@@ -236,7 +238,7 @@ export class BitangentSolver {
                 center.x - (-uy) * side * radius,
                 center.y - ux * side * radius
               );
-              if (!results.some((r) => r.start.getDistance(ptOnCircle) < 1e-2 && r.end.getDistance(ptOnPath) < 1e-2)) {
+              if (isPointOnArc(circle, ptOnCircle) && !results.some((r) => r.start.getDistance(ptOnCircle) < 1e-2 && r.end.getDistance(ptOnPath) < 1e-2)) {
                 results.push({ start: ptOnCircle, end: ptOnPath });
               }
             }

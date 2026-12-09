@@ -140,6 +140,19 @@ export class BaseTransformTool extends BaseTool {
       if (handles.length > 0) {
         return handles.length === 1 ? '1 tirador' : `${handles.length} tiradores`;
       }
+
+      const grips = this.service.selectedParametricGrips || [];
+      if (grips.length > 0) {
+        const hasWholeCircle = grips.length >= 2 || grips.some((g) => g?.gripId === 'center');
+        if (hasWholeCircle) {
+          const uniqueDomains = Array.from(new Set(grips.map((g) => g?.entity).filter(Boolean)));
+          if (uniqueDomains.length === 1) {
+            return uniqueDomains[0]?.name || uniqueDomains[0]?.data?.name || '1 entidad';
+          }
+          return `${uniqueDomains.length} entidades`;
+        }
+        return '1 grip';
+      }
     }
 
     return '1 entidad';

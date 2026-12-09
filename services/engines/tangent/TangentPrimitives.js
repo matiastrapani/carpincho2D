@@ -4,6 +4,7 @@
  */
 
 import { getCircleRadius } from '../OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter } from '../CircleIntersectionMath.js';
 import { isTrulyCurved } from '../TangentMath.js';
 
 export const EPS = 1e-6;
@@ -65,11 +66,14 @@ function isSmoothJoint(prevCurve, nextCurve) {
 }
 
 export function collectPrimitives(entity) {
-  if (entity.data?.isCircleEntity) {
+  if (entity.data?.isCircleEntity || entity.data?.isArcEntity) {
+    const center = resolveCircleCenter(entity);
+    if (!center) return [];
     return [{
       index: 0,
       kind: 'circle',
-      center: entity.position.clone(),
+      isArc: Boolean(entity.data?.isArcEntity),
+      center: center.clone(),
       radius: getCircleRadius(entity)
     }];
   }

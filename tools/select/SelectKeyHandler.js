@@ -65,12 +65,14 @@ export class SelectKeyHandler {
       const hasSelection =
         this.service.selectedEntities?.length > 0 ||
         this.service.selectedSegments?.length > 0 ||
-        this.service.selectedHandles?.length > 0;
+        this.service.selectedHandles?.length > 0 ||
+        this.service.selectedParametricGrips?.length > 0;
 
       if (hasSelection) {
         this.service.deselectAllEntities();
         this.service.deselectAllSegments();
         this.service.deselectAllHandles();
+        this.service.selectionManager?.deselectAllParametricGrips?.();
         this.tool.cleanBox();
         return true;
       }

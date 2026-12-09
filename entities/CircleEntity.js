@@ -6,6 +6,15 @@
 import { BaseEntity } from './BaseEntity.js';
 import { CAD_THEME } from '../config/cadTheme.js';
 
+const DEG_TO_RAD = Math.PI / 180;
+
+const CARDINAL_GRIP_SPECS = [
+  { id: 'e', offsetDeg: 0 },
+  { id: 's', offsetDeg: 90 },
+  { id: 'w', offsetDeg: 180 },
+  { id: 'n', offsetDeg: 270 }
+];
+
 export class CircleEntity extends BaseEntity {
   static MIN_RADIUS = 0.001;
 
@@ -25,6 +34,9 @@ export class CircleEntity extends BaseEntity {
       : (Number.isFinite(data.radius) ? data.radius : (this.paperItem.bounds.width / 2));
 
     data.radius = Math.max(CircleEntity.MIN_RADIUS, derivedRadius);
+    data.rotationAngle = Number.isFinite(options.rotationAngle)
+      ? options.rotationAngle
+      : (Number.isFinite(data.rotationAngle) ? data.rotationAngle : 0);
     this._initialCircleState = null;
   }
 
@@ -37,7 +49,18 @@ export class CircleEntity extends BaseEntity {
   }
 
   isEditable() {
-    return false;
+    if (!this.paperItem || !this.paperItem.parent || this.paperItem.visible === false) {
+      return false;
+    }
+    return this.isInteractive;
+  }
+
+  hasParametricGrips() {
+    return true;
+  }
+
+  getEditModeSummary() {
+    return this.name || 'Círculo';
   }
 
   getTransformState() {
@@ -46,7 +69,17 @@ export class CircleEntity extends BaseEntity {
     return {
       ...base,
       center: this.center ? this.center.clone() : null,
-      radius: this.radius
+      radius: this.radius,
+      rotationAngle: this.rotationAngle
+    };
+  }
+
+  getInitialTransformState() {
+    const base = super.getInitialTransformState();
+    if (!base) return null;
+    return {
+      ...base,
+      center: this._initialTransformState?.center ? this._initialTransformState.center.clone() : null
     };
   }
 
@@ -55,6 +88,9 @@ export class CircleEntity extends BaseEntity {
     if (state.center && Number.isFinite(state.radius)) {
       this.center = state.center;
       this.radius = state.radius;
+      if (Number.isFinite(state.rotationAngle)) {
+        this.rotationAngle = state.rotationAngle;
+      }
       return;
     }
     super.applyTransformState(state);
@@ -96,6 +132,7 @@ export class CircleEntity extends BaseEntity {
       baseStrokeWidth: baseWidth,
       centerPt: centerPt.clone(),
       radius,
+      rotationAngle: 0,
       origStrokeWidth: initialWidth,
       origStrokeColor: defaultColor,
       origFillColor: null
@@ -138,6 +175,16 @@ export class CircleEntity extends BaseEntity {
     this.paperItem.data.radius = val;
   }
 
+  get rotationAngle() {
+    return Number.isFinite(this.data?.rotationAngle) ? this.data.rotationAngle : 0;
+  }
+
+  set rotationAngle(val) {
+    if (!this.paperItem || !Number.isFinite(val)) return;
+    const norm = ((val % 360) + 360) % 360;
+    this.paperItem.data.rotationAngle = norm;
+  }
+
   get diameter() {
     return this.radius * 2;
   }
@@ -178,20 +225,38 @@ export class CircleEntity extends BaseEntity {
     if (!this.paperItem || typeof angle !== 'number' || !this.center) return;
     const pivot = center || this.center;
     this.center = this.center.rotate(angle, pivot);
+    this.rotationAngle = this.rotationAngle + angle;
+  }
+
+  static _resolveCursorForAngle(angleDeg) {
+    const norm = ((angleDeg % 180) + 180) % 180;
+    if (norm < 22.5 || norm >= 157.5) return 'ew-resize';
+    if (norm < 67.5) return 'nwse-resize';
+    if (norm < 112.5) return 'ns-resize';
+    return 'nesw-resize';
   }
 
   getGrips() {
     const c = this.center;
-    const quads = this.getQuadrants();
-    if (!c || !quads) return { grips: [], outlineSegments: [] };
+    const r = this.radius;
+    if (!c || !Number.isFinite(r)) return { grips: [], outlineSegments: [] };
+
+    const PointCtor = this.paper?.Point || c.constructor;
+    const rot = this.rotationAngle;
+    const cardinalGrips = CARDINAL_GRIP_SPECS.map(({ id, offsetDeg }) => {
+      const angleDeg = rot + offsetDeg;
+      const rad = angleDeg * DEG_TO_RAD;
+      return {
+        id,
+        point: new PointCtor(c.x + r * Math.cos(rad), c.y + r * Math.sin(rad)),
+        cursor: CircleEntity._resolveCursorForAngle(angleDeg)
+      };
+    });
 
     return {
       grips: [
         { id: 'center', point: c.clone(), cursor: 'move' },
-        { id: 'n', point: quads.n, cursor: 'ns-resize' },
-        { id: 's', point: quads.s, cursor: 'ns-resize' },
-        { id: 'e', point: quads.e, cursor: 'ew-resize' },
-        { id: 'w', point: quads.w, cursor: 'ew-resize' }
+        ...cardinalGrips
       ],
       outlineSegments: []
     };
@@ -201,11 +266,12 @@ export class CircleEntity extends BaseEntity {
     super.startTransform();
     this._initialCircleState = {
       center: this.center ? this.center.clone() : null,
-      radius: this.radius
+      radius: this.radius,
+      rotationAngle: this.rotationAngle
     };
   }
 
-  onGripDrag(gripId, currentPt, _startPt, _options = {}) {
+  onGripDrag(gripId, currentPt, _startPt, options = {}) {
     if (!this.paperItem || !currentPt || !this._initialCircleState) return;
 
     if (gripId === 'center') {
@@ -213,10 +279,65 @@ export class CircleEntity extends BaseEntity {
       return;
     }
 
-    if (['n', 's', 'e', 'w'].includes(gripId)) {
-      const anchorCenter = this._initialCircleState.center || this.center;
-      const nextRadius = Math.max(CircleEntity.MIN_RADIUS, currentPt.getDistance(anchorCenter));
-      this.radius = nextRadius;
+    const spec = CARDINAL_GRIP_SPECS.find((s) => s.id === gripId);
+    if (!spec) return;
+
+    const anchorCenter = this._initialCircleState.center || this.center;
+    const initialRadius = this._initialCircleState.radius || this.radius;
+    const initialRot = Number.isFinite(this._initialCircleState.rotationAngle)
+      ? this._initialCircleState.rotationAngle
+      : this.rotationAngle;
+
+    // 1. Ctrl / Cmd: ancla en el grip opuesto y restringe sobre la recta grip opuesto <-> centro
+    if (options.isCtrlPressed) {
+      const rad = (initialRot + spec.offsetDeg) * DEG_TO_RAD;
+      const PointCtor = this.paper?.Point || currentPt.constructor;
+      const axisDir = new PointCtor(Math.cos(rad), Math.sin(rad));
+      const oppositeAnchor = anchorCenter.subtract(axisDir.multiply(initialRadius));
+      const projectedDiameter = currentPt.subtract(oppositeAnchor).dot(axisDir);
+
+      this.rotationAngle = initialRot;
+      if (projectedDiameter >= 0) {
+        const nextRadius = Math.max(CircleEntity.MIN_RADIUS, projectedDiameter * 0.5);
+        this.radius = nextRadius;
+        this.center = oppositeAnchor.add(axisDir.multiply(nextRadius));
+      } else {
+        const nextRadius = Math.max(CircleEntity.MIN_RADIUS, -projectedDiameter * 0.5);
+        this.radius = nextRadius;
+        this.center = oppositeAnchor.subtract(axisDir.multiply(nextRadius));
+      }
+      return;
+    }
+
+    const radialVec = currentPt.subtract(anchorCenter);
+
+    // 2. Shift: ortogonal respecto a los ejes locales del círculo con centro fijo
+    if (options.isShiftPressed) {
+      const PointCtor = this.paper?.Point || currentPt.constructor;
+      const mainRad = (initialRot + spec.offsetDeg) * DEG_TO_RAD;
+      const mainDir = new PointCtor(Math.cos(mainRad), Math.sin(mainRad));
+      const perpDir = new PointCtor(-mainDir.y, mainDir.x);
+
+      const projMain = radialVec.dot(mainDir);
+      const projPerp = radialVec.dot(perpDir);
+
+      this.center = anchorCenter;
+      if (Math.abs(projMain) >= Math.abs(projPerp)) {
+        this.radius = Math.max(CircleEntity.MIN_RADIUS, Math.abs(projMain));
+        this.rotationAngle = projMain >= 0 ? initialRot : initialRot + 180;
+      } else {
+        this.radius = Math.max(CircleEntity.MIN_RADIUS, Math.abs(projPerp));
+        this.rotationAngle = projPerp >= 0 ? initialRot + 90 : initialRot - 90;
+      }
+      return;
+    }
+
+    // 3. Libre: centro fijo, radio y orientación siguen libremente al cursor
+    this.center = anchorCenter;
+    this.radius = Math.max(CircleEntity.MIN_RADIUS, radialVec.length);
+    if (radialVec.length > 1e-6) {
+      const cursorAngleDeg = Math.atan2(radialVec.y, radialVec.x) * (180 / Math.PI);
+      this.rotationAngle = cursorAngleDeg - spec.offsetDeg;
     }
   }
 
@@ -233,6 +354,9 @@ export class CircleEntity extends BaseEntity {
       if (Number.isFinite(this._initialCircleState.radius)) {
         this.radius = this._initialCircleState.radius;
       }
+      if (Number.isFinite(this._initialCircleState.rotationAngle)) {
+        this.rotationAngle = this._initialCircleState.rotationAngle;
+      }
     }
     super.cancelTransform();
     this._initialCircleState = null;
@@ -244,7 +368,8 @@ export class CircleEntity extends BaseEntity {
     return {
       ...base,
       center: c ? { x: c.x, y: c.y } : null,
-      radius: this.radius
+      radius: this.radius,
+      rotationAngle: this.rotationAngle
     };
   }
 }

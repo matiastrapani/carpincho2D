@@ -43,6 +43,10 @@ export class BaseEntity {
     return Array.isArray(this.paperItem.segments) && this.paperItem.segments.length >= 2;
   }
 
+  hasParametricGrips() {
+    return Boolean(this.data?.controller);
+  }
+
   getEditModeSummary() {
     const label = this.name || 'Entidad';
     if (Array.isArray(this.paperItem?.segments) && !this.data?.controller) {
@@ -240,6 +244,7 @@ export class BaseEntity {
   getInitialTransformState() {
     if (!this._initialTransformState) return null;
     return {
+      ...this._initialTransformState,
       position: this._initialTransformState.position ? this._initialTransformState.position.clone() : null,
       matrix: this._initialTransformState.matrix ? this._initialTransformState.matrix.clone() : null
     };

@@ -4,6 +4,7 @@
  */
 
 import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import {
   EPS,
   resolvePaperScope,
@@ -28,21 +29,38 @@ export class CircleTangentSolver {
       if (ent.data?.isImageEntity || (paperLib.Raster && ent instanceof paperLib.Raster)) continue;
       if (layerManager && !layerManager.isEntityInteractive(ent)) continue;
 
-      if (ent.data?.isCircleEntity) {
-        const center = ent.position;
+      if (ent.data?.isCircleEntity || ent.data?.isArcEntity) {
+        const center = resolveCircleCenter(ent);
         const radius = getCircleRadius(ent);
-        if (radius <= EPS) continue;
+        if (!center || radius <= EPS) continue;
 
+        const isArc = Boolean(ent.data?.isArcEntity);
         const vec = point.subtract(center);
         const distFromCenter = vec.length;
-        const distToEdge = Math.abs(distFromCenter - radius);
+        const angle = distFromCenter > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
+        const radialPt = new paperLib.Point(
+          center.x + radius * Math.cos(angle),
+          center.y + radius * Math.sin(angle)
+        );
+
+        let snapPt = radialPt;
+        let distToEdge = Math.abs(distFromCenter - radius);
+
+        if (isArc && !isPointOnArc(ent, radialPt)) {
+          const keys = getArcKeyPoints(paperLib, ent);
+          if (!keys) continue;
+          const dStart = point.getDistance(keys.startPoint);
+          const dEnd = point.getDistance(keys.endPoint);
+          if (dStart <= dEnd) {
+            snapPt = keys.startPoint;
+            distToEdge = dStart;
+          } else {
+            snapPt = keys.endPoint;
+            distToEdge = dEnd;
+          }
+        }
 
         if (distToEdge <= bestDist) {
-          const angle = distFromCenter > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
-          const snapPt = new paperLib.Point(
-            center.x + radius * Math.cos(angle),
-            center.y + radius * Math.sin(angle)
-          );
           bestDist = distToEdge;
           bestHit = { entity: ent, kind: 'circle', point: snapPt, curveIndex: 0 };
         }

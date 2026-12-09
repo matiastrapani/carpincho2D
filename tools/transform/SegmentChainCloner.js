@@ -113,6 +113,35 @@ export class SegmentChainCloner {
       .filter(Boolean);
     const fullPaperSet = new Set(rawEntities.map((e) => e?.paperItem || e).filter(Boolean));
 
+    const editingPaperSet = new Set(
+      (this.service.editingEntities || []).map((e) => e?.paperItem || e).filter(Boolean)
+    );
+    const parametricGripTargets = [];
+    const gripsByPaper = new Map();
+    (this.service.selectedParametricGrips || []).forEach((entry) => {
+      const domain = entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity;
+      const paperItem = domain?.paperItem;
+      const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
+      if (!domain || !isCircular || !paperItem || fullPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
+      if (!this.selectionPhase._isEntityAllowed(domain)) return;
+      if (!gripsByPaper.has(paperItem)) {
+        gripsByPaper.set(paperItem, { domain, paperItem, gripIds: new Set() });
+      }
+      if (entry.gripId) gripsByPaper.get(paperItem).gripIds.add(entry.gripId);
+    });
+
+    gripsByPaper.forEach(({ domain, paperItem, gripIds }) => {
+      const ids = Array.from(gripIds);
+      if (ids.length === 0) return;
+      if (ids.length >= 2 || ids.includes('center')) {
+        rawEntities.push(domain);
+        entities.push(domain);
+        fullPaperSet.add(paperItem);
+      } else {
+        parametricGripTargets.push({ entity: domain, domain, paperItem, gripId: ids[0] });
+      }
+    });
+
     const usedSegmentsSet = new Set();
     const segmentChains = [];
     const paperInst = this.paper;
@@ -149,7 +178,7 @@ export class SegmentChainCloner {
     const looseCount = looseNodes + looseHandles;
 
     const hasCopyableTarget = rawEntities.length > 0 || segmentChains.length > 0;
-    const hasAnyTarget = hasCopyableTarget || validSegments.length > 0 || validHandles.length > 0;
+    const hasAnyTarget = hasCopyableTarget || validSegments.length > 0 || validHandles.length > 0 || parametricGripTargets.length > 0;
 
     return {
       entities,
@@ -158,6 +187,7 @@ export class SegmentChainCloner {
       allSelectedHandles,
       validSegments,
       validHandles,
+      parametricGripTargets,
       looseCount,
       hasCopyableTarget,
       hasAnyTarget
