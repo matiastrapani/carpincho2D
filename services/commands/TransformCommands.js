@@ -128,8 +128,13 @@ export class MoveCommand {
       this.moveData.items.forEach((item) => {
         const paperItem = this._resolvePaperItem(item.entity);
         if (!paperItem) return;
+        const domain = this._resolveDomainEntity(paperItem);
+        const isParametricCircular = Boolean(
+          domain?.type === 'circle' || domain?.type === 'arc' ||
+          paperItem.data?.isCircleEntity || paperItem.data?.isArcEntity
+        );
 
-        if (item.isPath && item.initialSegments && item.finalSegments) {
+        if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
           const segments = useFinal ? item.finalSegments : item.initialSegments;
           paperItem.segments.forEach((seg, idx) => {
             if (segments[idx]) {
@@ -140,7 +145,6 @@ export class MoveCommand {
           });
         } else {
           const pos = useFinal ? item.finalPos : item.initialPos;
-          const domain = this._resolveDomainEntity(paperItem);
           if (pos) {
             if (domain) {
               domain.position = pos;
@@ -162,8 +166,13 @@ export class MoveCommand {
     (this.moveData.entities || []).forEach((item) => {
       const paperItem = this._resolvePaperItem(item.entity);
       if (!paperItem) return;
+      const domain = this._resolveDomainEntity(paperItem);
+      const isParametricCircular = Boolean(
+        domain?.type === 'circle' || domain?.type === 'arc' ||
+        paperItem.data?.isCircleEntity || paperItem.data?.isArcEntity
+      );
 
-      if (item.isPath && item.initialSegments && item.finalSegments) {
+      if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
         const segments = useFinal ? item.finalSegments : item.initialSegments;
         paperItem.segments.forEach((seg, idx) => {
           if (segments[idx]) {
@@ -174,7 +183,6 @@ export class MoveCommand {
         });
       } else {
         const pos = useFinal ? item.finalPos : item.initialPos;
-        const domain = this._resolveDomainEntity(paperItem);
         if (pos) {
           if (domain) {
             domain.position = pos;

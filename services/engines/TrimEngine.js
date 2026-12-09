@@ -12,7 +12,9 @@ import {
 } from './CircleIntersectionMath.js';
 import {
   extractTrimRemainingPaths,
-  extractBoxTrimRemainingPaths
+  extractBoxTrimRemainingPaths,
+  extractCircularTrimArcs,
+  extractBoxCircularTrimArcs
 } from './TrimSliceHelper.js';
 
 export class TrimEngine {
@@ -63,7 +65,11 @@ export class TrimEngine {
       (entry) => this._resolvePaperItem(entry) === targetItem || (targetDomain && entry === targetDomain)
     );
 
-    const remainingPaths = extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
+    const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+      Boolean(targetItem.data?.isCircleEntity || targetItem.data?.isArcEntity);
+    const remainingPaths = isCircularTarget
+      ? extractCircularTrimArcs(p, targetItem, cuts, clickLoc.point)
+      : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
     if (remainingPaths.length === 0) return;
 
     const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
@@ -113,12 +119,16 @@ export class TrimEngine {
       if (cuts.length === 0) return;
       if (targetPath.closed && cuts.length < 2) return;
 
-      const remainingPaths = extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
+      const targetDomain = this._resolveDomainEntity(targetPath);
+      const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+        Boolean(targetPath.data?.isCircleEntity || targetPath.data?.isArcEntity);
+      const remainingPaths = isCircularTarget
+        ? extractBoxCircularTrimArcs(p, targetPath, cuts, boxBounds, isWindowSelection)
+        : extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
       if (remainingPaths === null) return;
 
       const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);
       const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetPath);
-      const targetDomain = this._resolveDomainEntity(targetPath);
       const origIdx = this.service.entities.findIndex(
         (entry) => this._resolvePaperItem(entry) === targetPath || (targetDomain && entry === targetDomain)
       );
@@ -182,6 +192,10 @@ export class TrimEngine {
     delete origData.isCircleEntity;
     delete origData.centerPt;
     delete origData.radius;
+    delete origData.isArcEntity;
+    delete origData.startAngle;
+    delete origData.endAngle;
+    delete origData.anticlockwise;
 
     const fallbackColor = CAD_THEME.properties.customFallbackColor;
     const resolvedOrigColor = this.service.runtime?.propertyManager
@@ -189,11 +203,25 @@ export class TrimEngine {
       : (origData.origStrokeColor || targetPath.strokeColor || fallbackColor);
     const origStrokeWidth = origData.origStrokeWidth || targetPath.strokeWidth || 2;
     const layerId = String(origData.layerId || DEFAULT_LAYER_ID);
-    const baseName = String(targetPath.name || origData.name || 'Entidad').trim() || 'Entidad';
+    const rawBaseName = String(targetPath.name || origData.name || 'Entidad').trim() || 'Entidad';
+    const baseName = targetPath.data?.isCircleEntity ? 'Arco' : rawBaseName;
 
-    return remainingPaths.map((segPath) => {
+    return remainingPaths.map((segEntry) => {
+      const isArcDomain = Boolean(segEntry?.paperItem && segEntry.type === 'arc');
+      const segPath = segEntry?.paperItem || segEntry;
       const nextName = this._resolveUniqueTrimName(baseName, targetPath, reservedNames);
-      segPath.data = { ...origData };
+      const arcData = isArcDomain
+        ? {
+            entity: segEntry,
+            isArcEntity: true,
+            centerPt: segPath.data.centerPt,
+            radius: segPath.data.radius,
+            startAngle: segPath.data.startAngle,
+            endAngle: segPath.data.endAngle,
+            anticlockwise: segPath.data.anticlockwise
+          }
+        : {};
+      segPath.data = { ...origData, ...arcData };
       segPath.name = nextName;
       segPath.data.name = nextName;
       segPath.strokeColor = resolvedOrigColor;
@@ -201,7 +229,7 @@ export class TrimEngine {
       segPath.closed = false;
       segPath.data.layerId = layerId;
 
-      return this.service._resolveDomainEntity?.(segPath) || segPath;
+      return isArcDomain ? segEntry : (this.service._resolveDomainEntity?.(segPath) || segPath);
     });
   }
 
@@ -246,7 +274,8 @@ export class TrimEngine {
     const TJUNCTION_TOL = 1e-3;
     const totalLen = targetPath.length;
     const targetDomain = this._resolveDomainEntity(targetPath);
-    const isCircleTarget = targetDomain?.type === 'circle' || Boolean(targetPath.data?.isCircleEntity);
+    const isCircleTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+      Boolean(targetPath.data?.isCircleEntity || targetPath.data?.isArcEntity);
     const rawCuts = [];
 
     boundariesList.forEach((rawBoundary) => {
@@ -277,7 +306,8 @@ export class TrimEngine {
       }
 
       const boundaryDomain = this._resolveDomainEntity(boundary);
-      const isCircleBoundary = boundaryDomain?.type === 'circle' || Boolean(boundary.data?.isCircleEntity);
+      const isCircleBoundary = boundaryDomain?.type === 'circle' || boundaryDomain?.type === 'arc' ||
+        Boolean(boundary.data?.isCircleEntity || boundary.data?.isArcEntity);
       if (isCircleTarget || isCircleBoundary) {
         const exactPts = (isCircleTarget && isCircleBoundary)
           ? intersectCircleCircle(p, targetPath, boundary)
@@ -291,7 +321,7 @@ export class TrimEngine {
         });
 
         if (isCircleTarget && !boundary.closed && boundary.segments?.length >= 2) {
-          const center = targetDomain?.center || targetPath.position;
+          const center = targetDomain?.center || targetPath.data?.centerPt || targetPath.position;
           const radius = targetDomain?.radius || targetPath.data?.radius || (targetPath.bounds.width / 2);
           [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
             const radialVec = endPt.subtract(center);

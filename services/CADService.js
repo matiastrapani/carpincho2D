@@ -336,6 +336,10 @@ export class CADService {
     return this.entityFactory.createCircleEntity(centerPt, radius, isDynamic, baseWidth);
   }
 
+  createArcEntity(centerPt, radius, startAngle, endAngle, options = {}) {
+    return this.entityFactory.createArcEntity(centerPt, radius, startAngle, endAngle, options);
+  }
+
   createRectangleEntity(fromPt, toPt, options = {}) {
     return this.entityFactory.createRectangleEntity(fromPt, toPt, options);
   }

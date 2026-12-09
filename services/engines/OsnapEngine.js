@@ -159,20 +159,24 @@ export class OsnapEngine {
           const selfPaperItem = this._resolvePaperItem(selfEndpointEntity);
           const selfDomain = this._resolveDomainEntity(selfPaperItem);
 
-          if (snapFilters.endpoint && selfPaperItem.segments?.length > 0) {
-            selfPaperItem.segments.forEach((seg) => {
-              if (isSelfPoint(seg.point)) return;
-              const dist = seg.point.getDistance(mousePoint);
-              if (dist <= snapRadius) {
-                candidatePoints.push({
-                  point: seg.point.clone(),
-                  type: 'endpoint',
-                  entity: selfPaperItem,
-                  dist,
-                  priority: 1
-                });
-              }
-            });
+          if (snapFilters.endpoint) {
+            if (selfDomain?.type === 'arc') {
+              [selfDomain.startPoint, selfDomain.endPoint].filter(Boolean).forEach((ep) => {
+                if (isSelfPoint(ep)) return;
+                const dist = ep.getDistance(mousePoint);
+                if (dist <= snapRadius) {
+                  candidatePoints.push({ point: ep.clone(), type: 'endpoint', entity: selfPaperItem, dist, priority: 1 });
+                }
+              });
+            } else if (selfPaperItem.segments?.length > 0) {
+              selfPaperItem.segments.forEach((seg) => {
+                if (isSelfPoint(seg.point)) return;
+                const dist = seg.point.getDistance(mousePoint);
+                if (dist <= snapRadius) {
+                  candidatePoints.push({ point: seg.point.clone(), type: 'endpoint', entity: selfPaperItem, dist, priority: 1 });
+                }
+              });
+            }
           }
 
           if (snapFilters.quadrant) {
@@ -315,7 +319,7 @@ export class OsnapEngine {
       if (!isValidSnapEntity(ent) || !canEvaluate(ent)) continue;
 
       const domainType = ent.data?.entity?.type;
-      if (domainType === 'circle' || ent.data?.isCircleEntity) {
+      if (domainType === 'circle' || ent.data?.isCircleEntity || domainType === 'arc' || ent.data?.isArcEntity) {
         circleTargets.push(ent);
       } else if (domainType === 'point' || ent.data?.isPointEntity) {
         pointTargets.push(ent);
@@ -332,7 +336,9 @@ export class OsnapEngine {
       activePaperItem instanceof p.Path &&
       activePaperItem.segments?.length > 0 &&
       activePaperItem.data?.entity?.type !== 'circle' &&
-      !activePaperItem.data?.isCircleEntity
+      !activePaperItem.data?.isCircleEntity &&
+      activePaperItem.data?.entity?.type !== 'arc' &&
+      !activePaperItem.data?.isArcEntity
     ) {
       if (!activePaperItem.clipMask && !snapTargets.includes(activePaperItem)) {
         snapTargets.push(activePaperItem);

@@ -2,6 +2,11 @@
  * services/engines/ExtendMath.js - Matemática geométrica y extrapolación de curvas Bézier para ExtendTool
  */
 
+import { ArcEntity } from '../../entities/ArcEntity.js';
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
 export function extrapolateCubicBezier(p0, p1, p2, p3, k) {
   const p0Prime = { x: p0.x, y: p0.y };
   const p1Prime = {
@@ -272,4 +277,129 @@ export function resolveExtendPreviewStyle(baseStyle, entity, { propertyManager, 
     : (entity.data?.origOpacity !== undefined ? Number(entity.data.origOpacity) : baseStyle.opacity);
 
   return { ...baseStyle, color, opacity };
+}
+
+export function computeArcExtendInfo(paperInst, arcPath, clickPt) {
+  if (!arcPath?.data?.isArcEntity) return null;
+  const { centerPt, radius, startAngle = 0, endAngle = 90, anticlockwise = false } = arcPath.data;
+  if (!centerPt || !Number.isFinite(radius) || radius < ArcEntity.MIN_RADIUS) return null;
+
+  const startPt = ArcEntity._pointOnCircle(centerPt, radius, startAngle, paperInst.Point);
+  const endPt = ArcEntity._pointOnCircle(centerPt, radius, endAngle, paperInst.Point);
+  const nearestLoc = arcPath.getNearestLocation(clickPt);
+  const isStart = (nearestLoc && arcPath.length > 0)
+    ? nearestLoc.offset < (arcPath.length * 0.5)
+    : startPt.getDistance(clickPt) < endPt.getDistance(clickPt);
+
+  return {
+    path: arcPath,
+    isArc: true,
+    isStart,
+    startPt,
+    endPt,
+    initialArcState: {
+      center: centerPt.clone(),
+      radius,
+      startAngle,
+      endAngle,
+      anticlockwise: Boolean(anticlockwise)
+    }
+  };
+}
+
+function buildArcExtensionState(initialArcState, isStart, deltaDeg) {
+  const { center, radius, startAngle, endAngle, anticlockwise } = initialArcState;
+  const initialSweep = ArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
+  const remainingGap = Math.max(0, 360 - initialSweep);
+
+  if (deltaDeg <= 1e-4) {
+    return {
+      ...initialArcState,
+      deltaDeg: 0,
+      arcDeltaLength: 0,
+      closesToCircle: false
+    };
+  }
+
+  if (deltaDeg >= remainingGap - 1e-3) {
+    return {
+      center: center.clone(),
+      radius,
+      startAngle: 0,
+      endAngle: 360,
+      anticlockwise,
+      deltaDeg: remainingGap,
+      arcDeltaLength: radius * (remainingGap * DEG_TO_RAD),
+      closesToCircle: true
+    };
+  }
+
+  const nextStart = isStart
+    ? ArcEntity.normalizeAngle(anticlockwise ? (startAngle + deltaDeg) : (startAngle - deltaDeg))
+    : startAngle;
+  const nextEnd = !isStart
+    ? ArcEntity.normalizeAngle(anticlockwise ? (endAngle - deltaDeg) : (endAngle + deltaDeg))
+    : endAngle;
+
+  return {
+    center: center.clone(),
+    radius,
+    startAngle: nextStart,
+    endAngle: nextEnd,
+    anticlockwise,
+    deltaDeg,
+    arcDeltaLength: radius * (deltaDeg * DEG_TO_RAD),
+    closesToCircle: false
+  };
+}
+
+export function computeArcExtensionFromCursor(extendInfo, rawPoint) {
+  const { initialArcState, isStart } = extendInfo;
+  const { center, startAngle, endAngle, anticlockwise } = initialArcState;
+  const vec = rawPoint.subtract(center);
+  if (vec.length <= 1e-6) {
+    return buildArcExtensionState(initialArcState, isStart, 0);
+  }
+
+  const cursorAngle = ArcEntity.normalizeAngle(Math.atan2(vec.y, vec.x) * RAD_TO_DEG);
+  const initialSweep = ArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
+  const remainingGap = Math.max(0, 360 - initialSweep);
+
+  const rawDelta = isStart
+    ? ArcEntity.computeSweep(startAngle, cursorAngle, !anticlockwise)
+    : ArcEntity.computeSweep(endAngle, cursorAngle, anticlockwise);
+
+  if (rawDelta >= remainingGap - 0.5 && rawDelta <= remainingGap + 45) {
+    return buildArcExtensionState(initialArcState, isStart, remainingGap);
+  }
+  if (rawDelta > remainingGap + 45) {
+    return buildArcExtensionState(initialArcState, isStart, 0);
+  }
+  return buildArcExtensionState(initialArcState, isStart, rawDelta);
+}
+
+export function computeArcExtensionByDistance(extendInfo, arcDistance) {
+  const { initialArcState, isStart } = extendInfo;
+  const deltaDeg = (Math.max(0, arcDistance) / initialArcState.radius) * RAD_TO_DEG;
+  return buildArcExtensionState(initialArcState, isStart, deltaDeg);
+}
+
+export function applyArcExtensionGeometry(paperInst, arcPath, nextState) {
+  if (!arcPath || !nextState) return;
+  const { center, radius, startAngle, endAngle, anticlockwise, closesToCircle } = nextState;
+  if (closesToCircle) {
+    const tempCircle = new paperInst.Path.Circle({ center, radius, insert: false });
+    arcPath.segments = tempCircle.segments;
+    arcPath.closed = true;
+    tempCircle.remove();
+    return;
+  }
+  const midAngle = ArcEntity.computeMidAngle(startAngle, endAngle, anticlockwise);
+  const from = ArcEntity._pointOnCircle(center, radius, startAngle, paperInst.Point);
+  const through = ArcEntity._pointOnCircle(center, radius, midAngle, paperInst.Point);
+  const to = ArcEntity._pointOnCircle(center, radius, endAngle, paperInst.Point);
+  const tempArc = new paperInst.Path.Arc({ from, through, to, insert: false });
+  arcPath.closed = false;
+  arcPath.segments = tempArc.segments;
+  tempArc.remove();
 }

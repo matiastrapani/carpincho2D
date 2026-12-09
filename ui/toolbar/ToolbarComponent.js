@@ -69,12 +69,12 @@ const TOOLBAR_ENTRIES = [
     ]
   },
   {
-    id: 'btnArcGroup', defaultTool: 'arc', tooltip: 'Arco', icon: 'custom:arco', disabled: true,
+    id: 'btnArcGroup', defaultTool: 'arc', tooltip: 'Arco', icon: 'custom:arco', iconId: 'currentArcIcon',
     items: [
-      { tool: 'arc', icon: 'custom:arco', title: 'Arco por centro', subtitle: 'Centro, inicio y fin', disabled: true },
-      { tool: 'arc_3pt', icon: 'custom:arco3p', title: 'Arco por 3 puntos', subtitle: 'Inicio, fin y punto en arco', disabled: true },
-      { tool: 'arc_semicircle', icon: 'custom:semicirculo', title: 'Semicircunferencia (2 puntos)', subtitle: 'Arco por extremos del diámetro', disabled: true },
-      { tool: 'arc_tangent', icon: 'custom:arcotangente', title: 'Arco por tangente', subtitle: 'Inicio, fin y dirección tangente', disabled: true }
+      { tool: 'arc', icon: 'custom:arco', title: 'Arco por centro', subtitle: 'Centro, inicio y fin' },
+      { tool: 'arc_3pt', icon: 'custom:arco3p', title: 'Arco por 3 puntos', subtitle: 'Inicio, fin y punto en arco' },
+      { tool: 'arc_semicircle', icon: 'custom:semicirculo', title: 'Semicircunferencia (2 puntos)', subtitle: 'Arco por extremos del diámetro' },
+      { tool: 'arc_tangent', icon: 'custom:arcotangente', title: 'Arco por tangente', subtitle: 'Inicio, fin y dirección tangente' }
     ]
   },
   {

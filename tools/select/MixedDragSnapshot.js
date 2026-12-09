@@ -61,16 +61,23 @@ export class MixedDragSnapshot {
     this.entitiesStart = (this.service.selectedEntities || [])
       .filter((ent) => !excludedSet.has(ent?.paperItem || ent))
       .map((ent) => {
-      const isPoint = isPointEntityItem(ent);
-      const isPath = Boolean(paperInst && ent instanceof paperInst.Path && !isPoint);
+      const paperItem = ent?.paperItem || ent;
+      const domain = this.service._resolveDomainEntity?.(paperItem) || (ent?.paperItem ? ent : null);
+      const isPoint = isPointEntityItem(paperItem);
+      const isParametricCircular = Boolean(
+        domain?.type === 'circle' || domain?.type === 'arc' ||
+        paperItem?.data?.isCircleEntity || paperItem?.data?.isArcEntity
+      );
+      const isPath = Boolean(paperInst && paperItem instanceof paperInst.Path && !isPoint && !isParametricCircular);
       return {
-        entity: ent,
+        entity: domain || ent,
+        paperItem,
         isPath,
         initialPos: isPoint
-          ? (ent.bounds ? ent.bounds.center.clone() : ent.position.clone())
-          : ent.position.clone(),
+          ? (paperItem.bounds ? paperItem.bounds.center.clone() : paperItem.position.clone())
+          : (domain ? domain.position.clone() : paperItem.position.clone()),
         initialSegments: isPath
-          ? ent.segments.map((s) => ({
+          ? paperItem.segments.map((s) => ({
               point: s.point.clone(),
               handleIn: s.handleIn.clone(),
               handleOut: s.handleOut.clone()
@@ -120,7 +127,7 @@ export class MixedDragSnapshot {
   getIgnoreContext() {
     const movedEntities = Array.from(
       new Set([
-        ...(this.entitiesStart || []).map((i) => i.entity).filter(Boolean),
+        ...(this.entitiesStart || []).map((i) => i.paperItem || i.entity?.paperItem || i.entity).filter(Boolean),
         ...(this.extraIgnoreEntities || [])
       ])
     );
@@ -151,8 +158,9 @@ export class MixedDragSnapshot {
   applyDelta(globalDelta) {
     (this.entitiesStart || []).forEach((item) => {
       if (!item.entity) return;
-      if (item.isPath && item.initialSegments) {
-        item.entity.segments.forEach((seg, idx) => {
+      const paperItem = item.paperItem || item.entity?.paperItem || item.entity;
+      if (item.isPath && item.initialSegments && Array.isArray(paperItem?.segments)) {
+        paperItem.segments.forEach((seg, idx) => {
           if (item.initialSegments[idx]) {
             seg.point = item.initialSegments[idx].point.add(globalDelta);
           }
@@ -186,8 +194,9 @@ export class MixedDragSnapshot {
   restore() {
     (this.entitiesStart || []).forEach((item) => {
       if (!item.entity) return;
-      if (item.isPath && item.initialSegments) {
-        item.entity.segments.forEach((seg, idx) => {
+      const paperItem = item.paperItem || item.entity?.paperItem || item.entity;
+      if (item.isPath && item.initialSegments && Array.isArray(paperItem?.segments)) {
+        paperItem.segments.forEach((seg, idx) => {
           const initSeg = item.initialSegments[idx];
           if (initSeg) {
             seg.point = initSeg.point.clone();
@@ -219,14 +228,15 @@ export class MixedDragSnapshot {
     const entitiesData = (this.entitiesStart || [])
       .filter((i) => i.entity)
       .map((item) => {
+        const paperItem = item.paperItem || item.entity?.paperItem || item.entity;
         const isPath = item.isPath;
         const finalPos = isPath
           ? null
-          : isPointEntityItem(item.entity)
-            ? item.entity.bounds.center.clone()
+          : isPointEntityItem(paperItem)
+            ? paperItem.bounds.center.clone()
             : item.entity.position.clone();
-        const finalSegments = isPath
-          ? item.entity.segments.map((s) => ({
+        const finalSegments = isPath && Array.isArray(paperItem?.segments)
+          ? paperItem.segments.map((s) => ({
               point: s.point.clone(),
               handleIn: s.handleIn.clone(),
               handleOut: s.handleOut.clone()

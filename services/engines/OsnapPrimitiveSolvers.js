@@ -3,6 +3,13 @@
  * (Círculos, Puntos y Contornos de Rasters) sin dependencias globales.
  */
 
+import {
+  resolveCircleCenter,
+  isAngleOnArc,
+  isPointOnArc,
+  getArcKeyPoints
+} from './CircleIntersectionMath.js';
+
 const rasterContourCache = new WeakMap();
 
 function requirePaper(paperInst, caller) {
@@ -90,16 +97,40 @@ export function collectPrimitiveOsnapCandidates({
   const candidates = [];
 
   circleTargets.forEach((circle) => {
-    const center = circle.position.clone();
+    const rawCenter = resolveCircleCenter(circle);
+    if (!rawCenter) return;
+    const center = rawCenter.clone();
     const radius = getCircleRadius(circle);
+    const isArc = Boolean(circle.data?.isArcEntity);
+
+    if (isArc) {
+      const keys = getArcKeyPoints(p, circle);
+      if (keys) {
+        if (snapFilters.endpoint) {
+          [keys.startPoint, keys.endPoint].forEach((ep) => {
+            const dist = ep.getDistance(mousePoint);
+            if (!isSelfPoint(ep) && dist <= snapRadius) {
+              candidates.push({ point: ep, type: 'endpoint', entity: circle, dist, priority: 1 });
+            }
+          });
+        }
+        if (snapFilters.midpoint) {
+          const dist = keys.midPoint.getDistance(mousePoint);
+          if (!isSelfPoint(keys.midPoint) && dist <= snapRadius) {
+            candidates.push({ point: keys.midPoint, type: 'midpoint', entity: circle, dist, priority: 2 });
+          }
+        }
+      }
+    }
 
     if (snapFilters.quadrant) {
       [
-        center.add(new p.Point(radius, 0)),
-        center.add(new p.Point(0, -radius)),
-        center.add(new p.Point(-radius, 0)),
-        center.add(new p.Point(0, radius))
-      ].forEach((qPt) => {
+        { pt: center.add(new p.Point(radius, 0)), angle: 0 },
+        { pt: center.add(new p.Point(0, -radius)), angle: -90 },
+        { pt: center.add(new p.Point(-radius, 0)), angle: 180 },
+        { pt: center.add(new p.Point(0, radius)), angle: 90 }
+      ].forEach(({ pt: qPt, angle }) => {
+        if (isArc && !isAngleOnArc(circle, angle)) return;
         const dist = qPt.getDistance(mousePoint);
         if (!isSelfPoint(qPt) && dist <= snapRadius) {
           candidates.push({ point: qPt, type: 'quadrant', entity: circle, dist, priority: 0 });
@@ -110,9 +141,10 @@ export function collectPrimitiveOsnapCandidates({
     if (snapFilters.center && !isSelfPoint(center)) {
       const distToCenter = center.getDistance(mousePoint);
       const distToEdge = Math.abs(distToCenter - radius);
+      const onEdgeArc = !isArc || isPointOnArc(circle, mousePoint);
       if (distToCenter <= snapRadius) {
         candidates.push({ point: center.clone(), type: 'center', entity: circle, dist: distToCenter, priority: 0 });
-      } else if (distToEdge <= snapRadius) {
+      } else if (distToEdge <= snapRadius && onEdgeArc) {
         candidates.push({ point: center.clone(), type: 'center', entity: circle, dist: distToEdge + (5 / zoom), priority: 1 });
       }
     }

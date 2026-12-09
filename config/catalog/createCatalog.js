@@ -417,6 +417,75 @@ export const CREATE_CATALOG = {
       noSolution: ({ radius }) => `No existe un círculo de radio ${radius} tangente a ambas entidades.`
     }
   },
+  arc: {
+    id: 'arc',
+    displayName: 'Arco',
+    aliases: ['ARCO', 'ARC', 'A'],
+    ui: { buttonId: 'btnArcGroup', iconId: 'currentArcIcon', iconName: 'custom:arco' },
+    prompts: {
+      center: 'Especifique el centro del arco',
+      centerStart: 'Especifique punto inicial del arco',
+      centerEnd: 'Especifique punto final del arco',
+      threePtFirst: 'Especifique primer punto del arco',
+      threePtSecond: 'Especifique segundo punto sobre el arco',
+      threePtThird: 'Especifique punto final del arco',
+      semiStart: 'Especifique primer extremo de la semicircunferencia',
+      semiEnd: 'Especifique segundo extremo de la semicircunferencia',
+      tanStart: 'Especifique punto inicial del arco',
+      tanEnd: 'Especifique punto final del arco',
+      tanDir: 'Especifique dirección tangente en el inicio'
+    },
+    options: {
+      centerMode: { key: 'C', label: 'Centro' },
+      threePtMode: { key: '3', label: '3Puntos' },
+      semicircleMode: { key: 'S', label: 'Semicírculo' },
+      tangentMode: { key: 'T', label: 'Tangente' },
+      flip: { key: 'I', label: 'Invertir' },
+      undo: { key: 'D', label: 'Deshacer' }
+    },
+    logs: {
+      created: ({ name, center, radius, angle }) =>
+        `${name} creado: Centro = (${center}), Radio = ${radius}, Ángulo = ${angle}°`,
+      modeChanged: ({ modeLabel }) => `Modo de arco: ${modeLabel}`,
+      undoPoint: ({ coords }) => `Deshacer: Punto ${coords}`,
+      samePoint: 'El punto coincide con el punto anterior.',
+      collinearPoints: 'Los tres puntos son colineales y no definen un arco.',
+      collinearTangent: 'La dirección tangente no puede ser colineal con la cuerda del arco.',
+      invalidSweep: 'El barrido angular del arco no puede ser nulo ni de 360°.'
+    }
+  },
+  arc_3pt: {
+    id: 'arc_3pt',
+    displayName: 'Arco por 3 puntos',
+    aliases: ['ARCO3P', 'ARC3P', 'A3P'],
+    ui: { buttonId: 'btnArcGroup', iconId: 'currentArcIcon', iconName: 'custom:arco3p' },
+    prompts: {
+      threePtFirst: 'Especifique primer punto del arco',
+      threePtSecond: 'Especifique segundo punto sobre el arco',
+      threePtThird: 'Especifique punto final del arco'
+    }
+  },
+  arc_semicircle: {
+    id: 'arc_semicircle',
+    displayName: 'Semicircunferencia',
+    aliases: ['SEMICIRCULO', 'SEMICIRCUNFERENCIA', 'SEMI'],
+    ui: { buttonId: 'btnArcGroup', iconId: 'currentArcIcon', iconName: 'custom:semicirculo' },
+    prompts: {
+      semiStart: 'Especifique primer extremo de la semicircunferencia',
+      semiEnd: 'Especifique segundo extremo de la semicircunferencia'
+    }
+  },
+  arc_tangent: {
+    id: 'arc_tangent',
+    displayName: 'Arco por tangente',
+    aliases: ['ARCOTANGENTE', 'ARCTAN', 'AT'],
+    ui: { buttonId: 'btnArcGroup', iconId: 'currentArcIcon', iconName: 'custom:arcotangente' },
+    prompts: {
+      tanStart: 'Especifique punto inicial del arco',
+      tanEnd: 'Especifique punto final del arco',
+      tanDir: 'Especifique dirección tangente en el inicio'
+    }
+  },
   rectangle: {
     id: 'rectangle',
     displayName: 'Rectángulo',

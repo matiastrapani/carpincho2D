@@ -15,6 +15,7 @@ import { RectangleTool } from '../tools/create/RectangleTool.js';
 import { CircleTool } from '../tools/create/CircleTool.js';
 import { Circle3TanTool } from '../tools/create/Circle3TanTool.js';
 import { CircleTtrTool } from '../tools/create/CircleTtrTool.js';
+import { ArcTool } from '../tools/create/ArcTool.js';
 import { SplineTool } from '../tools/curve/SplineTool.js';
 import { BezierTool } from '../tools/curve/BezierTool.js';
 import { PointTool } from '../tools/point/PointTool.js';
@@ -187,6 +188,11 @@ export class CADRuntime {
     this.toolManager.registerTool('circle_3pt', circleToolInstance);
     this.toolManager.registerTool('circle_3tan', new Circle3TanTool(this.service, this));
     this.toolManager.registerTool('circle_ttr', new CircleTtrTool(this.service, this));
+    const arcToolInstance = new ArcTool(this.service, this);
+    this.toolManager.registerTool('arc', arcToolInstance);
+    this.toolManager.registerTool('arc_3pt', arcToolInstance);
+    this.toolManager.registerTool('arc_semicircle', arcToolInstance);
+    this.toolManager.registerTool('arc_tangent', arcToolInstance);
 
     // Curvas Complejas
     this.toolManager.registerTool('spline', new SplineTool(this.service, this));

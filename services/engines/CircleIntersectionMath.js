@@ -10,8 +10,49 @@ function requirePaper(paperInst, caller) {
   return paperInst;
 }
 
+export function resolveCircleCenter(circle) {
+  return circle?.data?.centerPt || circle?.position || null;
+}
+
 function resolveCircleRadius(circle) {
   return circle?.data?.radius || ((circle?.bounds?.width || 0) / 2);
+}
+
+export function normalizeArcAngle(deg) {
+  if (!Number.isFinite(deg)) return 0;
+  let a = deg % 360;
+  if (a <= -180) a += 360;
+  if (a > 180) a -= 360;
+  return Object.is(a, -0) ? 0 : a;
+}
+
+export function isAngleOnArc(item, angleDeg, tolDeg = 1e-3) {
+  if (!item?.data?.isArcEntity) return true;
+  const { startAngle = 0, endAngle = 90, anticlockwise = false } = item.data;
+  const norm = normalizeArcAngle(angleDeg);
+  const sweep = ((anticlockwise ? (startAngle - endAngle) : (endAngle - startAngle)) % 360 + 360) % 360;
+  const offset = ((anticlockwise ? (startAngle - norm) : (norm - startAngle)) % 360 + 360) % 360;
+  return offset <= sweep + tolDeg || offset >= 360 - tolDeg;
+}
+
+export function isPointOnArc(item, pt, tolDeg = 1e-3) {
+  if (!item?.data?.isArcEntity || !pt) return true;
+  const center = resolveCircleCenter(item);
+  if (!center) return false;
+  const angleDeg = Math.atan2(pt.y - center.y, pt.x - center.x) * (180 / Math.PI);
+  return isAngleOnArc(item, angleDeg, tolDeg);
+}
+
+export function getArcKeyPoints(paperInst, arcItem) {
+  const p = requirePaper(paperInst, 'getArcKeyPoints');
+  const center = resolveCircleCenter(arcItem);
+  const radius = resolveCircleRadius(arcItem);
+  if (!center || radius <= 0) return null;
+  const { startAngle = 0, endAngle = 90, anticlockwise = false } = arcItem.data || {};
+  const sweep = ((anticlockwise ? (startAngle - endAngle) : (endAngle - startAngle)) % 360 + 360) % 360;
+  const midAngle = normalizeArcAngle(anticlockwise ? (startAngle - sweep * 0.5) : (startAngle + sweep * 0.5));
+  const at = (deg) => new p.Point(center.x + radius * Math.cos(deg * Math.PI / 180), center.y + radius * Math.sin(deg * Math.PI / 180));
+  return { center: center.clone(), startPoint: at(startAngle), midPoint: at(midAngle), endPoint: at(endAngle) };
 }
 
 function isStraightCurve(curve) {
@@ -25,12 +66,12 @@ function isStraightCurve(curve) {
 
 export function intersectCircleCircle(paperInst, circleA, circleB) {
   const p = requirePaper(paperInst, 'intersectCircleCircle');
-  const c1 = circleA.position;
+  const c1 = resolveCircleCenter(circleA);
   const r1 = resolveCircleRadius(circleA);
-  const c2 = circleB.position;
+  const c2 = resolveCircleCenter(circleB);
   const r2 = resolveCircleRadius(circleB);
 
-  if (r1 <= 0 || r2 <= 0) return [];
+  if (!c1 || !c2 || r1 <= 0 || r2 <= 0) return [];
 
   const dx = c2.x - c1.x;
   const dy = c2.y - c1.y;
@@ -44,32 +85,32 @@ export function intersectCircleCircle(paperInst, circleA, circleB) {
   const ux = dx / d;
   const uy = dy / d;
 
+  let rawPoints = [];
+
   // Tangencia exterior (d ≈ r1 + r2)
   if (Math.abs(d - (r1 + r2)) <= tol) {
     const distFromC1 = 0.5 * (d + r1 - r2);
-    return [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
-  }
-
-  // Tangencia interior (d ≈ |r1 - r2|)
-  if (Math.abs(d - Math.abs(r1 - r2)) <= tol) {
+    rawPoints = [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
+  } else if (Math.abs(d - Math.abs(r1 - r2)) <= tol) {
     if (r1 >= r2) {
       const distFromC1 = 0.5 * (d + r1 + r2);
-      return [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
+      rawPoints = [new p.Point(c1.x + ux * distFromC1, c1.y + uy * distFromC1)];
+    } else {
+      const distFromC1 = 0.5 * (r1 + r2 - d);
+      rawPoints = [new p.Point(c1.x - ux * distFromC1, c1.y - uy * distFromC1)];
     }
-    const distFromC1 = 0.5 * (r1 + r2 - d);
-    return [new p.Point(c1.x - ux * distFromC1, c1.y - uy * distFromC1)];
+  } else {
+    const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+    const px = c1.x + a * ux;
+    const py = c1.y + a * uy;
+    rawPoints = [
+      new p.Point(px - h * uy, py + h * ux),
+      new p.Point(px + h * uy, py - h * ux)
+    ];
   }
 
-  // Secantes: 2 intersecciones exactas
-  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
-  const px = c1.x + a * ux;
-  const py = c1.y + a * uy;
-
-  return [
-    new p.Point(px - h * uy, py + h * ux),
-    new p.Point(px + h * uy, py - h * ux)
-  ];
+  return rawPoints.filter((pt) => isPointOnArc(circleA, pt) && isPointOnArc(circleB, pt));
 }
 
 function intersectCircleWithBezierCurve(p, curve, center, radius, tol) {
@@ -163,9 +204,9 @@ export function intersectCircleWithPath(paperInst, circle, path, isDynamicCurve 
   if (!circle || !path?.curves) return [];
 
   const p = requirePaper(paperInst, 'intersectCircleWithPath');
-  const center = circle.position;
+  const center = resolveCircleCenter(circle);
   const radius = resolveCircleRadius(circle);
-  if (radius <= 0) return [];
+  if (!center || radius <= 0) return [];
 
   const tol = Math.max(1e-12, 1e-6 * radius);
   const rSq = radius * radius;
@@ -220,5 +261,5 @@ export function intersectCircleWithPath(paperInst, circle, path, isDynamicCurve 
     points.push(...intersectCircleWithBezierCurve(p, curve, center, radius, tol));
   });
 
-  return points;
+  return points.filter((pt) => isPointOnArc(circle, pt));
 }

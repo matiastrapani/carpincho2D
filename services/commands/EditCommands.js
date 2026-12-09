@@ -180,11 +180,12 @@ export class TrimCommand {
 }
 
 export class ExtendCommand {
-  constructor(cadService, path, initialSegments, finalSegments) {
+  constructor(cadService, path, initialSegments, finalSegments, arcPayload = null) {
     this.service = cadService;
     this.path = _resolveDomainEntity(path) || path;
     this.initialSegments = initialSegments;
     this.finalSegments = finalSegments;
+    this.arcPayload = arcPayload;
   }
 
   getDescription() {
@@ -193,11 +194,52 @@ export class ExtendCommand {
   }
 
   execute() {
+    if (this.arcPayload?.mode === 'arcToCircle') {
+      const { runtime, paperInst } = this._getRuntime();
+      this.service.removeEntity(this.path, { dispose: false });
+      this.service.restoreEntity(this.arcPayload.circleEntity);
+      runtime?.layerManager?.syncZOrder?.();
+      this._refreshView(runtime, paperInst);
+      return;
+    }
+    if (this.arcPayload?.mode === 'arc') {
+      const { runtime, paperInst } = this._getRuntime();
+      this.path?.setArcParameters?.(this.arcPayload.finalArcState);
+      this._refreshView(runtime, paperInst);
+      return;
+    }
     this.applySegments(this.finalSegments);
   }
 
   undo() {
+    if (this.arcPayload?.mode === 'arcToCircle') {
+      const { runtime, paperInst } = this._getRuntime();
+      this.service.removeEntity(this.arcPayload.circleEntity, { dispose: false });
+      this.service.restoreEntity(this.path);
+      runtime?.layerManager?.syncZOrder?.();
+      this._refreshView(runtime, paperInst);
+      return;
+    }
+    if (this.arcPayload?.mode === 'arc') {
+      const { runtime, paperInst } = this._getRuntime();
+      this.path?.setArcParameters?.(this.arcPayload.initialArcState);
+      this._refreshView(runtime, paperInst);
+      return;
+    }
     this.applySegments(this.initialSegments);
+  }
+
+  _getRuntime() {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+    return { runtime, paperInst };
+  }
+
+  _refreshView(runtime, paperInst) {
+    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
+    renderEngine?.updateEntitiesStroke?.();
+    renderEngine?.renderBezierHandles?.();
+    paperInst?.view?.update?.();
   }
 
   applySegments(segmentsData) {

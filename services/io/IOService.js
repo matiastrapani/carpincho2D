@@ -2,9 +2,76 @@
  * services/io/IOService.js - Exportación e Importación de archivos (Imágenes y SVG)
  */
 import { ImageEntity } from '../../entities/ImageEntity.js';
+import { ArcEntity } from '../../entities/ArcEntity.js';
+import { CircleEntity } from '../../entities/CircleEntity.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+
+function detectCircularArcFromPath(p, pathItem) {
+  if (!p || !(pathItem instanceof p.Path) || pathItem.closed) return null;
+  if (!Array.isArray(pathItem.segments) || pathItem.segments.length < 2) return null;
+
+  const totalLen = pathItem.length || 0;
+  if (totalLen <= ArcEntity.MIN_RADIUS) return null;
+
+  const pStart = pathItem.firstSegment.point;
+  const pMid = pathItem.getPointAt(totalLen * 0.5);
+  const pEnd = pathItem.lastSegment.point;
+  if (!pStart || !pMid || !pEnd) return null;
+
+  const solved = ArcEntity.circleFromThreePoints(pStart, pMid, pEnd, p.Point);
+  if (!solved) return null;
+
+  const sweep = ArcEntity.computeSweep(solved.startAngle, solved.endAngle, solved.anticlockwise);
+  if (sweep < 0.01 || sweep > 359.99) return null;
+
+  const expectedLen = solved.radius * (sweep * Math.PI / 180);
+  const radialTol = Math.max(1e-3, solved.radius * 5e-4);
+  if (Math.abs(totalLen - expectedLen) > Math.max(radialTol * 2, expectedLen * 2e-3)) {
+    return null;
+  }
+
+  const samples = 12;
+  let prevOffset = -1;
+  for (let i = 0; i <= samples; i++) {
+    const pt = i === 0 ? pStart : (i === samples ? pEnd : pathItem.getPointAt((totalLen * i) / samples));
+    if (!pt) return null;
+    if (Math.abs(pt.getDistance(solved.center) - solved.radius) > radialTol) return null;
+    const ang = Math.atan2(pt.y - solved.center.y, pt.x - solved.center.x) * (180 / Math.PI);
+    const offset = ArcEntity.computeSweep(solved.startAngle, ang, solved.anticlockwise);
+    if (offset + 0.05 < prevOffset || offset > sweep + 0.05) return null;
+    prevOffset = offset;
+  }
+
+  return solved;
+}
+
+function detectCircleFromPath(p, pathItem) {
+  if (!p || !(pathItem instanceof p.Path) || !pathItem.closed) return null;
+  if (!Array.isArray(pathItem.segments) || pathItem.segments.length < 4) return null;
+
+  const totalLen = pathItem.length || 0;
+  if (totalLen <= CircleEntity.MIN_RADIUS * 2 * Math.PI) return null;
+
+  const bounds = pathItem.bounds;
+  if (!bounds || Math.abs(bounds.width - bounds.height) > Math.max(1e-3, bounds.width * 1e-3)) {
+    return null;
+  }
+
+  const center = bounds.center.clone();
+  const radius = (bounds.width + bounds.height) * 0.25;
+  if (!Number.isFinite(radius) || radius < CircleEntity.MIN_RADIUS) return null;
+
+  const radialTol = Math.max(1e-3, radius * 5e-4);
+  const samples = 16;
+  for (let i = 0; i < samples; i++) {
+    const pt = pathItem.getPointAt((totalLen * i) / samples);
+    if (!pt || Math.abs(pt.getDistance(center) - radius) > radialTol) return null;
+  }
+
+  return { center, radius };
+}
 
 export class IOService {
   constructor(cadService, cadRuntime) {
@@ -244,63 +311,116 @@ export class IOService {
           ent.visible = true;
           ent.data = ent.data || {};
 
-          const entityName = cadRuntime.generateNextEntityName ? cadRuntime.generateNextEntityName('Curva') : 'Curva';
-          ent.name = entityName;
-          ent.data.name = entityName;
+          let targetEnt = ent;
+          let baseLabel = 'Curva';
+          const detectedCircle = detectCircleFromPath(p, ent);
+          if (detectedCircle) {
+            const circleDomain = CircleEntity.create(
+              detectedCircle.center,
+              detectedCircle.radius,
+              { paper: p, layerManager, layerId: activeLayerId }
+            );
+            if (circleDomain?.paperItem) {
+              const circleItem = circleDomain.paperItem;
+              circleItem.strokeColor = ent.strokeColor;
+              circleItem.fillColor = ent.fillColor;
+              circleItem.strokeWidth = ent.strokeWidth;
+              circleItem.opacity = ent.opacity;
+              if (Array.isArray(ent.dashArray) && ent.dashArray.length > 0) {
+                circleItem.dashArray = [...ent.dashArray];
+              }
+              ent.remove();
+              targetEnt = circleItem;
+              baseLabel = 'Círculo';
+            }
+          } else {
+            const detectedArc = detectCircularArcFromPath(p, ent);
+            if (detectedArc) {
+              const arcDomain = ArcEntity.create(
+                detectedArc.center,
+                detectedArc.radius,
+                detectedArc.startAngle,
+                detectedArc.endAngle,
+                {
+                  paper: p,
+                  anticlockwise: detectedArc.anticlockwise,
+                  layerManager,
+                  layerId: activeLayerId
+                }
+              );
+              if (arcDomain?.paperItem) {
+                const arcItem = arcDomain.paperItem;
+                arcItem.strokeColor = ent.strokeColor;
+                arcItem.fillColor = ent.fillColor;
+                arcItem.strokeWidth = ent.strokeWidth;
+                arcItem.opacity = ent.opacity;
+                if (Array.isArray(ent.dashArray) && ent.dashArray.length > 0) {
+                  arcItem.dashArray = [...ent.dashArray];
+                }
+                ent.remove();
+                targetEnt = arcItem;
+                baseLabel = 'Arco';
+              }
+            }
+          }
 
-          const hasExplicitStroke = Boolean(ent.strokeColor) && (ent.strokeColor.alpha ?? 1) > 0;
-          const hasExplicitFill = Boolean(ent.fillColor) && (ent.fillColor.alpha ?? 1) > 0;
+          const entityName = cadRuntime.generateNextEntityName ? cadRuntime.generateNextEntityName(baseLabel) : baseLabel;
+          targetEnt.name = entityName;
+          targetEnt.data.name = entityName;
+
+          const hasExplicitStroke = Boolean(targetEnt.strokeColor) && (targetEnt.strokeColor.alpha ?? 1) > 0;
+          const hasExplicitFill = Boolean(targetEnt.fillColor) && (targetEnt.fillColor.alpha ?? 1) > 0;
 
           if (hasExplicitStroke) {
-            const strokeHex = ent.strokeColor.toCSS ? ent.strokeColor.toCSS(false) : String(ent.strokeColor);
-            ent.data.colorByLayer = false;
-            ent.data.origStrokeColor = strokeHex;
+            const strokeHex = targetEnt.strokeColor.toCSS ? targetEnt.strokeColor.toCSS(false) : String(targetEnt.strokeColor);
+            targetEnt.data.colorByLayer = false;
+            targetEnt.data.origStrokeColor = strokeHex;
           } else if (hasExplicitFill) {
-            ent.data.colorByLayer = false;
-            ent.strokeColor = null;
-            delete ent.data.origStrokeColor;
+            targetEnt.data.colorByLayer = false;
+            targetEnt.strokeColor = null;
+            delete targetEnt.data.origStrokeColor;
           } else {
-            ent.data.colorByLayer = true;
-            ent.strokeColor = fallbackLayerColor;
-            delete ent.data.origStrokeColor;
+            targetEnt.data.colorByLayer = true;
+            targetEnt.strokeColor = fallbackLayerColor;
+            delete targetEnt.data.origStrokeColor;
           }
 
           if (hasExplicitFill) {
-            ent.data.origFillColor = ent.fillColor.toCSS ? ent.fillColor.toCSS() : ent.fillColor;
+            targetEnt.data.origFillColor = targetEnt.fillColor.toCSS ? targetEnt.fillColor.toCSS() : targetEnt.fillColor;
           } else {
-            delete ent.data.origFillColor;
+            delete targetEnt.data.origFillColor;
           }
 
-          if (hasExplicitStroke && typeof ent.strokeWidth === 'number' && ent.strokeWidth > 0) {
-            ent.data.widthByLayer = false;
-            ent.data.baseStrokeWidth = ent.strokeWidth;
+          if (hasExplicitStroke && typeof targetEnt.strokeWidth === 'number' && targetEnt.strokeWidth > 0) {
+            targetEnt.data.widthByLayer = false;
+            targetEnt.data.baseStrokeWidth = targetEnt.strokeWidth;
           } else {
-            ent.data.widthByLayer = false;
-            ent.data.baseStrokeWidth = 0;
+            targetEnt.data.widthByLayer = false;
+            targetEnt.data.baseStrokeWidth = 0;
           }
 
-          if (typeof ent.opacity === 'number' && ent.opacity < 1) {
-            ent.data.opacityByLayer = false;
-            ent.data.origOpacity = ent.opacity;
+          if (typeof targetEnt.opacity === 'number' && targetEnt.opacity < 1) {
+            targetEnt.data.opacityByLayer = false;
+            targetEnt.data.origOpacity = targetEnt.opacity;
           } else {
-            ent.data.opacityByLayer = true;
-            delete ent.data.origOpacity;
+            targetEnt.data.opacityByLayer = true;
+            delete targetEnt.data.origOpacity;
           }
 
-          ent.data.isSvgEntity = true;
-          ent.data.layerId = activeLayerId;
+          targetEnt.data.isSvgEntity = true;
+          targetEnt.data.layerId = activeLayerId;
 
           if (layerManager?.assignEntityToLayer) {
-            layerManager.assignEntityToLayer(ent, activeLayerId);
+            layerManager.assignEntityToLayer(targetEnt, activeLayerId);
           } else {
-            cadRuntime.drawLayer?.addChild?.(ent);
+            cadRuntime.drawLayer?.addChild?.(targetEnt);
           }
 
-          if (!cadService.registerEntity?.(ent)) {
-            ent.remove();
+          if (!cadService.registerEntity?.(targetEnt)) {
+            targetEnt.remove();
             return;
           }
-          const domainEntity = cadService._resolveDomainEntity?.(ent) || ent;
+          const domainEntity = cadService._resolveDomainEntity?.(targetEnt) || targetEnt;
           importedEntities.push(domainEntity);
         };
 

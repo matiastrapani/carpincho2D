@@ -286,8 +286,12 @@ export class RotateTool extends BaseTransformTool {
       this._restoreInitialStates();
       if (Math.abs(paperAngle) > 1e-6) {
         this.sourceEntries.forEach(({ domain, paperItem }) => {
-          paperItem?.rotate?.(paperAngle, this.basePoint);
-          domain?.bakeTransformMatrix?.();
+          if (domain && typeof domain.rotate === 'function') {
+            domain.rotate(paperAngle, this.basePoint);
+          } else {
+            paperItem?.rotate?.(paperAngle, this.basePoint);
+            domain?.bakeTransformMatrix?.();
+          }
         });
         this.rectSubElementTargets.forEach((entry) => {
           const rotatedAnchor = entry.initialAnchorPt.rotate(paperAngle, this.basePoint);
@@ -377,11 +381,15 @@ export class RotateTool extends BaseTransformTool {
       const cloned = this._cloneEntityForRotation(domain, paperItem, nextName);
       if (!cloned) return;
 
-      const targetItem = cloned.paperItem || cloned;
-      if (typeof targetItem.rotate === 'function') {
-        targetItem.rotate(paperAngle, this.basePoint);
+      if (typeof cloned.rotate === 'function') {
+        cloned.rotate(paperAngle, this.basePoint);
+      } else {
+        const targetItem = cloned.paperItem || cloned;
+        if (typeof targetItem.rotate === 'function') {
+          targetItem.rotate(paperAngle, this.basePoint);
+        }
+        cloned.bakeTransformMatrix?.();
       }
-      cloned.bakeTransformMatrix?.();
       createdClones.push(cloned);
     });
 
@@ -457,8 +465,12 @@ export class RotateTool extends BaseTransformTool {
       if (entry.segments || entry.handles) {
         this.snapshotHelper.rotateSubElements([entry], paperAngle, this.basePoint);
       } else {
-        entry.paperItem?.rotate?.(paperAngle, this.basePoint);
-        entry.domain?.bakeTransformMatrix?.();
+        if (entry.domain && typeof entry.domain.rotate === 'function') {
+          entry.domain.rotate(paperAngle, this.basePoint);
+        } else {
+          entry.paperItem?.rotate?.(paperAngle, this.basePoint);
+          entry.domain?.bakeTransformMatrix?.();
+        }
       }
       const finalState = this.snapshotHelper.buildSnapshotState(entry.domain, entry.paperItem);
       return {

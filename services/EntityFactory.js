@@ -6,6 +6,7 @@
 import { CAD_THEME } from '../config/cadTheme.js';
 import { PointEntity } from '../entities/PointEntity.js';
 import { CircleEntity } from '../entities/CircleEntity.js';
+import { ArcEntity } from '../entities/ArcEntity.js';
 import { LineEntity } from '../entities/LineEntity.js';
 import { RectangleEntity } from '../entities/RectangleEntity.js';
 import { PolylineEntity } from '../entities/PolylineEntity.js';
@@ -51,6 +52,14 @@ export class EntityFactory {
       return null;
     }
     const entity = CircleEntity.create(centerPt, radius, this._buildBaseOptions({ isDynamic, baseWidth }));
+    return entity ? entity.paperItem : null;
+  }
+
+  createArcEntity(centerPt, radius, startAngle, endAngle, options = {}) {
+    if (!centerPt || isNaN(radius) || radius < EPSILON) {
+      return null;
+    }
+    const entity = ArcEntity.create(centerPt, radius, startAngle, endAngle, this._buildBaseOptions(options));
     return entity ? entity.paperItem : null;
   }
 

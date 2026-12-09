@@ -6,6 +6,8 @@
 
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 
+const EXPORT_PRECISION = 4;
+
 export class SvgExportHelper {
   static buildSVGString({ paper, service, runtime }) {
     if (!paper?.project) return '';
@@ -76,11 +78,102 @@ export class SvgExportHelper {
     ent.strokeWidth = resolvedWidth === 0 ? 1 : resolvedWidth;
   }
 
+  static _buildExactSvgPrimitive(ent, precision = EXPORT_PRECISION) {
+    const data = ent?.data;
+    const fmt = (val) => Number(Number(val).toFixed(precision));
+
+    if (data?.isCircleEntity) {
+      const center = data.centerPt || ent.position;
+      const radius = Number(data.radius);
+      if (!center || !Number.isFinite(radius) || radius <= 0) return null;
+      return {
+        tagName: 'circle',
+        attrs: {
+          cx: String(fmt(center.x)),
+          cy: String(fmt(center.y)),
+          r: String(fmt(radius))
+        }
+      };
+    }
+
+    if (!data?.isArcEntity) return null;
+
+    const center = data.centerPt;
+    const radius = Number(data.radius);
+    if (!center || !Number.isFinite(radius) || radius <= 0) return null;
+
+    const startAngle = Number(data.startAngle ?? 0);
+    const endAngle = Number(data.endAngle ?? 90);
+    const anticlockwise = Boolean(data.anticlockwise);
+    const sweep = ((anticlockwise ? (startAngle - endAngle) : (endAngle - startAngle)) % 360 + 360) % 360;
+    if (sweep <= 1e-6 || sweep >= 360 - 1e-6) return null;
+
+    const toRad = Math.PI / 180;
+    const startPt = ent.firstSegment?.point || {
+      x: center.x + radius * Math.cos(startAngle * toRad),
+      y: center.y + radius * Math.sin(startAngle * toRad)
+    };
+    const endPt = ent.lastSegment?.point || {
+      x: center.x + radius * Math.cos(endAngle * toRad),
+      y: center.y + radius * Math.sin(endAngle * toRad)
+    };
+
+    const largeArcFlag = sweep > 180 ? 1 : 0;
+    const sweepFlag = anticlockwise ? 0 : 1;
+    const r = fmt(radius);
+
+    return {
+      tagName: 'path',
+      d: `M${fmt(startPt.x)},${fmt(startPt.y)}A${r},${r},0,${largeArcFlag},${sweepFlag},${fmt(endPt.x)},${fmt(endPt.y)}`
+    };
+  }
+
+  static _injectExactSvgPrimitives(svgString, replacements) {
+    if (!svgString || replacements.size === 0 || typeof DOMParser === 'undefined') {
+      return svgString;
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgString, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) return svgString;
+
+    replacements.forEach(({ spec, originalName }, markerId) => {
+      const el = doc.getElementById(markerId);
+      if (!el) return;
+
+      if (spec.tagName === 'circle') {
+        const circleEl = doc.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        Array.from(el.attributes).forEach((attr) => {
+          if (attr.name !== 'd' && attr.name !== 'id' && attr.name !== 'cx' && attr.name !== 'cy' && attr.name !== 'r') {
+            circleEl.setAttribute(attr.name, attr.value);
+          }
+        });
+        Object.entries(spec.attrs).forEach(([k, v]) => circleEl.setAttribute(k, v));
+        if (originalName) {
+          circleEl.setAttribute('id', originalName);
+        }
+        el.parentNode?.replaceChild(circleEl, el);
+      } else {
+        el.setAttribute('d', spec.d);
+        if (originalName) {
+          el.setAttribute('id', originalName);
+        } else {
+          el.removeAttribute('id');
+        }
+      }
+    });
+
+    return new XMLSerializer().serializeToString(doc);
+  }
+
   static _exportWithIsolation(paper, service, runtime, selectedSet = null) {
     const layerManager = service?.layerManager || runtime?.layerManager;
     const detachedItems = [];
     const savedEntityData = [];
     const savedLayerNames = [];
+    const savedEntityNames = [];
+    const primitiveReplacements = new Map();
+    let markerCounter = 0;
 
     try {
       [CANVAS_LAYERS.HUD, CANVAS_LAYERS.NODES].forEach((layerName) => {
@@ -126,19 +219,32 @@ export class SvgExportHelper {
         }
 
         SvgExportHelper._restoreRealEntityStyles(ent, service, runtime);
+        const exactSpec = SvgExportHelper._buildExactSvgPrimitive(ent, EXPORT_PRECISION);
+        if (exactSpec) {
+          const markerId = `__carpincho_prim_${markerCounter++}__`;
+          savedEntityNames.push({ ent, prevName: ent.name });
+          primitiveReplacements.set(markerId, { spec: exactSpec, originalName: ent.name || '' });
+          ent.name = markerId;
+        }
+
         if (ent.data && Object.keys(ent.data).length > 0) {
           savedEntityData.push({ ent, data: ent.data });
           ent.data = {};
         }
       });
 
-      return paper.project.exportSVG({
+      const rawSvg = paper.project.exportSVG({
         asString: true,
         bounds: 'content',
         matchShapes: true,
-        precision: 4
+        precision: EXPORT_PRECISION
       });
+
+      return SvgExportHelper._injectExactSvgPrimitives(rawSvg, primitiveReplacements);
     } finally {
+      savedEntityNames.forEach(({ ent, prevName }) => {
+        ent.name = prevName;
+      });
       savedEntityData.forEach(({ ent, data }) => {
         ent.data = data;
       });

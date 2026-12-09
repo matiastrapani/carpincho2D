@@ -174,6 +174,12 @@ export class CircleEntity extends BaseEntity {
     this.center = this.center.add(delta);
   }
 
+  rotate(angle, center = null) {
+    if (!this.paperItem || typeof angle !== 'number' || !this.center) return;
+    const pivot = center || this.center;
+    this.center = this.center.rotate(angle, pivot);
+  }
+
   getGrips() {
     const c = this.center;
     const quads = this.getQuadrants();

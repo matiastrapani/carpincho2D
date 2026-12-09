@@ -4,6 +4,7 @@
  */
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
 import { buildRasterContourPath, getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
@@ -31,14 +32,15 @@ export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, i
   if (!target) return null;
   const p = requirePaper(paperInst, 'getNearestCandidate');
 
-  if (target.data?.isCircleEntity) {
-    const center = target.position;
+  if (target.data?.isCircleEntity || target.data?.isArcEntity) {
+    const center = resolveCircleCenter(target);
     const radius = getCircleRadius(target);
+    if (!center || radius <= 0) return null;
     const vec = mousePoint.subtract(center);
-    if (vec.length <= GEOM_EPSILON || radius <= 0) return null;
+    if (vec.length <= GEOM_EPSILON) return null;
 
     const pt = center.add(vec.normalize(radius));
-    if (isSelfPoint(pt)) return null;
+    if (isSelfPoint(pt) || !isPointOnArc(target, pt)) return null;
 
     const dist = pt.getDistance(mousePoint);
     if (dist > snapRadius) return null;
@@ -93,15 +95,15 @@ export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePo
   const p = requirePaper(paperInst, 'getPerpendicularCandidates');
   const results = [];
 
-  if (target.data?.isCircleEntity) {
-    const center = target.position;
+  if (target.data?.isCircleEntity || target.data?.isArcEntity) {
+    const center = resolveCircleCenter(target);
     const radius = getCircleRadius(target);
-    const vec = fromPoint.subtract(center);
+    const vec = center ? fromPoint.subtract(center) : null;
 
-    if (vec.length > GEOM_EPSILON) {
+    if (vec && vec.length > GEOM_EPSILON) {
       const unit = vec.normalize();
       [center.add(unit.multiply(radius)), center.subtract(unit.multiply(radius))].forEach((pt) => {
-        if (isSelfPoint(pt)) return;
+        if (isSelfPoint(pt) || !isPointOnArc(target, pt)) return;
         const dist = pt.getDistance(mousePoint);
         if (dist <= snapRadius) {
           results.push({ point: pt, type: 'perpendicular', entity: target, dist, priority: 1 });
@@ -161,9 +163,10 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
   const p = requirePaper(paperInst, 'getTangentCandidates');
   const results = [];
 
-  if (target.data?.isCircleEntity) {
-    const center = target.position;
+  if (target.data?.isCircleEntity || target.data?.isArcEntity) {
+    const center = resolveCircleCenter(target);
     const radius = getCircleRadius(target);
+    if (!center) return results;
     const vec = fromPoint.subtract(center);
     const distCenter = vec.length;
 
@@ -177,7 +180,7 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
         radius * Math.cos(angle),
         radius * Math.sin(angle)
       ));
-      if (isSelfPoint(tanPt)) return;
+      if (isSelfPoint(tanPt) || !isPointOnArc(target, tanPt)) return;
 
       const dist = tanPt.getDistance(mousePoint);
       if (dist <= snapRadius) {

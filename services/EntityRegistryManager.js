@@ -29,7 +29,9 @@ export class EntityRegistryManager {
       const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
       const inferredType = entityOrItem.data?.isImageEntity
         ? 'image'
-        : (entityOrItem.data?.isPointEntity ? 'point' : 'path');
+        : (entityOrItem.data?.isArcEntity
+          ? 'arc'
+          : (entityOrItem.data?.isPointEntity ? 'point' : 'path'));
       return new BaseEntity(entityOrItem, {
         paper: p,
         layerManager,
