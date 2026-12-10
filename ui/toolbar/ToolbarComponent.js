@@ -86,13 +86,13 @@ const TOOLBAR_ENTRIES = [
     ]
   },
   {
-    id: 'btnEllipseGroup', defaultTool: 'ellipse', tooltip: 'Elipse', icon: 'custom:elipse', disabled: true,
+    id: 'btnEllipseGroup', defaultTool: 'ellipse', tooltip: 'Elipse', icon: 'custom:elipse', iconId: 'currentEllipseIcon',
     items: [
-      { tool: 'ellipse', icon: 'custom:elipse', title: 'Elipse por centro', subtitle: 'Centro, semieje y un punto de la curva', disabled: true },
-      { tool: 'ellipse_vertices', icon: 'custom:elipseeje', title: 'Por vértices y punto', subtitle: 'Extremos de uno de los ejes y un punto de la curva', disabled: true },
-      { tool: 'ellipse_foci', icon: 'custom:elipsefocos', title: 'Desde focos y punto', subtitle: 'Dos focos y un punto de la curva', disabled: true },
-      { tool: 'ellipse_quad', icon: 'custom:elipsecuadrilatero', title: 'En cuadrilátero', subtitle: 'Inscrita en polígono', disabled: true },
-      { tool: 'ellipse_rect', icon: 'custom:elipserectangulo', title: 'En rectángulo', subtitle: 'Inscrita en rectángulo definido por esquinas', disabled: true }
+      { tool: 'ellipse', icon: 'custom:elipse', title: 'Elipse por centro', subtitle: 'Centro, semieje y un punto de la curva' },
+      { tool: 'ellipse_vertices', icon: 'custom:elipseeje', title: 'Por vértices y punto', subtitle: 'Extremos de uno de los ejes y un punto de la curva' },
+      { tool: 'ellipse_foci', icon: 'custom:elipsefocos', title: 'Desde focos y punto', subtitle: 'Dos focos y un punto de la curva' },
+      { tool: 'ellipse_quad', icon: 'custom:elipsecuadrilatero', title: 'En cuadrilátero', subtitle: 'Inscrita en polígono' },
+      { tool: 'ellipse_rect', icon: 'custom:elipserectangulo', title: 'En rectángulo', subtitle: 'Inscrita en rectángulo definido por esquinas' }
     ]
   },
   { type: 'divider' },

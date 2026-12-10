@@ -3,13 +3,18 @@
  * Orquestador público para detección de objetivos tangentes, cálculo TTR (fijo e interactivo) y TTT.
  */
 
-import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import {
+  getCircleRadius,
+  resolveEllipseSpec,
+  getNearestPointOnEllipseAnalytic
+} from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import {
   EPS,
   resolvePaperScope,
   collectPrimitives,
-  computeLineExtension
+  computeLineExtension,
+  projectClosestOnEllipseAnalytic
 } from './tangent/TangentPrimitives.js';
 import { AnalyticTtrSolver } from './tangent/AnalyticTtrSolver.js';
 import { CurveTtrSolver } from './tangent/CurveTtrSolver.js';
@@ -63,6 +68,18 @@ export class CircleTangentSolver {
         if (distToEdge <= bestDist) {
           bestDist = distToEdge;
           bestHit = { entity: ent, kind: 'circle', point: snapPt, curveIndex: 0 };
+        }
+        continue;
+      }
+
+      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse') {
+        const spec = resolveEllipseSpec(paperLib, ent);
+        if (!spec) continue;
+        const snapPt = getNearestPointOnEllipseAnalytic(paperLib, spec, point);
+        const distToEdge = snapPt.getDistance(point);
+        if (distToEdge <= bestDist) {
+          bestDist = distToEdge;
+          bestHit = { entity: ent, kind: 'ellipse', point: snapPt, curveIndex: 0 };
         }
         continue;
       }
@@ -167,7 +184,7 @@ export class CircleTangentSolver {
 
     for (const a of prims1) {
       for (const b of prims2) {
-        if (sameEntity && a.index === b.index && a.kind !== 'curve') continue;
+        if (sameEntity && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
         const candidates = this._solvePrimitivePair(a, b, radius, paperLib);
         for (const sol of candidates) {
           if (!sol?.center || !sol?.tan1 || !sol?.tan2) continue;
@@ -231,7 +248,7 @@ export class CircleTangentSolver {
 
     for (const a of prims1) {
       for (const b of prims2) {
-        if (sameEntity && a.index === b.index && a.kind !== 'curve') continue;
+        if (sameEntity && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
         const candidates = this._solvePrimitivePairNearCenter(a, b, hintCenter, paperLib);
         for (const sol of candidates) {
           if (!sol?.center || !sol?.tan1 || !sol?.tan2) continue;
@@ -366,6 +383,20 @@ export class CircleTangentSolver {
         }
         return pts;
       }
+      if (prim.kind === 'ellipse' && prim.spec) {
+        const { center, rx, ry, cos, sin } = prim.spec;
+        const pts = [];
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2;
+          const ex = rx * Math.cos(ang);
+          const ey = ry * Math.sin(ang);
+          pts.push({
+            pt: new paperLib.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos),
+            off: ang
+          });
+        }
+        return pts;
+      }
       if (prim.path) {
         const len = prim.path.length || 0;
         const maxOff = Math.max(0, len - 1e-7);
@@ -391,6 +422,10 @@ export class CircleTangentSolver {
         const v = targetPt.subtract(prim.center);
         if (v.length <= EPS) return null;
         return prim.center.add(v.normalize(prim.radius));
+      }
+      if (prim.kind === 'ellipse' && prim.spec) {
+        const proj = projectClosestOnEllipseAnalytic(prim.spec, targetPt, paperLib, seedOff);
+        return proj?.point || null;
       }
       if (prim.path) {
         const len = prim.path.length || 0;
@@ -471,7 +506,7 @@ export class CircleTangentSolver {
 
     for (const a of prims1) {
       for (const b of prims2) {
-        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve') continue;
+        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
         const bounds = this._computePrimitivePairRadiusBounds(a, b, paperLib, hintCenter);
         if (!bounds) continue;
         hasAnyPair = true;
@@ -572,7 +607,7 @@ export class CircleTangentSolver {
     const rawSolutions = [];
     for (const a of prims1) {
       for (const b of prims2) {
-        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve') continue;
+        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
         const candidates = ApolloniusTttSolver.solveTriple(a, b, pointPrim, paperLib);
         for (const sol of candidates) {
           if (!sol?.center || !sol?.tan1 || !sol?.tan2 || !sol?.tan3) continue;
@@ -635,10 +670,10 @@ export class CircleTangentSolver {
 
     for (const a of prims1) {
       for (const b of prims2) {
-        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve') continue;
+        if (ent1 === ent2 && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
         for (const c of prims3) {
-          if (ent1 === ent3 && a.index === c.index && a.kind !== 'curve') continue;
-          if (ent2 === ent3 && b.index === c.index && b.kind !== 'curve') continue;
+          if (ent1 === ent3 && a.index === c.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
+          if (ent2 === ent3 && b.index === c.index && b.kind !== 'curve' && b.kind !== 'ellipse') continue;
 
           const candidates = ApolloniusTttSolver.solveTriple(a, b, c, paperLib);
           for (const sol of candidates) {

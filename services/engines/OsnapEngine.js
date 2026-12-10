@@ -66,8 +66,8 @@ export class OsnapEngine {
 
       const isSelfPoint = (pt) => Boolean(pt && selectedPointsCoords.some((s) => s.getDistance(pt) < EPSILON));
       const isDynamicCurve = this._createDynamicCurveFilter(draggedPath, draggedSegment, ignoreSegments, ignoreHandles);
-      const { circleTargets, snapTargets, pointTargets, rasterTargets } =
-        this._collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities);
+      const { circleTargets, ellipseTargets, snapTargets, pointTargets, rasterTargets } =
+        this._collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities, ignoreContext);
 
       const rasterContourMap = new Map();
       rasterTargets.forEach((raster) => {
@@ -79,15 +79,18 @@ export class OsnapEngine {
         const snapFilters = ignoreContext?.filterOverrides
           ? { ...this.service.snapFilters, ...ignoreContext.filterOverrides }
           : this.service.snapFilters;
-        const intersectionPathTargets = rasterContourMap.size > 0
-          ? [...snapTargets, ...rasterContourMap.values()]
-          : snapTargets;
+        const intersectionPathTargets = [
+          ...snapTargets,
+          ...ellipseTargets,
+          ...(rasterContourMap.size > 0 ? rasterContourMap.values() : [])
+        ];
 
         candidatePoints.push(
           ...collectPrimitiveOsnapCandidates({
             paperInst: p,
             snapFilters,
             circleTargets,
+            ellipseTargets,
             rasterTargets,
             pointTargets,
             rasterContourMap,
@@ -140,6 +143,7 @@ export class OsnapEngine {
             paperInst: p,
             snapFilters,
             circleTargets,
+            ellipseTargets,
             snapTargets,
             rasterTargets,
             mousePoint,
@@ -180,7 +184,25 @@ export class OsnapEngine {
           }
 
           if (snapFilters.quadrant) {
-            if (selfDomain?.type === 'circle' && typeof selfDomain.getQuadrants === 'function') {
+            if (selfDomain?.type === 'ellipse' && typeof selfDomain.getGrips === 'function') {
+              const rawGrips = selfDomain.getGrips();
+              const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+              grips
+                .filter((g) => g && g.id !== 'center' && g.point)
+                .forEach((g) => {
+                  if (isSelfPoint(g.point)) return;
+                  const dist = g.point.getDistance(mousePoint);
+                  if (dist <= snapRadius) {
+                    candidatePoints.push({
+                      point: g.point.clone(),
+                      type: 'quadrant',
+                      entity: selfPaperItem,
+                      dist,
+                      priority: 2
+                    });
+                  }
+                });
+            } else if (selfDomain?.type === 'circle' && typeof selfDomain.getQuadrants === 'function') {
               selfDomain.getQuadrants().forEach((qPt) => {
                 if (isSelfPoint(qPt)) return;
                 const dist = qPt.getDistance(mousePoint);
@@ -270,7 +292,7 @@ export class OsnapEngine {
     };
   }
 
-  _collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities = null) {
+  _collectTargetGroups(p, mousePoint, snapRadius, activePath, draggedPath, ignoreEntities, restrictToEntities = null, ignoreContext = null) {
     const gridGroup = this.service.runtime?.gridGroup || null;
     const layerManager = this.service.runtime?.layerManager || null;
 
@@ -298,6 +320,7 @@ export class OsnapEngine {
     const restrictedSet = restrictToEntities
       ? new Set(restrictToEntities.map((e) => this._resolvePaperItem(e)).filter(Boolean))
       : null;
+    const excludedPaper = this._resolvePaperItem(ignoreContext?.excludeEntity);
     const ignoredSet = ignoreEntities.length > 0
       ? new Set(ignoreEntities.map((e) => this._resolvePaperItem(e)).filter(Boolean))
       : null;
@@ -305,6 +328,7 @@ export class OsnapEngine {
     const canEvaluate = (ent) => {
       if (restrictedSet && !restrictedSet.has(ent)) return false;
       if (draggedPath && ent === draggedPath) return false;
+      if (excludedPaper && ent === excludedPaper) return false;
       if (ignoredSet && ignoredSet.has(ent)) return false;
       const centerPt = ent.data?.centerPt || ent.data?.entity?.center;
       if (centerPt && centerPt.getDistance(mousePoint) <= snapRadius) {
@@ -314,6 +338,7 @@ export class OsnapEngine {
     };
 
     const circleTargets = [];
+    const ellipseTargets = [];
     const snapTargets = [];
     const pointTargets = [];
     const rasterTargets = [];
@@ -325,6 +350,8 @@ export class OsnapEngine {
       const domainType = ent.data?.entity?.type;
       if (domainType === 'circle' || ent.data?.isCircleEntity || domainType === 'arc' || ent.data?.isArcEntity) {
         circleTargets.push(ent);
+      } else if (domainType === 'ellipse' || ent.data?.isEllipseEntity) {
+        ellipseTargets.push(ent);
       } else if (domainType === 'point' || ent.data?.isPointEntity) {
         pointTargets.push(ent);
       } else if (ent instanceof p.Raster || ent.className === 'Raster' || ent.data?.isImageEntity) {
@@ -342,13 +369,15 @@ export class OsnapEngine {
       activePaperItem.data?.entity?.type !== 'circle' &&
       !activePaperItem.data?.isCircleEntity &&
       activePaperItem.data?.entity?.type !== 'arc' &&
-      !activePaperItem.data?.isArcEntity
+      !activePaperItem.data?.isArcEntity &&
+      activePaperItem.data?.entity?.type !== 'ellipse' &&
+      !activePaperItem.data?.isEllipseEntity
     ) {
       if (!activePaperItem.clipMask && !snapTargets.includes(activePaperItem)) {
         snapTargets.push(activePaperItem);
       }
     }
 
-    return { circleTargets, snapTargets, pointTargets, rasterTargets };
+    return { circleTargets, ellipseTargets, snapTargets, pointTargets, rasterTargets };
   }
 }

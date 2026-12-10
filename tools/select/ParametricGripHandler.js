@@ -2,7 +2,9 @@
  * tools/select/ParametricGripHandler.js - Gestor de interacción y transformaciones con Grips Paramétricos
  */
 
-import { TransformEntityCommand } from '../../services/commands/cadCommands.js';
+import { TransformEntityCommand, ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
+import { CircleEntity } from '../../entities/CircleEntity.js';
+import { CAD_THEME } from '../../config/cadTheme.js';
 import { MixedDragSession } from './MixedDragSession.js';
 
 export class ParametricGripHandler {
@@ -17,6 +19,7 @@ export class ParametricGripHandler {
     this._wasWholeEntitySelectedOnDown = false;
     this._isShiftOnDown = false;
     this._isMultiSelectionDrag = false;
+    this._destGripMarker = null;
   }
 
   _getPaper() {
@@ -138,12 +141,13 @@ export class ParametricGripHandler {
     return false;
   }
 
-  _isCircularEntity(target) {
-    return target?.type === 'circle' || target?.type === 'arc';
+  _isParametricDomainEntity(target) {
+    if (typeof target?.hasParametricGrips === 'function') return target.hasParametricGrips();
+    return target?.type === 'circle' || target?.type === 'arc' || target?.type === 'ellipse';
   }
 
-  _isWholeCircularSelected(target) {
-    if (!this._isCircularEntity(target)) return false;
+  _isWholeParametricSelected(target) {
+    if (!this._isParametricDomainEntity(target)) return false;
     const targetPaper = target?.paperItem || target;
     const inSelectedEntities = (this.service?.selectedEntities || []).some(
       (e) => (e?.paperItem || e) === targetPaper
@@ -168,18 +172,29 @@ export class ParametricGripHandler {
     if (!itemData) return;
 
     const target = this._resolveDomainTarget(itemData.entity);
-    const isCircular = this._isCircularEntity(target);
+    const isParametric = this._isParametricDomainEntity(target);
     const isShift = Boolean(event.event?.shiftKey);
-    const isGripMarker = Boolean(isCircular && !itemData.isParametricEdge && itemData.gripId);
+    const isParametricEdge = Boolean(isParametric && itemData.isParametricEdge);
+    const isGripMarker = Boolean(isParametric && !itemData.isParametricEdge && itemData.gripId);
     const sm = this.service.selectionManager;
 
     this._isShiftOnDown = isShift;
-    this._wasWholeEntitySelectedOnDown = this._isWholeCircularSelected(target);
+    this._wasWholeEntitySelectedOnDown = this._isWholeParametricSelected(target);
     this._wasAlreadySelectedOnDown = isGripMarker
       ? Boolean(this._wasWholeEntitySelectedOnDown || sm?.isSelectedParametricGrip?.(target, itemData.gripId))
       : false;
 
-    if (isGripMarker) {
+    if (isParametricEdge) {
+      if (isShift) {
+        if (this._wasWholeEntitySelectedOnDown) {
+          sm?.deselectEntity?.(target);
+        } else {
+          sm?.selectEntity?.(target, true);
+        }
+      } else if (!this._wasWholeEntitySelectedOnDown) {
+        sm?.selectEntity?.(target, false);
+      }
+    } else if (isGripMarker) {
       if (isShift) {
         if (this._wasAlreadySelectedOnDown) {
           sm?.deselectParametricGrip?.(target, itemData.gripId);
@@ -192,9 +207,15 @@ export class ParametricGripHandler {
     }
 
     let resolvedStartPt = point.clone();
-    if (isCircular && typeof target.getGrips === 'function') {
+    if (isParametric && typeof target.getGrips === 'function') {
       const rawGrips = target.getGrips();
       const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+      if (itemData.gripId === 'center' && grips.some((g) => g.id === 'center')) {
+        const centerDef = grips.find((g) => g.id === 'center');
+        if (centerDef?.point && centerDef.point.getDistance(point) <= (8 / (this._getPaper()?.view?.zoom || 1))) {
+          itemData.gripId = 'center';
+        }
+      }
       if (Array.isArray(grips) && grips.length > 0) {
         let closestGrip = grips.find((g) => g.id === itemData.gripId) || null;
         if (!closestGrip) {
@@ -268,20 +289,22 @@ export class ParametricGripHandler {
     }
 
     this.runtime.hud.clear();
-    const isCircular = this._isCircularEntity(target);
+    const isParametric = this._isParametricDomainEntity(target);
     const isShift = Boolean(event.event?.shiftKey);
     const isCtrl = Boolean(event.event?.ctrlKey || event.event?.metaKey);
     const isCenterGrip = this.activeGripId === 'center';
-    const isWholeCircularDrag = isCircular && (
+    const isWholeParametricDrag = isParametric && (
       isCenterGrip ||
       this._wasWholeEntitySelectedOnDown ||
-      this._isWholeCircularSelected(target)
+      this._isWholeParametricSelected(target)
     );
 
-    const ignoreList = [target, target?.paperItem].filter(Boolean);
+    const targetPaper = target?.paperItem || (target?.segments ? target : null);
+    const ignoreList = [target, targetPaper].filter(Boolean);
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.gripStartPoint,
-      isShift: isWholeCircularDrag ? isShift : false,
+      isShift: isWholeParametricDrag ? isShift : false,
+      path: targetPaper,
       excludeEntity: target,
       ignoreEntities: ignoreList
     });
@@ -289,8 +312,12 @@ export class ParametricGripHandler {
     this.runtime.hud.updateHUD(targetPt);
 
     const dragOpts = { isShiftPressed: isShift, isCtrlPressed: isCtrl };
-    if (isWholeCircularDrag) {
-      const startCenter = target._initialCircleState?.center || target._initialArcState?.center || target.center;
+    if (isWholeParametricDrag) {
+      const startCenter =
+        target._initialCircleState?.center ||
+        target._initialArcState?.center ||
+        target._initialEllipseState?.center ||
+        target.center;
       target.center = startCenter.add(targetPt.subtract(this.gripStartPoint));
     } else if (hasDomainDrag) {
       target.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, dragOpts);
@@ -298,9 +325,40 @@ export class ParametricGripHandler {
       controller.onGripDrag(this.activeGripId, targetPt, this.gripStartPoint, dragOpts);
     }
 
-    if (isCircular && target.center) {
+    if (this._destGripMarker) {
+      this._destGripMarker.remove();
+      this._destGripMarker = null;
+    }
+
+    if (isParametric && target.center) {
       const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
-      if (isWholeCircularDrag) {
+      const invalidColor = CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444';
+      const renderDestGripMarker = (pt, valid = true, style = 'square') => {
+        const p = this._getPaper();
+        const hudLayer = this.runtime?.hudLayer || this.runtime?.controlHandlesGroup;
+        if (!p || !hudLayer || !pt) return;
+        const zoom = p.view?.zoom || 1;
+        const cfg = CAD_THEME.handles || {};
+        const basePx = style === 'bezierHandle'
+          ? ((cfg.bezierHandleSizePx || 6.0) + 0.5)
+          : (cfg.anchorSizeSelectedPx || 7.5);
+        const side = basePx / zoom;
+        const strokeColor = valid ? (cfg.anchorStrokeSelected || '#ffff00') : invalidColor;
+        const marker = new p.Path.Rectangle({
+          point: [pt.x - side / 2, pt.y - side / 2],
+          size: [side, side],
+          fillColor: cfg.anchorFillSelected || '#10141D',
+          strokeColor,
+          strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom,
+          insert: false,
+          guide: true,
+          data: { isAuxiliary: true }
+        });
+        hudLayer.addChild(marker);
+        this._destGripMarker = marker;
+      };
+
+      if (isWholeParametricDrag) {
         const pivotStartPt = this.gripStartPoint;
         this.runtime?.renderPivotMarker?.(targetPt);
         this.runtime.hud.updateDragRubberBand(pivotStartPt, targetPt, { color: rbColor });
@@ -320,6 +378,7 @@ export class ParametricGripHandler {
           : null;
         const fromPt = oppGripDef?.point || target.center;
 
+        renderDestGripMarker(gripPt, true);
         this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: rbColor });
         this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
           primaryLabel: isCtrl ? 'D' : 'R',
@@ -332,6 +391,7 @@ export class ParametricGripHandler {
         const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
         const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
         const gripPt = activeGripDef?.point || targetPt;
+        renderDestGripMarker(gripPt, true);
         this.runtime.hud.updateDragRubberBand(target.center, gripPt, { color: rbColor });
         this.runtime.hud.updateFeedbackLabels(target.center, gripPt, {
           primaryLabel: 'R',
@@ -339,6 +399,55 @@ export class ParametricGripHandler {
           color: rbColor,
           force: true
         });
+      } else if (target.type === 'ellipse') {
+        const rawGrips = target.getGrips();
+        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
+        
+        const isFocalGrip = this.activeGripId === 'f1' || this.activeGripId === 'f2';
+        const isSolutionValid = target._isGripSolutionValid !== false;
+        const ellipseFeedbackColor = isSolutionValid ? rbColor : invalidColor;
+
+        if (isFocalGrip) {
+          const oppFocusId = this.activeGripId === 'f1' ? 'f2' : 'f1';
+          const oppFocusDef = (grips || []).find((g) => g.id === oppFocusId);
+          const fromPt = isShift ? target.center : (oppFocusDef?.point || target.center);
+          const gripPt = targetPt;
+          const focalSep = isShift ? (fromPt.getDistance(gripPt) * 2) : fromPt.getDistance(gripPt);
+          const axisVec = gripPt.subtract(fromPt);
+          let majorAngle = -axisVec.angle;
+          if (majorAngle < 0) majorAngle += 360;
+
+          renderDestGripMarker(gripPt, isSolutionValid, 'bezierHandle');
+          this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: ellipseFeedbackColor });
+          this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
+            primaryLabel: '2c',
+            primaryValue: focalSep,
+            secondaryText: `A: ${majorAngle.toFixed(1)}°`,
+            color: ellipseFeedbackColor,
+            hideAngle: false,
+            force: true
+          });
+        } else {
+
+          const gripPt = (isCtrl || isShift) ? (activeGripDef?.point || targetPt) : targetPt;
+          const oppositeMap = { e: 'w', w: 'e', n: 's', s: 'n' };
+          const oppGripDef = isCtrl
+            ? (grips || []).find((g) => g.id === oppositeMap[this.activeGripId])
+            : null;
+          const fromPt = oppGripDef?.point || target.center;
+          const isXAxis = this.activeGripId === 'e' || this.activeGripId === 'w';
+          const semiVal = isXAxis ? target.radiusX : target.radiusY;
+          renderDestGripMarker(gripPt, isSolutionValid, 'square');
+          this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: ellipseFeedbackColor });
+          this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
+            primaryLabel: isCtrl ? (isXAxis ? 'Dx' : 'Dy') : (isXAxis ? 'Rx' : 'Ry'),
+            primaryValue: isCtrl ? semiVal * 2 : semiVal,
+            color: ellipseFeedbackColor,
+            hideAngle: true,
+            force: true
+          });
+        }
       }
     }
 
@@ -350,6 +459,41 @@ export class ParametricGripHandler {
       paperInst.view.update();
     }
 
+    return true;
+  }
+
+  _tryConvertEllipseToCircle(target, initialState) {
+    if (!target || target.type !== 'ellipse') return false;
+    if (target.focalDistance > 1e-3) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const avgRadius = (target.radiusX + target.radiusY) * 0.5;
+    const circleEntity = CircleEntity.create(target.center, avgRadius, {
+      paper: p,
+      isDynamic: oldPaper.data?.isDynamicStroke !== false,
+      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+      rotationAngle: target.rotationAngle,
+      layerId: oldPaper.data?.layerId
+    });
+    if (!circleEntity) return false;
+
+    const newPaper = circleEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    circleEntity.name = this.runtime?.generateNextEntityName?.('Círculo') || 'Círculo';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, circleEntity);
+    this.service.executeCommand(replaceCmd);
     return true;
   }
 
@@ -380,11 +524,13 @@ export class ParametricGripHandler {
         ? target.getTransformState()
         : (controller?.getTransformState?.() || null);
 
-      if (initialState && finalState) {
+      const convertedToCircle = this._tryConvertEllipseToCircle(target, initialState);
+
+      if (!convertedToCircle && initialState && finalState) {
         const cmd = new TransformEntityCommand(this.service, target, initialState, finalState);
         this.service.executeCommand(cmd);
       }
-    } else if (this._isCircularEntity(target) && !this._isShiftOnDown && this._wasAlreadySelectedOnDown && activeGripId && activeGripId !== 'edge') {
+    } else if (this._isParametricDomainEntity(target) && !this._isShiftOnDown && this._wasAlreadySelectedOnDown && activeGripId && activeGripId !== 'edge') {
       this.service.selectionManager?.selectParametricGrip?.(target, activeGripId, false);
     }
 
@@ -450,6 +596,11 @@ export class ParametricGripHandler {
       } else if (controller && typeof controller.endTransform === 'function') {
         controller.endTransform();
       }
+    }
+
+    if (this._destGripMarker) {
+      this._destGripMarker.remove();
+      this._destGripMarker = null;
     }
 
     this.session?.reset();

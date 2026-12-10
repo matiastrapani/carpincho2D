@@ -120,6 +120,9 @@ export class CircleEntity extends BaseEntity {
     const zoom = p.view?.zoom || 1;
     const initialWidth = isDynamic ? (baseWidth / zoom) : baseWidth;
     const defaultColor = CAD_THEME.properties.customFallbackColor;
+    const initialRotationAngle = Number.isFinite(options.rotationAngle)
+      ? (((options.rotationAngle % 360) + 360) % 360)
+      : 0;
 
     const circlePath = new p.Path.Circle({
       center: centerPt,
@@ -136,7 +139,7 @@ export class CircleEntity extends BaseEntity {
       baseStrokeWidth: baseWidth,
       centerPt: centerPt.clone(),
       radius,
-      rotationAngle: 0,
+      rotationAngle: initialRotationAngle,
       origStrokeWidth: initialWidth,
       origStrokeColor: defaultColor,
       origFillColor: null
@@ -145,7 +148,8 @@ export class CircleEntity extends BaseEntity {
     return new CircleEntity(circlePath, {
       ...options,
       centerPt,
-      radius
+      radius,
+      rotationAngle: initialRotationAngle
     });
   }
 

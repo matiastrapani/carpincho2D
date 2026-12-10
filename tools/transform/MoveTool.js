@@ -4,8 +4,10 @@
 
 import { BaseTransformTool, hasExceededDragHold } from './BaseTransformTool.js';
 import { MixedDragSession } from '../select/MixedDragSession.js';
-import { TransformEntityCommand } from '../../services/commands/TransformCommands.js';
+import { TransformEntityCommand, ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
+import { CircleEntity } from '../../entities/CircleEntity.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class MoveTool extends BaseTransformTool {
   constructor(cadService, cadRuntime) {
@@ -15,6 +17,7 @@ export class MoveTool extends BaseTransformTool {
     this._parametricGripEntries = [];
     this._subElementDisplacementBand = null;
     this._parametricRadialBand = null;
+    this._parametricDestGripMarker = null;
   }
 
   _announceStep() {
@@ -172,7 +175,7 @@ export class MoveTool extends BaseTransformTool {
     (this.service?.selectedParametricGrips || []).forEach((entry) => {
       const domain = entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity;
       const paperItem = domain?.paperItem;
-      const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
+      const isCircular = domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse';
       if (!domain || !isCircular || !paperItem || selectedPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
       if (!gripsByPaper.has(paperItem)) {
         gripsByPaper.set(paperItem, { domain, paperItem, gripIds: new Set() });
@@ -198,7 +201,8 @@ export class MoveTool extends BaseTransformTool {
         mode: 'single',
         gripId,
         initialGripPt: gripDef.point.clone(),
-        initialState
+        initialState,
+        isSolutionValid: true
       });
     });
   }
@@ -207,11 +211,13 @@ export class MoveTool extends BaseTransformTool {
     for (const entry of this._parametricGripEntries) {
       entry.domain.applyTransformState(entry.initialState);
       if (entry.mode === 'whole') {
+        entry.isSolutionValid = true;
         entry.domain.moveBy(delta);
       } else if (entry.mode === 'single') {
         const nextGripPt = entry.initialGripPt.add(delta);
         entry.domain.startTransform();
         entry.domain.onGripDrag(entry.gripId, nextGripPt, entry.initialGripPt, {});
+        entry.isSolutionValid = entry.domain._isGripSolutionValid !== false;
         entry.domain.endTransform();
       }
     }
@@ -221,6 +227,33 @@ export class MoveTool extends BaseTransformTool {
     if (this._parametricGripEntries.length === 0) return;
     for (const entry of this._parametricGripEntries) {
       const finalState = entry.domain.getTransformState();
+      if (entry.domain.type === 'ellipse' && entry.domain.focalDistance <= 1e-3 && this.paper) {
+        const oldPaper = entry.domain.paperItem;
+        const avgRadius = (entry.domain.radiusX + entry.domain.radiusY) * 0.5;
+        const circleEntity = CircleEntity.create(entry.domain.center, avgRadius, {
+          paper: this.paper,
+          isDynamic: oldPaper?.data?.isDynamicStroke !== false,
+          baseWidth: oldPaper?.data?.baseStrokeWidth ?? 1,
+          rotationAngle: entry.domain.rotationAngle,
+          layerId: oldPaper?.data?.layerId
+        });
+        if (circleEntity) {
+          const newPaper = circleEntity.paperItem;
+          newPaper.data.origStrokeColor = oldPaper?.data?.origStrokeColor;
+          newPaper.data.origFillColor = oldPaper?.data?.origFillColor;
+          newPaper.data.colorByLayer = oldPaper?.data?.colorByLayer;
+          newPaper.data.strokeWidthByLayer = oldPaper?.data?.strokeWidthByLayer;
+          newPaper.data.opacityByLayer = oldPaper?.data?.opacityByLayer;
+          newPaper.data.origOpacity = oldPaper?.data?.origOpacity;
+          circleEntity.name = this.runtime?.generateNextEntityName?.('Círculo') || 'Círculo';
+          if (entry.initialState) {
+            entry.domain.applyTransformState(entry.initialState);
+          }
+          const replaceCmd = new ReplaceEntityCommand(this.service, entry.domain, circleEntity);
+          this.service.executeCommand(replaceCmd);
+          continue;
+        }
+      }
       if (entry.initialState && finalState) {
         const cmd = new TransformEntityCommand(this.service, entry.domain, entry.initialState, finalState);
         this.service.executeCommand(cmd);
@@ -247,6 +280,10 @@ export class MoveTool extends BaseTransformTool {
       this._parametricRadialBand.remove();
       this._parametricRadialBand = null;
     }
+    if (this._parametricDestGripMarker) {
+      this._parametricDestGripMarker.remove();
+      this._parametricDestGripMarker = null;
+    }
   }
 
   _clearVisualGuides() {
@@ -260,19 +297,58 @@ export class MoveTool extends BaseTransformTool {
       if (entry.mode === 'single' && entry.initialGripPt) {
         const fromPt = entry.initialGripPt;
         const toPt = fromPt.add(delta);
-        const strokeColor = this._resolveSelectionGuideColor();
+        const isSolutionValid = entry.isSolutionValid !== false;
+        const isFocalGrip = entry.gripId === 'f1' || entry.gripId === 'f2';
+        const strokeColor = isSolutionValid
+          ? this._resolveSelectionGuideColor()
+          : (CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444');
 
         if (entry.domain?.center && entry.gripId !== 'center') {
-          const radialSynced = this.syncLineGuide(this._parametricRadialBand, entry.domain.center, toPt, { valid: true });
+          const { grips } = entry.domain.getGrips();
+          const oppFocusId = entry.gripId === 'f1' ? 'f2' : 'f1';
+          const oppFocusPt = isFocalGrip
+            ? ((grips || []).find((g) => g.id === oppFocusId)?.point || entry.domain.center)
+            : entry.domain.center;
+          const radialSynced = this.syncLineGuide(this._parametricRadialBand, oppFocusPt, toPt, { valid: isSolutionValid });
           if (strokeColor) radialSynced.strokeColor = strokeColor;
           this._parametricRadialBand = radialSynced;
         }
 
+        const hudLayer = this.getHudLayer?.();
+        const zoom = this.paper?.view?.zoom || 1;
+        const cfg = CAD_THEME.handles || {};
+        const basePx = isFocalGrip
+          ? ((cfg.bezierHandleSizePx || 6.0) + 0.5)
+          : (cfg.anchorSizeSelectedPx || 7.5);
+        const side = basePx / zoom;
+        if (this._parametricDestGripMarker) {
+          this._parametricDestGripMarker.remove();
+          this._parametricDestGripMarker = null;
+        }
+        if (hudLayer && this.paper) {
+          const markerStroke = isSolutionValid ? (cfg.anchorStrokeSelected || '#ffff00') : strokeColor;
+          const marker = new this.paper.Path.Rectangle({
+            point: [toPt.x - side / 2, toPt.y - side / 2],
+            size: [side, side],
+            fillColor: cfg.anchorFillSelected || '#10141D',
+            strokeColor: markerStroke,
+            strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom,
+            insert: false,
+            guide: true,
+            data: { isAuxiliary: true }
+          });
+          hudLayer.addChild(marker);
+          this._parametricDestGripMarker = marker;
+        }
+
         if (this.basePoint && this.basePoint.getDistance(fromPt) < 1e-4) {
-          this._clearSubElementDisplacementBand();
+          if (this._subElementDisplacementBand) {
+            this._subElementDisplacementBand.remove();
+            this._subElementDisplacementBand = null;
+          }
           return;
         }
-        const synced = this.syncLineGuide(this._subElementDisplacementBand, fromPt, toPt, { valid: true });
+        const synced = this.syncLineGuide(this._subElementDisplacementBand, fromPt, toPt, { valid: isSolutionValid });
         if (strokeColor) synced.strokeColor = strokeColor;
         this._subElementDisplacementBand = synced;
         return;
@@ -415,7 +491,12 @@ export class MoveTool extends BaseTransformTool {
     if (!rawPoint || !this.basePoint) return;
 
     const isSingleEdgeMode = Boolean(this._getSingleEdgeNormalDir());
-    const destPoint = this.session.resolveSnappedPoint(this.basePoint, rawPoint, isSingleEdgeMode ? false : isShift);
+    const destPoint = this.session.resolveSnappedPoint(
+      this.basePoint,
+      rawPoint,
+      isSingleEdgeMode ? false : isShift,
+      { updateHud: false }
+    );
     const delta = destPoint.subtract(this.basePoint);
 
     if (this._rectEditEntries.length > 0) {
@@ -427,17 +508,56 @@ export class MoveTool extends BaseTransformTool {
     this._syncSubElementDisplacementBand(delta);
     this.session.applyDelta(delta);
 
+    const hasInvalidParametric = this._parametricGripEntries.some(
+      (entry) => entry.isSolutionValid === false
+    );
+    const baseRbColor = hasInvalidParametric
+      ? (CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444')
+      : this.runtime.hud?.resolveSelectionRubberBandColor?.();
+
+    this.runtime.hud?.updateHUD?.(destPoint);
+    this.runtime.hud?.updateDragRubberBand?.(this.basePoint, destPoint, { color: baseRbColor });
+    this.runtime.hud?.updateFeedbackLabels?.(this.basePoint, destPoint, { color: baseRbColor });
+
     if (this._rectEditEntries.length === 0 && this._parametricGripEntries.length === 1) {
       const entry = this._parametricGripEntries[0];
       if (entry.mode === 'single' && entry.gripId !== 'center' && entry.domain?.center && entry.initialGripPt) {
         const toPt = entry.initialGripPt.add(delta);
-        const rbColor = this.runtime.hud?.resolveSelectionRubberBandColor?.();
-        this.runtime.hud?.updateFeedbackLabels?.(entry.domain.center, toPt, {
-          primaryLabel: 'R',
-          primaryValue: entry.domain.radius,
-          color: rbColor,
-          force: true
-        });
+        const isEllipse = entry.domain.type === 'ellipse';
+        const isFocalGrip = isEllipse && (entry.gripId === 'f1' || entry.gripId === 'f2');
+        const isSolutionValid = entry.isSolutionValid !== false;
+        const rbColor = isSolutionValid
+          ? this.runtime.hud?.resolveSelectionRubberBandColor?.()
+          : (CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444');
+        if (isFocalGrip) {
+          const { grips } = entry.domain.getGrips();
+          const oppFocusId = entry.gripId === 'f1' ? 'f2' : 'f1';
+          const oppFocusPt = (grips || []).find((g) => g.id === oppFocusId)?.point || entry.domain.center;
+          const focalSep = oppFocusPt.getDistance(toPt);
+          const axisVec = toPt.subtract(oppFocusPt);
+          let majorAngle = -axisVec.angle;
+          if (majorAngle < 0) majorAngle += 360;
+          this.runtime.hud?.updateFeedbackLabels?.(oppFocusPt, toPt, {
+            primaryLabel: '2c',
+            primaryValue: focalSep,
+            secondaryText: `A: ${majorAngle.toFixed(1)}°`,
+            color: rbColor,
+            hideAngle: false,
+            force: true
+          });
+        } else {
+          const isXAxis = entry.gripId === 'e' || entry.gripId === 'w';
+          const semiVal = isEllipse
+            ? (isXAxis ? entry.domain.radiusX : entry.domain.radiusY)
+            : entry.domain.radius;
+          this.runtime.hud?.updateFeedbackLabels?.(entry.domain.center, toPt, {
+            primaryLabel: isEllipse ? (isXAxis ? 'Rx' : 'Ry') : 'R',
+            primaryValue: semiVal,
+            color: rbColor,
+            hideAngle: isEllipse,
+            force: true
+          });
+        }
       }
     }
 

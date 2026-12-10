@@ -6,6 +6,7 @@
 import { CAD_THEME } from '../config/cadTheme.js';
 import { PointEntity } from '../entities/PointEntity.js';
 import { CircleEntity } from '../entities/CircleEntity.js';
+import { EllipseEntity } from '../entities/EllipseEntity.js';
 import { ArcEntity } from '../entities/ArcEntity.js';
 import { LineEntity } from '../entities/LineEntity.js';
 import { RectangleEntity } from '../entities/RectangleEntity.js';
@@ -47,11 +48,19 @@ export class EntityFactory {
     return entity ? entity.paperItem : null;
   }
 
-  createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1) {
+  createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1, extraOptions = {}) {
     if (!centerPt || isNaN(radius) || radius < EPSILON) {
       return null;
     }
-    const entity = CircleEntity.create(centerPt, radius, this._buildBaseOptions({ isDynamic, baseWidth }));
+    const entity = CircleEntity.create(centerPt, radius, this._buildBaseOptions({ isDynamic, baseWidth, ...extraOptions }));
+    return entity ? entity.paperItem : null;
+  }
+
+  createEllipseEntity(centerPt, radiusX, radiusY, rotationAngle = 0, options = {}) {
+    if (!centerPt || isNaN(radiusX) || isNaN(radiusY) || radiusX < EPSILON || radiusY < EPSILON) {
+      return null;
+    }
+    const entity = EllipseEntity.create(centerPt, radiusX, radiusY, rotationAngle, this._buildBaseOptions(options));
     return entity ? entity.paperItem : null;
   }
 

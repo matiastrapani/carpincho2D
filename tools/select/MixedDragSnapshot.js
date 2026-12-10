@@ -255,6 +255,8 @@ export class MixedDragSnapshot {
   }
 
   applyDelta(globalDelta) {
+    let hasInvalidSolution = !globalDelta || !Number.isFinite(globalDelta.x) || !Number.isFinite(globalDelta.y);
+
     (this.entitiesStart || []).forEach((item) => {
       if (!item.entity) return;
       const paperItem = item.paperItem || item.entity?.paperItem || item.entity;
@@ -306,7 +308,12 @@ export class MixedDragSnapshot {
       const { entity, startPt } = item;
       if (!entity || !startPt || typeof entity.updateRectEdit !== 'function') return;
       entity.updateRectEdit(startPt.add(globalDelta), {});
+      if (typeof entity.hasValidDimensions === 'function' && !entity.hasValidDimensions()) {
+        hasInvalidSolution = true;
+      }
     });
+
+    return { hasInvalidSolution };
   }
 
   restore() {

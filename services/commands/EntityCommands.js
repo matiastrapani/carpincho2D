@@ -95,6 +95,78 @@ export class AddRectangleCommand extends AddEntityCommand {
   }
 }
 
+export class AddEllipseCommand extends AddEntityCommand {
+  constructor(cadService, ellipseEntity) {
+    super(cadService, ellipseEntity);
+    this.ellipseEntity = ellipseEntity;
+  }
+}
+
+export class ReplaceEntityCommand {
+  constructor(cadService, oldEntity, newEntity, options = {}) {
+    this.service = cadService;
+    this.oldEntity = oldEntity;
+    this.newEntity = newEntity;
+    this.preserveEditing = options.preserveEditing !== false;
+    this.preserveSelection = options.preserveSelection !== false;
+  }
+
+  getDescription() {
+    return {
+      label: `${this.oldEntity?.name || 'Elipse'} → ${this.newEntity?.name || 'Círculo'}`,
+      skipExecuteLog: true
+    };
+  }
+
+  _swap(fromEnt, toEnt) {
+    if (!fromEnt || !toEnt) return;
+    const runtime = this.service.runtime;
+    const p = this.service._getPaper ? this.service._getPaper() : runtime?.paper;
+    const fromPaper = fromEnt.paperItem || fromEnt;
+    const toPaper = toEnt.paperItem || toEnt;
+    const layerId = fromPaper?.data?.layerId || DEFAULT_LAYER_ID;
+
+    const wasEditing = (this.service.editingEntities || []).some(
+      (e) => (e?.paperItem || e) === fromPaper
+    );
+    const wasSelected = (this.service.selectedEntities || []).some(
+      (e) => (e?.paperItem || e) === fromPaper
+    );
+
+    this.service.removeEntity(fromEnt, { dispose: false });
+    if (toPaper?.data) {
+      toPaper.data.layerId = layerId;
+    }
+    this.service.registerEntity(toEnt);
+    this.service.restoreEntity(toEnt, layerId);
+
+    if (this.preserveSelection && wasSelected) {
+      this.service.selectEntity(toEnt, true);
+    }
+    if (this.preserveEditing && wasEditing) {
+      const editingList = this.service.editingEntities || [];
+      if (!editingList.some((e) => (e?.paperItem || e) === toPaper)) {
+        this.service.editingEntities = [...editingList, toEnt];
+      }
+    }
+
+    runtime?.layerManager?.syncZOrder?.();
+    if (runtime?.selectionRenderer) {
+      runtime.selectionRenderer.updateEntitiesStroke();
+      runtime.selectionRenderer.renderBezierHandles();
+    }
+    p?.view?.update();
+  }
+
+  execute() {
+    this._swap(this.oldEntity, this.newEntity);
+  }
+
+  undo() {
+    this._swap(this.newEntity, this.oldEntity);
+  }
+}
+
 export class ImportSVGCommand {
   constructor(cadService, cadRuntime, importedEntities, createdLayers) {
     this.service = cadService;

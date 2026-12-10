@@ -7,8 +7,13 @@ import {
   EPS,
   getLineMetrics,
   projectCenterToPrimitive,
-  isOrthogonalTangency
+  isOrthogonalTangency,
+  evalEllipseAtAngle,
+  projectClosestOnEllipseAnalytic,
+  projectFarthestOnEllipseAnalytic
 } from './TangentPrimitives.js';
+
+const TWO_PI = Math.PI * 2;
 
 function clampCurveOffset(prim, offset) {
   const totalLen = prim.path?.length || 0;
@@ -164,6 +169,12 @@ export class CurveTtrSolver {
    */
   static solveNearCenter(primA, primB, hintCenter, paperLib) {
     const projectPrim = (prim, centerPt, { encloseCircle = false, seedOffset = null } = {}) => {
+      if (prim.kind === 'ellipse' && prim.spec) {
+        const res = encloseCircle
+          ? projectFarthestOnEllipseAnalytic(prim.spec, centerPt, paperLib, seedOffset)
+          : projectClosestOnEllipseAnalytic(prim.spec, centerPt, paperLib, seedOffset);
+        return res ? { ...res, offset: res.angle } : null;
+      }
       if (prim.kind === 'curve' && prim.path) {
         return projectToCurveLocal(prim, centerPt, seedOffset);
       }
@@ -218,15 +229,23 @@ export class CurveTtrSolver {
 
     const getExpandedCurveBounds = (curvePrim) => {
       if (targetBoundsCache.has(curvePrim)) return targetBoundsCache.get(curvePrim);
-      const b = curvePrim.path?.bounds;
-      if (!b) return null;
-      const diag = Math.hypot(b.width || 0, b.height || 0);
+      let minX, minY, maxX, maxY, diag;
+      if (curvePrim.kind === 'ellipse' && curvePrim.spec) {
+        const { center, rx, ry } = curvePrim.spec;
+        const maxR = Math.max(rx, ry);
+        minX = center.x - maxR; minY = center.y - maxR;
+        maxX = center.x + maxR; maxY = center.y + maxR;
+        diag = maxR * 2;
+      } else {
+        const b = curvePrim.path?.bounds;
+        if (!b) return null;
+        minX = b.left; minY = b.top; maxX = b.right; maxY = b.bottom;
+        diag = Math.hypot(b.width || 0, b.height || 0);
+      }
       const pad = Math.max(50, diag * 1.5);
       const expanded = {
-        minX: b.left - pad,
-        minY: b.top - pad,
-        maxX: b.right + pad,
-        maxY: b.bottom + pad
+        minX: minX - pad, minY: minY - pad,
+        maxX: maxX + pad, maxY: maxY + pad
       };
       targetBoundsCache.set(curvePrim, expanded);
       return expanded;
@@ -287,7 +306,7 @@ export class CurveTtrSolver {
         return hits;
       }
 
-      if (targetPrim.kind === 'curve' && targetPrim.path) {
+      if ((targetPrim.kind === 'curve' && targetPrim.path) || (targetPrim.kind === 'ellipse' && targetPrim.spec)) {
         const box = getExpandedCurveBounds(targetPrim);
         if (!box) return hits;
 
@@ -300,30 +319,41 @@ export class CurveTtrSolver {
         if (maxR <= minR) return hits;
 
         const testPt = new paperLib.Point(0, 0);
-        const closedGrid = getClosedGrid(targetPrim);
+        const isEllipseTarget = targetPrim.kind === 'ellipse';
+        const closedGrid = isEllipseTarget ? null : getClosedGrid(targetPrim);
 
         const evaluators = [
           (R) => {
             testPt.x = P.x + nx * R;
             testPt.y = P.y + ny * R;
+            if (isEllipseTarget) {
+              const near = projectClosestOnEllipseAnalytic(targetPrim.spec, testPt, paperLib);
+              return near ? { gap: near.point.getDistance(testPt) - R, offset: near.angle, enclose: false } : null;
+            }
             const loc = targetPrim.path.getNearestLocation(testPt);
             if (!loc?.point) return null;
             return {
               gap: loc.point.getDistance(testPt) - R,
-              offset: loc.offset
+              offset: loc.offset,
+              enclose: false
             };
           }
         ];
 
-        if (closedGrid) {
+        if (isEllipseTarget || closedGrid) {
           evaluators.push((R) => {
             testPt.x = P.x + nx * R;
             testPt.y = P.y + ny * R;
+            if (isEllipseTarget) {
+              const far = projectFarthestOnEllipseAnalytic(targetPrim.spec, testPt, paperLib);
+              return far ? { gap: far.point.getDistance(testPt) - R, offset: far.angle, enclose: true } : null;
+            }
             const farProj = projectFarthestOnClosedCurve(targetPrim, testPt, closedGrid);
             if (!farProj?.point) return null;
             return {
               gap: farProj.point.getDistance(testPt) - R,
-              offset: farProj.offset
+              offset: farProj.offset,
+              enclose: false
             };
           });
         }
@@ -343,11 +373,13 @@ export class CurveTtrSolver {
               let hi = nextR;
               let loGap = prevEval.gap;
               let bestOff = nextEval.offset;
+              let bestEnclose = Boolean(nextEval.enclose);
               for (let it = 0; it < 7; it++) {
                 const mid = (lo + hi) * 0.5;
                 const midEval = evalRayGap(mid);
                 if (!midEval) break;
                 bestOff = midEval.offset;
+                bestEnclose = Boolean(midEval.enclose);
                 if (loGap * midEval.gap <= 0) {
                   hi = mid;
                 } else {
@@ -359,7 +391,7 @@ export class CurveTtrSolver {
               if (R > 1e-4 && R < 1e7) {
                 hits.push({
                   point: new paperLib.Point(P.x + nx * R, P.y + ny * R),
-                  encloseCircle: false,
+                  encloseCircle: bestEnclose,
                   targetOffset: bestOff
                 });
               }
@@ -387,8 +419,8 @@ export class CurveTtrSolver {
     };
 
     // 1. Semillas directas desde el puntero
-    const encloseOptsA = primA.kind === 'circle' ? [false, true] : [false];
-    const encloseOptsB = primB.kind === 'circle' ? [false, true] : [false];
+    const encloseOptsA = (primA.kind === 'circle' || primA.kind === 'ellipse') ? [false, true] : [false];
+    const encloseOptsB = (primB.kind === 'circle' || primB.kind === 'ellipse') ? [false, true] : [false];
     for (const eA of encloseOptsA) {
       for (const eB of encloseOptsB) {
         pushCandidate(hintCenter, { encloseA: eA, encloseB: eB });
@@ -397,18 +429,26 @@ export class CurveTtrSolver {
 
     // 2. Barrido paramétrico sobre cada curva (incluido el cierre completo en curvas cerradas)
     const sweepSourceCurve = (sourceCurve, targetPrim, sourceIsA) => {
-      if (sourceCurve?.kind !== 'curve' || !sourceCurve.path) return;
-      const totalLen = sourceCurve.path.length || 0;
+      const isEllipseSrc = sourceCurve?.kind === 'ellipse' && sourceCurve.spec;
+      if (!isEllipseSrc && (sourceCurve?.kind !== 'curve' || !sourceCurve.path)) return;
+      const totalLen = isEllipseSrc ? TWO_PI : (sourceCurve.path.length || 0);
       if (totalLen <= EPS) return;
 
-      const maxOff = Math.max(0, totalLen - 1e-6);
-      const samples = targetPrim.kind === 'curve' ? 16 : 24;
+      const maxOff = isEllipseSrc ? TWO_PI : Math.max(0, totalLen - 1e-6);
+      const samples = (targetPrim.kind === 'curve' || targetPrim.kind === 'ellipse') ? 24 : 32;
       const raySeeds = [];
 
       for (let i = 0; i <= samples; i++) {
         const off = i === 0 ? 0 : (i === samples ? maxOff : (i / samples) * totalLen);
-        const pt = sourceCurve.path.getPointAt(off);
-        const n = sourceCurve.path.getNormalAt(off);
+        let pt, n;
+        if (isEllipseSrc) {
+          const ev = evalEllipseAtAngle(sourceCurve.spec, off, paperLib);
+          pt = ev.point;
+          n = ev.normal;
+        } else {
+          pt = sourceCurve.path.getPointAt(off);
+          n = sourceCurve.path.getNormalAt(off);
+        }
         if (!pt || !n) continue;
 
         for (const side of [1, -1]) {
@@ -439,8 +479,8 @@ export class CurveTtrSolver {
       }
     };
 
-    if (primA.kind === 'curve') sweepSourceCurve(primA, primB, true);
-    if (primB.kind === 'curve') sweepSourceCurve(primB, primA, false);
+    if (primA.kind === 'curve' || primA.kind === 'ellipse') sweepSourceCurve(primA, primB, true);
+    if (primB.kind === 'curve' || primB.kind === 'ellipse') sweepSourceCurve(primB, primA, false);
 
     return rawCandidates;
   }
@@ -458,6 +498,12 @@ export class CurveTtrSolver {
     const results = [];
 
     const projectPrim = (prim, centerPt, { encloseCircle = false, seedOffset = null } = {}) => {
+      if (prim.kind === 'ellipse' && prim.spec) {
+        const res = encloseCircle
+          ? projectFarthestOnEllipseAnalytic(prim.spec, centerPt, paperLib, seedOffset)
+          : projectClosestOnEllipseAnalytic(prim.spec, centerPt, paperLib, seedOffset);
+        return res ? { ...res, offset: res.angle } : null;
+      }
       if (prim.kind === 'curve' && prim.path) {
         return projectToCurveLocal(prim, centerPt, seedOffset);
       }
@@ -553,6 +599,25 @@ export class CurveTtrSolver {
           });
         }
         return modes;
+      }
+
+      if (targetPrim.kind === 'ellipse' && targetPrim.spec) {
+        return [
+          {
+            encloseCircle: false,
+            evalGap: (pt) => {
+              const near = projectClosestOnEllipseAnalytic(targetPrim.spec, pt, paperLib);
+              return near ? { gap: near.point.getDistance(pt) - R, offset: near.angle } : null;
+            }
+          },
+          {
+            encloseCircle: true,
+            evalGap: (pt) => {
+              const far = projectFarthestOnEllipseAnalytic(targetPrim.spec, pt, paperLib);
+              return far ? { gap: far.point.getDistance(pt) - R, offset: far.angle } : null;
+            }
+          }
+        ];
       }
 
       if (targetPrim.kind === 'curve' && targetPrim.path) {
@@ -697,19 +762,30 @@ export class CurveTtrSolver {
     };
 
     const solveFromSourceCurve = (sourceCurve, targetPrim, swapped) => {
-      if (sourceCurve?.kind !== 'curve' || !sourceCurve.path) return;
-      const totalLen = sourceCurve.path.length || 0;
+      const isEllipseSrc = sourceCurve?.kind === 'ellipse' && sourceCurve.spec;
+      if (!isEllipseSrc && (sourceCurve?.kind !== 'curve' || !sourceCurve.path)) return;
+      const totalLen = isEllipseSrc ? TWO_PI : (sourceCurve.path.length || 0);
       if (totalLen <= EPS) return;
 
-      const maxOff = Math.max(0, totalLen - 1e-6);
+      const maxOff = isEllipseSrc ? TWO_PI : Math.max(0, totalLen - 1e-6);
       const targetModes = buildTargetEvaluators(targetPrim);
       if (!targetModes.length) return;
 
-      const curveSamples = Math.min(200, Math.max(96, Math.ceil(totalLen / Math.max(R * 0.08, 1.5))));
+      const approxPerimeter = isEllipseSrc
+        ? Math.PI * (sourceCurve.spec.rx + sourceCurve.spec.ry)
+        : totalLen;
+      const curveSamples = Math.min(200, Math.max(96, Math.ceil(approxPerimeter / Math.max(R * 0.08, 1.5))));
 
       for (const mode of targetModes) {
         for (const side of [1, -1]) {
           const evalOffset = (off) => {
+            if (isEllipseSrc) {
+              const clamped = ((off % TWO_PI) + TWO_PI) % TWO_PI;
+              const ev = evalEllipseAtAngle(sourceCurve.spec, clamped, paperLib);
+              const center = ev.point.add(ev.normal.multiply(side * R));
+              const res = mode.evalGap(center);
+              return res ? { gap: res.gap, center, sourceOffset: clamped, targetOffset: res.offset } : null;
+            }
             const clamped = clampCurveOffset(sourceCurve, off);
             const pt = sourceCurve.path.getPointAt(clamped);
             const n = sourceCurve.path.getNormalAt(clamped);
@@ -744,8 +820,8 @@ export class CurveTtrSolver {
       }
     };
 
-    if (primA.kind === 'curve') solveFromSourceCurve(primA, primB, false);
-    if (primB.kind === 'curve') solveFromSourceCurve(primB, primA, true);
+    if (primA.kind === 'curve' || primA.kind === 'ellipse') solveFromSourceCurve(primA, primB, false);
+    if (primB.kind === 'curve' || primB.kind === 'ellipse') solveFromSourceCurve(primB, primA, true);
 
     return results;
   }

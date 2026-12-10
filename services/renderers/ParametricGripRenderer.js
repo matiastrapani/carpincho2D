@@ -2,6 +2,8 @@
  * services/renderers/ParametricGripRenderer.js - Renderizado visual de grips y bordes paramétricos
  */
 
+import { CAD_THEME } from '../../config/cadTheme.js';
+
 export class ParametricGripRenderer {
   render(
     entity,
@@ -113,7 +115,40 @@ export class ParametricGripRenderer {
       ? grips
       : grips.filter((grip) => grip.id === 'center');
 
-    visibleGrips.forEach((grip) => {
+    const focalGrips = visibleGrips.filter((g) => g.style === 'bezierHandle');
+    const isDraggingThisEntityFocus = Boolean(
+      activeParametricGrip &&
+      (activeParametricGrip.entity === entity || activeParametricGrip.entity?.paperItem === paperItem) &&
+      (activeParametricGrip.gripId === 'f1' || activeParametricGrip.gripId === 'f2')
+    );
+    if (focalGrips.length === 2 && !isDraggingThisEntityFocus) {
+      const [f1Grip, f2Grip] = focalGrips;
+      if (f1Grip.point.getDistance(f2Grip.point) > (1 / zoom)) {
+        const rbCfg = CAD_THEME.rubberBand || {};
+        const rbStrokeColor = propertyManager
+          ? propertyManager.getResolvedColor(entity)
+          : (rbCfg.strokeColor || entityColor);
+        const dashArray = (rbCfg.dashArrayPx || [2, 2]).map((v) => v / zoom);
+        const focalBand = new paperInst.Path.Line({
+          from: f1Grip.point,
+          to: f2Grip.point,
+          strokeColor: rbStrokeColor,
+          strokeWidth: (rbCfg.strokeWidthPx ?? 1) / zoom,
+          dashArray,
+          insert: false
+        });
+        focalBand.guide = true;
+        controlHandlesGroup.addChild(focalBand);
+      }
+    }
+
+    const orderedGrips = [
+      ...visibleGrips.filter((g) => g.style === 'bezierHandle'),
+      ...visibleGrips.filter((g) => g.style !== 'bezierHandle' && g.id !== 'center'),
+      ...visibleGrips.filter((g) => g.id === 'center')
+    ];
+
+    orderedGrips.forEach((grip) => {
       const isCenter = grip.id === 'center';
       const isHovered = Boolean(
         hoveredParametricGrip &&
@@ -132,8 +167,10 @@ export class ParametricGripRenderer {
       const normalSide = cfg.anchorSizeNormalPx || 7.0;
       const selectedSide = cfg.anchorSizeSelectedPx || 7.5;
       const baseStrokeW = cfg.anchorStrokeWidthNormalPx || 1.0;
+      const isBezierStyle = grip.style === 'bezierHandle';
+      const handleBaseSize = cfg.bezierHandleSizePx || 6.0;
 
-      let sizePx = normalSide;
+      let sizePx = isBezierStyle ? handleBaseSize : normalSide;
       let strokeW = baseStrokeW;
       let strokeColor = entityColor;
       const fillColor = isActiveGrip
@@ -141,11 +178,11 @@ export class ParametricGripRenderer {
         : (cfg.anchorFillNormal || '#10141D');
 
       if (isActiveGrip) {
-        sizePx = selectedSide;
+        sizePx = isBezierStyle ? (handleBaseSize + 0.5) : selectedSide;
         strokeW = cfg.anchorStrokeWidthSelectedPx || 1.5;
         strokeColor = activeColor;
       } else if (isHovered) {
-        sizePx = normalSide + 0.5;
+        sizePx = isBezierStyle ? (handleBaseSize + 0.5) : (normalSide + 0.5);
         strokeW = cfg.anchorStrokeWidthHoverPx || 1.8;
       }
 

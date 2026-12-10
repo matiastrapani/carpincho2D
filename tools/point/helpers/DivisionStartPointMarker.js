@@ -4,6 +4,10 @@
 
 import { CAD_THEME } from '../../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../../config/cadConstants.js';
+import {
+  resolveDivisionStartPoint,
+  projectPointOntoDivisibleEntity
+} from '../../../services/engines/GeometryEngine.js';
 
 export class DivisionStartPointMarker {
   constructor({ cadService, cadRuntime, getPaper, getTargets }) {
@@ -50,9 +54,7 @@ export class DivisionStartPointMarker {
     this.startPointMarkersGroup = new p.Group({ insert: false, guide: true, data: { isAuxiliary: true } });
 
     this._getTargets().forEach((entity) => {
-      const pt = this.customStartPoints.get(entity)
-        || entity.getPointAt?.(0)
-        || entity.children?.[0]?.getPointAt?.(0);
+      const pt = resolveDivisionStartPoint(p, entity, this.customStartPoints.get(entity) || null);
       if (!pt) return;
 
       this.startPointMarkersGroup.addChild(new p.Path.Circle({
@@ -100,10 +102,12 @@ export class DivisionStartPointMarker {
   _findSnappedTarget(snapResult, mousePoint, targets) {
     if (!snapResult?.type) return null;
 
-    const EPS = 0.05;
+    const p = this._getPaper();
+    const zoom = p.view?.zoom || 1;
+    const eps = Math.max(0.05, 4 / zoom);
     const isPointOnTarget = (ent) => {
-      const curvePt = ent.getNearestPoint?.(snapResult.point) || ent.children?.[0]?.getNearestPoint?.(snapResult.point);
-      return curvePt ? curvePt.getDistance(snapResult.point) <= EPS : false;
+      const curvePt = projectPointOntoDivisibleEntity(p, ent, snapResult.point);
+      return curvePt ? curvePt.getDistance(snapResult.point) <= eps : false;
     };
 
     if (snapResult.entity) {
@@ -117,7 +121,7 @@ export class DivisionStartPointMarker {
 
     targets.forEach((ent) => {
       if (!isPointOnTarget(ent)) return;
-      const cursorPt = ent.getNearestPoint?.(mousePoint) || ent.children?.[0]?.getNearestPoint?.(mousePoint);
+      const cursorPt = projectPointOntoDivisibleEntity(p, ent, mousePoint);
       const cursorDist = cursorPt ? cursorPt.getDistance(mousePoint) : Infinity;
       if (cursorDist < bestCursorDist) {
         bestCursorDist = cursorDist;
@@ -130,13 +134,12 @@ export class DivisionStartPointMarker {
 
   selectAt(mousePoint) {
     const targets = this._getTargets();
+    const p = this._getPaper();
     const snap = this.resolveSnap(mousePoint, false);
     const targetItem = this._findSnappedTarget(snap, mousePoint, targets);
     if (!targetItem) return false;
 
-    const startPt = targetItem.getNearestPoint?.(snap.point)
-      || targetItem.children?.[0]?.getNearestPoint?.(snap.point)
-      || snap.point;
+    const startPt = projectPointOntoDivisibleEntity(p, targetItem, snap.point) || snap.point;
 
     this.customStartPoints.set(targetItem, startPt);
     this.render();

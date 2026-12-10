@@ -235,9 +235,13 @@ export class BaseEntity {
 
   getTransformState() {
     if (!this.paperItem) return null;
+    const snapshotItem = typeof this.paperItem.clone === 'function'
+      ? this.paperItem.clone({ insert: false })
+      : null;
     return {
       position: this.paperItem.position ? this.paperItem.position.clone() : null,
-      matrix: this.paperItem.matrix ? this.paperItem.matrix.clone() : null
+      matrix: this.paperItem.matrix ? this.paperItem.matrix.clone() : null,
+      _snapshotItem: snapshotItem
     };
   }
 
@@ -250,7 +254,10 @@ export class BaseEntity {
     return {
       ...this._initialTransformState,
       position: this._initialTransformState.position ? this._initialTransformState.position.clone() : null,
-      matrix: this._initialTransformState.matrix ? this._initialTransformState.matrix.clone() : null
+      matrix: this._initialTransformState.matrix ? this._initialTransformState.matrix.clone() : null,
+      _snapshotItem: typeof this._initialTransformState._snapshotItem?.clone === 'function'
+        ? this._initialTransformState._snapshotItem.clone({ insert: false })
+        : null
     };
   }
 
@@ -260,6 +267,44 @@ export class BaseEntity {
 
   applyTransformState(state) {
     if (!this.paperItem || !state) return;
+    const snap = state._snapshotItem;
+    if (snap) {
+      if (Array.isArray(snap.segments) && Array.isArray(this.paperItem.segments)) {
+        if (snap.segments.length === this.paperItem.segments.length) {
+          snap.segments.forEach((s, idx) => {
+            const targetSeg = this.paperItem.segments[idx];
+            targetSeg.point = s.point.clone();
+            targetSeg.handleIn = s.handleIn.clone();
+            targetSeg.handleOut = s.handleOut.clone();
+          });
+        } else {
+          this.paperItem.segments = snap.segments.map((s) => s.clone());
+        }
+        this.paperItem.closed = snap.closed;
+      } else if (Array.isArray(snap.children) && Array.isArray(this.paperItem.children)) {
+        snap.children.forEach((childSnap, cIdx) => {
+          const targetChild = this.paperItem.children[cIdx];
+          if (!targetChild || !Array.isArray(childSnap.segments) || !Array.isArray(targetChild.segments)) return;
+          if (childSnap.segments.length === targetChild.segments.length) {
+            childSnap.segments.forEach((s, idx) => {
+              const targetSeg = targetChild.segments[idx];
+              targetSeg.point = s.point.clone();
+              targetSeg.handleIn = s.handleIn.clone();
+              targetSeg.handleOut = s.handleOut.clone();
+            });
+          } else {
+            targetChild.segments = childSnap.segments.map((s) => s.clone());
+          }
+          targetChild.closed = childSnap.closed;
+        });
+      }
+      if (snap.matrix && this.paperItem.matrix) {
+        this.paperItem.matrix = snap.matrix.clone();
+      } else if (snap.position) {
+        this.paperItem.position = snap.position.clone();
+      }
+      return;
+    }
     if (state.matrix && this.paperItem.matrix) {
       this.paperItem.matrix = state.matrix.clone();
     } else if (state.position) {

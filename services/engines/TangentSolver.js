@@ -3,7 +3,7 @@
  * Despacho analítico exacto para primitivas circulares y numérico continuo para tramos curvos.
  */
 
-import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { getCircleRadius, resolveEllipseSpec, getNearestPointOnEllipseAnalytic } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import { getCurveOffsetAtTime, isTrulyCurved, shortestAngleDiff } from './TangentMath.js';
 
@@ -77,6 +77,23 @@ export class TangentSolver {
         if (distToEdge <= bestDist) {
           bestDist = distToEdge;
           bestHit = { entity: ent, kind: 'circle', point: snapPt, angle: snapAngle, offset: null };
+        }
+        continue;
+      }
+
+      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse') {
+        const spec = resolveEllipseSpec(paperLib, ent);
+        if (!spec) continue;
+        const snapPt = getNearestPointOnEllipseAnalytic(paperLib, spec, point);
+        const distToEdge = snapPt.getDistance(point);
+        if (distToEdge <= bestDist) {
+          const dx = snapPt.x - spec.center.x;
+          const dy = snapPt.y - spec.center.y;
+          const lx = dx * spec.cos + dy * spec.sin;
+          const ly = -dx * spec.sin + dy * spec.cos;
+          const paramAngle = Math.atan2(ly / spec.ry, lx / spec.rx);
+          bestDist = distToEdge;
+          bestHit = { entity: ent, kind: 'ellipse', point: snapPt, angle: paramAngle, offset: null };
         }
         continue;
       }
@@ -187,6 +204,27 @@ export class TangentSolver {
       const pt = center.add(radial.multiply(radius));
       if (!isPointOnArc(entity, pt)) return null;
       const tan = new paperLib.Point(-radial.y, radial.x);
+      return {
+        point: pt,
+        tangent: tan,
+        directions: [tan],
+        angle,
+        offset: null
+      };
+    }
+
+    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+      const spec = resolveEllipseSpec(paperLib, entity);
+      if (!spec) return null;
+      const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, rawPoint);
+      const dx = pt.x - spec.center.x;
+      const dy = pt.y - spec.center.y;
+      const lx = dx * spec.cos + dy * spec.sin;
+      const ly = -dx * spec.sin + dy * spec.cos;
+      const angle = Math.atan2(ly / spec.ry, lx / spec.rx);
+      const txLocal = -spec.rx * Math.sin(angle);
+      const tyLocal = spec.ry * Math.cos(angle);
+      const tan = new paperLib.Point(txLocal * spec.cos - tyLocal * spec.sin, txLocal * spec.sin + tyLocal * spec.cos).normalize();
       return {
         point: pt,
         tangent: tan,
@@ -310,6 +348,10 @@ export class TangentSolver {
       return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
 
+    if (tracker.kind === 'ellipse' || tracker.entity.data?.isEllipseEntity || tracker.entity.data?.entity?.type === 'ellipse') {
+      return this._solveEllipseAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
+    }
+
     return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleDirection: dir });
   }
 
@@ -388,6 +430,71 @@ export class TangentSolver {
       .filter((cand) => isPointOnArc(circle, cand.point));
 
     if (ordered.length === 0) return null;
+
+    let idx = 0;
+    if (tracker.lastAngle !== null && tracker.lastAngle !== undefined) {
+      let bestDiff = Infinity;
+      ordered.forEach((cand, i) => {
+        const diff = shortestAngleDiff(cand.angle, tracker.lastAngle);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          idx = i;
+        }
+      });
+    }
+
+    if (cycleDirection !== 0 && ordered.length > 1) {
+      idx = ((idx + cycleDirection) % ordered.length + ordered.length) % ordered.length;
+    }
+
+    const chosen = ordered[idx];
+    const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
+
+    if (commit || cycleDirection !== 0) {
+      tracker.lastAngle = chosen.angle;
+      tracker.lastPoint = chosen.point.clone();
+    }
+
+    return {
+      active: chosen.point.clone(),
+      alternatives,
+      activeIndex: idx,
+      total: ordered.length
+    };
+  }
+
+  static _solveEllipseAnalyticAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
+    const ellipse = tracker.entity;
+    const paperLib = this._resolvePaper(ellipse);
+    const spec = resolveEllipseSpec(paperLib, ellipse);
+    if (!spec) return null;
+
+    const { center, rx, ry, cos, sin } = spec;
+    const dx = targetPoint.x - center.x;
+    const dy = targetPoint.y - center.y;
+    const x0 = dx * cos + dy * sin;
+    const y0 = -dx * sin + dy * cos;
+
+    const a = x0 / rx;
+    const b = y0 / ry;
+    const normSq = a * a + b * b;
+    if (normSq <= 1 + GEOM_EPS) return null;
+
+    const norm = Math.sqrt(normSq);
+    const baseAngle = Math.atan2(b, a);
+    const alpha = Math.acos(Math.min(1, 1 / norm));
+
+    const ordered = [baseAngle - alpha, baseAngle + alpha]
+      .map((ang) => ((ang % TWO_PI) + TWO_PI) % TWO_PI)
+      .sort((u, v) => u - v)
+      .map((angle) => {
+        const ex = rx * Math.cos(angle);
+        const ey = ry * Math.sin(angle);
+        return {
+          angle,
+          point: new paperLib.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos)
+        };
+      });
 
     let idx = 0;
     if (tracker.lastAngle !== null && tracker.lastAngle !== undefined) {

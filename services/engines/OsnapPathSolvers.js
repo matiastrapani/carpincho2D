@@ -69,24 +69,24 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.center) {
     snapTargets.forEach((path) => {
-      if (path?.data?.entity?.type !== 'rectangle') return;
-      if (!Array.isArray(path.segments) || path.segments.length < 4) return;
-      if (draggedPath && path === draggedPath) return;
-      if (draggedSegment && path.segments.includes(draggedSegment)) return;
-      if (path.segments.some((seg) => ignoreSegments.includes(seg))) return;
-
-      const center = path.segments[0].point.add(path.segments[2].point).multiply(0.5);
-      if (!isSelfPoint(center)) {
-        const dist = center.getDistance(mousePoint);
-        if (dist <= snapRadius) {
-          candidates.push({ point: center, type: 'center', entity: path, dist, priority: 2 });
+      const domain = path?.data?.entity;
+      if (domain?.type === 'ellipse' && domain.center) {
+        if (draggedPath && path === draggedPath) return;
+        const c = domain.center;
+        if (!isSelfPoint(c)) {
+          const distToCenter = c.getDistance(mousePoint);
+          if (distToCenter <= snapRadius) {
+            candidates.push({ point: c.clone(), type: 'center', entity: path, dist: distToCenter, priority: 0 });
+          } else {
+            const edgePt = path.getNearestPoint(mousePoint);
+            const distToEdge = edgePt ? edgePt.getDistance(mousePoint) : Infinity;
+            if (distToEdge <= snapRadius) {
+              candidates.push({ point: c.clone(), type: 'center', entity: path, dist: distToEdge, priority: 2 });
+            }
+          }
         }
+        return;
       }
-    });
-  }
-
-  if (snapFilters.center) {
-    snapTargets.forEach((path) => {
       if (path?.data?.entity?.type !== 'rectangle') return;
       if (!Array.isArray(path.segments) || path.segments.length < 4) return;
       if (draggedPath && path === draggedPath) return;
@@ -106,6 +106,18 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.quadrant) {
     snapTargets.forEach((path) => {
+      const domain = path?.data?.entity;
+      if (domain?.type === 'ellipse' && typeof domain.getGrips === 'function') {
+        if (draggedPath && path === draggedPath) return;
+        const { grips } = domain.getGrips();
+        (grips || []).forEach((g) => {
+          if (!g?.point || g.id === 'center' || isSelfPoint(g.point)) return;
+          const dist = g.point.getDistance(mousePoint);
+          if (dist <= snapRadius) {
+            candidates.push({ point: g.point.clone(), type: 'quadrant', entity: path, dist, priority: 0 });
+          }
+        });
+      }
       const quadCandidates = getCurveQuadrantCandidates(p, path, mousePoint, snapRadius, isSelfPoint, isDynamicCurve);
       if (quadCandidates.length > 0) {
         quadCandidates.forEach((c) => {

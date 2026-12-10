@@ -226,6 +226,11 @@ export class DeleteCommand {
     if (!this.deleteData) return;
 
     const paperInst = getPaperFromService(this.service);
+    const sm = this.service?.selectionManager;
+    if (!this.deleteData._previousEditingEntities && Array.isArray(this.service?.editingEntities)) {
+      this.deleteData._previousEditingEntities = [...this.service.editingEntities];
+    }
+    const removedPaperItems = new Set();
 
     if (this.deleteData.type === 'handle') {
       const { segment, handleType } = this.deleteData;
@@ -253,6 +258,7 @@ export class DeleteCommand {
         });
 
         if (pathItem.segments.length < 2) {
+          removedPaperItems.add(pathItem);
           this.service.removeEntity(pathItem, { dispose: false });
         }
       });
@@ -261,12 +267,26 @@ export class DeleteCommand {
         const paperItem = resolvePaperItem(ent);
         if (!paperItem) return;
 
+        removedPaperItems.add(paperItem);
         const domain = resolveDomainEntity(ent) || ent;
         this.service.removeEntity(domain, { dispose: false });
       });
     }
 
-    this.service.deselectAllEditingEntities();
+    if (removedPaperItems.size > 0 && sm && typeof sm.purgeEntitiesSelection === 'function') {
+      sm.purgeEntitiesSelection(Array.from(removedPaperItems));
+    }
+
+    if (Array.isArray(this.service?.editingEntities) && this.service.editingEntities.length > 0) {
+      this.service.deselectAllEntities();
+      this.service.deselectAllSegments();
+      this.service.deselectAllHandles();
+      sm?.deselectAllParametricGrips?.();
+      sm?._refreshRender?.({ stroke: true, handles: true, updateView: true });
+    } else {
+      this.service.deselectAllEditingEntities();
+    }
+
     if (this.service?.selectionRenderer?.renderBezierHandles) {
       this.service.selectionRenderer.renderBezierHandles();
     }
@@ -308,6 +328,19 @@ export class DeleteCommand {
         const domain = resolveDomainEntity(ent) || ent;
         this.service.restoreEntity(domain);
       });
+    }
+
+    if (Array.isArray(this.deleteData._previousEditingEntities) && this.deleteData._previousEditingEntities.length > 0) {
+      const validRestored = this.deleteData._previousEditingEntities.filter((ent) => {
+        const pItem = resolvePaperItem(ent);
+        return Boolean(pItem && pItem.parent);
+      });
+      if (validRestored.length > 0) {
+        this.service.editingEntities = validRestored;
+        if (this.service?.selectionManager?._notify) {
+          this.service.selectionManager._notify();
+        }
+      }
     }
 
     if (layerManager) {

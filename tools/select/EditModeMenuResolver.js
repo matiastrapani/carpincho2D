@@ -38,6 +38,7 @@ export class EditModeMenuResolver {
     if (entity.data?.isPointEntity) return 'Punto';
     if (entity.data?.isCircleEntity) return 'Círculo';
     if (domainEntity?.type === 'arc' || entity.data?.isArcEntity) return 'Arco';
+    if (domainEntity?.type === 'ellipse' || entity.data?.isEllipseEntity) return 'Elipse';
     if (domainEntity?.type === 'rectangle') return 'Rectángulo';
     if (paperInst && entity instanceof paperInst.CompoundPath) return 'Trazado compuesto';
     if (paperInst && entity instanceof paperInst.Path) {
@@ -113,6 +114,7 @@ export class EditModeMenuResolver {
 
   _formatParametricGripLabel(domainEntity, gripId, isEdge) {
     if (isEdge) {
+      if (domainEntity?.type === 'ellipse') return 'Contorno de elipse';
       return domainEntity?.type === 'arc' ? 'Borde de arco' : 'Contorno';
     }
     const labels = {

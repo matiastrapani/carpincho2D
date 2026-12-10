@@ -3,7 +3,7 @@
  * Soporta primitivas circulares, segmentos rectos, polilíneas, rectángulos y curvas Bézier/Spline.
  */
 
-import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { getCircleRadius, resolveEllipseSpec, getNearestPointOnEllipseAnalytic } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import { getCurveOffsetAtTime, shortestAngleDiff } from './TangentMath.js';
 
@@ -73,6 +73,23 @@ export class PerpendicularSolver {
         if (distToEdge <= bestDist) {
           bestDist = distToEdge;
           bestHit = { entity: ent, kind: 'circle', point: snapPt, angle: snapAngle, offset: null };
+        }
+        continue;
+      }
+
+      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse') {
+        const spec = resolveEllipseSpec(paperLib, ent);
+        if (!spec) continue;
+        const snapPt = getNearestPointOnEllipseAnalytic(paperLib, spec, point);
+        const distToEdge = snapPt.getDistance(point);
+        if (distToEdge <= bestDist) {
+          const dx = snapPt.x - spec.center.x;
+          const dy = snapPt.y - spec.center.y;
+          const lx = dx * spec.cos + dy * spec.sin;
+          const ly = -dx * spec.sin + dy * spec.cos;
+          const paramAngle = Math.atan2(ly / spec.ry, lx / spec.rx);
+          bestDist = distToEdge;
+          bestHit = { entity: ent, kind: 'ellipse', point: snapPt, angle: paramAngle, offset: null };
         }
         continue;
       }
@@ -165,6 +182,27 @@ export class PerpendicularSolver {
       const normal = new paperLib.Point(Math.cos(angle), Math.sin(angle));
       const pt = center.add(normal.multiply(radius));
       if (!isPointOnArc(entity, pt)) return null;
+      return {
+        point: pt,
+        normal,
+        directions: [normal],
+        angle,
+        offset: null
+      };
+    }
+
+    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+      const spec = resolveEllipseSpec(paperLib, entity);
+      if (!spec) return null;
+      const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, rawPoint);
+      const dx = pt.x - spec.center.x;
+      const dy = pt.y - spec.center.y;
+      const lx = dx * spec.cos + dy * spec.sin;
+      const ly = -dx * spec.sin + dy * spec.cos;
+      const angle = Math.atan2(ly / spec.ry, lx / spec.rx);
+      const nxLocal = spec.ry * Math.cos(angle);
+      const nyLocal = spec.rx * Math.sin(angle);
+      const normal = new paperLib.Point(nxLocal * spec.cos - nyLocal * spec.sin, nxLocal * spec.sin + nyLocal * spec.cos).normalize();
       return {
         point: pt,
         normal,
@@ -282,6 +320,9 @@ export class PerpendicularSolver {
     if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity || tracker.entity.data?.isArcEntity) {
       return this._solveCircleAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
+    if (tracker.kind === 'ellipse' || tracker.entity.data?.isEllipseEntity || tracker.entity.data?.entity?.type === 'ellipse') {
+      return this._solveEllipseAll(tracker, targetPoint, { commit, cycleDirection: dir });
+    }
     return this._solvePathAll(tracker, targetPoint, { commit, cycleDirection: dir });
   }
 
@@ -353,6 +394,94 @@ export class PerpendicularSolver {
         )
       }))
       .filter((cand) => isPointOnArc(circle, cand.point));
+
+    if (ordered.length === 0) return null;
+
+    let idx = 0;
+    if (tracker.lastAngle !== null && tracker.lastAngle !== undefined) {
+      let bestDiff = Infinity;
+      ordered.forEach((cand, i) => {
+        const diff = shortestAngleDiff(cand.angle, tracker.lastAngle);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          idx = i;
+        }
+      });
+    }
+
+    if (cycleDirection !== 0 && ordered.length > 1) {
+      idx = ((idx + cycleDirection) % ordered.length + ordered.length) % ordered.length;
+    }
+
+    const chosen = ordered[idx];
+    const alternatives = ordered.filter((_, i) => i !== idx).map((c) => c.point.clone());
+
+    if (commit || cycleDirection !== 0) {
+      tracker.lastAngle = chosen.angle;
+      tracker.lastPoint = chosen.point.clone();
+    }
+
+    return {
+      active: chosen.point.clone(),
+      alternatives,
+      activeIndex: idx,
+      total: ordered.length
+    };
+  }
+
+  static _solveEllipseAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
+    const ellipse = tracker.entity;
+    const paperLib = this._resolvePaper(ellipse);
+    const spec = resolveEllipseSpec(paperLib, ellipse);
+    if (!spec) return null;
+
+    const { center, rx, ry, cos, sin } = spec;
+    const dx = targetPoint.x - center.x;
+    const dy = targetPoint.y - center.y;
+    const x0 = dx * cos + dy * sin;
+    const y0 = -dx * sin + dy * cos;
+
+    const diffSq = rx * rx - ry * ry;
+    const f = (t) => diffSq * Math.cos(t) * Math.sin(t) - rx * x0 * Math.sin(t) + ry * y0 * Math.cos(t);
+    const df = (t) => diffSq * (Math.cos(t) * Math.cos(t) - Math.sin(t) * Math.sin(t)) - rx * x0 * Math.cos(t) - ry * y0 * Math.sin(t);
+
+    const roots = [];
+    const steps = 64;
+    let prevT = 0;
+    let prevVal = f(0);
+
+    for (let i = 1; i <= steps; i++) {
+      const currT = (i / steps) * TWO_PI;
+      const currVal = f(currT);
+      if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+        let t = (prevT + currT) * 0.5;
+        for (let iter = 0; iter < 12; iter++) {
+          const dVal = df(t);
+          if (Math.abs(dVal) < 1e-12) break;
+          const step = f(t) / dVal;
+          t -= step;
+          if (Math.abs(step) < 1e-9) break;
+        }
+        const normT = ((t % TWO_PI) + TWO_PI) % TWO_PI;
+        if (!roots.some((r) => shortestAngleDiff(r, normT) < 1e-4)) {
+          roots.push(normT);
+        }
+      }
+      prevT = currT;
+      prevVal = currVal;
+    }
+
+    const ordered = roots
+      .sort((a, b) => a - b)
+      .map((angle) => {
+        const ex = rx * Math.cos(angle);
+        const ey = ry * Math.sin(angle);
+        return {
+          angle,
+          point: new paperLib.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos)
+        };
+      })
+      .filter((cand) => cand.point.getDistance(targetPoint) > 1e-4);
 
     if (ordered.length === 0) return null;
 

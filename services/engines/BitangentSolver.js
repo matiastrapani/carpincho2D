@@ -3,7 +3,7 @@
  * Soporta pares círculo-círculo (hasta 4 tangentes: 2 exteriores y 2 interiores), círculo-curva y curva-curva.
  */
 
-import { getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import { getCircleRadius, resolveEllipseSpec } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 import { isTrulyCurved } from './TangentMath.js';
 
@@ -32,10 +32,19 @@ export class BitangentSolver {
 
     const isCircle1 = Boolean(ent1.data?.isCircleEntity || ent1.data?.isArcEntity);
     const isCircle2 = Boolean(ent2.data?.isCircleEntity || ent2.data?.isArcEntity);
+    const isEllipse1 = Boolean(ent1.data?.isEllipseEntity || ent1.data?.entity?.type === 'ellipse');
+    const isEllipse2 = Boolean(ent2.data?.isEllipseEntity || ent2.data?.entity?.type === 'ellipse');
 
     let rawPairs = [];
     if (isCircle1 && isCircle2) {
       rawPairs = this._solveCircleCircle(ent1, ent2, paperLib);
+    } else if (isCircle1 && isEllipse2) {
+      rawPairs = this._solveCircleEllipse(ent1, ent2, paperLib);
+    } else if (isEllipse1 && isCircle2) {
+      rawPairs = this._solveCircleEllipse(ent2, ent1, paperLib).map((pair) => ({
+        start: pair.end,
+        end: pair.start
+      }));
     } else if (isCircle1 && !isCircle2) {
       rawPairs = this._solveCirclePath(ent1, ent2, paperLib);
     } else if (!isCircle1 && isCircle2) {
@@ -43,6 +52,8 @@ export class BitangentSolver {
         start: pair.end,
         end: pair.start
       }));
+    } else if (isEllipse1 && isEllipse2) {
+      rawPairs = this._solveEllipseEllipse(ent1, ent2, paperLib);
     } else {
       rawPairs = this._solvePathPath(ent1, ent2, paperLib);
     }
@@ -122,7 +133,41 @@ export class BitangentSolver {
     return results;
   }
 
+  static _createEllipseEvaluator(spec) {
+    const { center, rx, ry, cos, sin } = spec;
+    const TWO_PI = Math.PI * 2;
+    return {
+      periodic: true,
+      evalAt(u) {
+        const theta = u * TWO_PI;
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+        const ex = rx * ct;
+        const ey = ry * st;
+        const dxLocal = -rx * st * TWO_PI;
+        const dyLocal = ry * ct * TWO_PI;
+        const ddxLocal = -rx * ct * TWO_PI * TWO_PI;
+        const ddyLocal = -ry * st * TWO_PI * TWO_PI;
+
+        return {
+          x: center.x + ex * cos - ey * sin,
+          y: center.y + ex * sin + ey * cos,
+          dx: dxLocal * cos - dyLocal * sin,
+          dy: dxLocal * sin + dyLocal * cos,
+          ddx: ddxLocal * cos - ddyLocal * sin,
+          ddy: ddxLocal * sin + ddyLocal * cos
+        };
+      }
+    };
+  }
+
   static _collectCurvedSegments(entity) {
+    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+      const paperLib = this._resolvePaper(entity);
+      const spec = resolveEllipseSpec(paperLib, entity);
+      return spec ? [this._createEllipseEvaluator(spec)] : [];
+    }
+
     const paths = entity.children?.length
       ? entity.children.filter((c) => c.curves?.length)
       : (entity.curves?.length ? [entity] : []);
@@ -182,16 +227,25 @@ export class BitangentSolver {
     };
   }
 
+  static _solveCircleEllipse(circle, ellipseEntity, paperLib) {
+    const spec = resolveEllipseSpec(paperLib, ellipseEntity);
+    if (!spec) return [];
+    return this._solveCircleWithEvaluators(circle, [this._createEllipseEvaluator(spec)], paperLib, 144);
+  }
+
   static _solveCirclePath(circle, pathEntity, paperLib) {
+    const evaluators = this._collectCurvedSegments(pathEntity);
+    return this._solveCircleWithEvaluators(circle, evaluators, paperLib, 72);
+  }
+
+  static _solveCircleWithEvaluators(circle, evaluators, paperLib, samples = 72) {
     const center = resolveCircleCenter(circle);
     const radius = getCircleRadius(circle);
     if (!center || radius <= EPS) return [];
-
-    const evaluators = this._collectCurvedSegments(pathEntity);
     if (!evaluators.length) return [];
 
     const results = [];
-    const SAMPLES = 72;
+    const SAMPLES = samples;
 
     for (const side of [1, -1]) {
       const signedResidual = (ev, t) => {
@@ -253,7 +307,7 @@ export class BitangentSolver {
     return results;
   }
 
-  static _refineNewton2D(ev1, ev2, t1Init, t2Init) {
+  static _refineNewton2D(ev1, ev2, t1Init, t2Init, periodic1 = false, periodic2 = false) {
     let t1 = t1Init;
     let t2 = t2Init;
 
@@ -274,10 +328,11 @@ export class BitangentSolver {
       const err1 = Math.abs(f1) / (chordLen * len1);
       const err2 = Math.abs(f2) / (chordLen * len2);
       if (err1 < 1e-6 && err2 < 1e-6) {
-        if (t1 < -1e-4 || t1 > 1 + 1e-4 || t2 < -1e-4 || t2 > 1 + 1e-4) return null;
+        if (!periodic1 && (t1 < -1e-4 || t1 > 1 + 1e-4)) return null;
+        if (!periodic2 && (t2 < -1e-4 || t2 > 1 + 1e-4)) return null;
         return {
-          t1: Math.max(0, Math.min(1, t1)),
-          t2: Math.max(0, Math.min(1, t2))
+          t1: periodic1 ? (((t1 % 1) + 1) % 1) : Math.max(0, Math.min(1, t1)),
+          t2: periodic2 ? (((t2 % 1) + 1) % 1) : Math.max(0, Math.min(1, t2))
         };
       }
 
@@ -298,18 +353,35 @@ export class BitangentSolver {
 
       t1 += dt1;
       t2 += dt2;
-      if (t1 < -0.15 || t1 > 1.15 || t2 < -0.15 || t2 > 1.15) return null;
+      if (!periodic1 && (t1 < -0.15 || t1 > 1.15)) return null;
+      if (!periodic2 && (t2 < -0.15 || t2 > 1.15)) return null;
     }
 
     return null;
   }
 
+  static _solveEllipseEllipse(ellipse1, ellipse2, paperLib) {
+    const spec1 = resolveEllipseSpec(paperLib, ellipse1);
+    const spec2 = resolveEllipseSpec(paperLib, ellipse2);
+    if (!spec1 || !spec2) return [];
+    return this._solveEvaluatorsPair(
+      [this._createEllipseEvaluator(spec1)],
+      [this._createEllipseEvaluator(spec2)],
+      paperLib,
+      72
+    );
+  }
+
   static _solvePathPath(ent1, ent2, paperLib) {
     const evals1 = this._collectCurvedSegments(ent1);
     const evals2 = this._collectCurvedSegments(ent2);
+    return this._solveEvaluatorsPair(evals1, evals2, paperLib, 36);
+  }
+
+  static _solveEvaluatorsPair(evals1, evals2, paperLib, samples = 36) {
     if (!evals1.length || !evals2.length) return [];
 
-    const SAMPLES = 36;
+    const SAMPLES = samples;
     const buildGrid = (ev) => {
       const grid = new Array(SAMPLES + 1);
       for (let i = 0; i <= SAMPLES; i++) {
@@ -355,16 +427,18 @@ export class BitangentSolver {
             let isLocalMin = true;
             for (let di = -1; di <= 1 && isLocalMin; di++) {
               const ni = i + di;
-              if (ni < 0 || ni > SAMPLES) continue;
+              if (!evals1[c1].periodic && (ni < 0 || ni > SAMPLES)) continue;
+              const wi = evals1[c1].periodic ? ((ni % SAMPLES) + SAMPLES) % SAMPLES : ni;
               for (let dj = -1; dj <= 1; dj++) {
                 const nj = j + dj;
-                if (nj < 0 || nj > SAMPLES || (di === 0 && dj === 0)) continue;
-                if (errGrid[ni][nj] < cur) { isLocalMin = false; break; }
+                if ((!evals2[c2].periodic && (nj < 0 || nj > SAMPLES)) || (di === 0 && dj === 0)) continue;
+                const wj = evals2[c2].periodic ? ((nj % SAMPLES) + SAMPLES) % SAMPLES : nj;
+                if (errGrid[wi][wj] < cur) { isLocalMin = false; break; }
               }
             }
             if (!isLocalMin) continue;
 
-            const root = this._refineNewton2D(evals1[c1], evals2[c2], g1[i].t, g2[j].t);
+            const root = this._refineNewton2D(evals1[c1], evals2[c2], g1[i].t, g2[j].t, Boolean(evals1[c1].periodic), Boolean(evals2[c2].periodic));
             if (!root) continue;
 
             const s1 = evals1[c1].evalAt(root.t1);

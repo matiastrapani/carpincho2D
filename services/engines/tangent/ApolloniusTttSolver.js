@@ -3,11 +3,21 @@
  * Resolución del Problema de Apolonio (circunferencia tangente a 3 entidades).
  */
 
-import { EPS, getLineMetrics, computeCircleTangencyPoint } from './TangentPrimitives.js';
+import {
+  EPS,
+  getLineMetrics,
+  computeCircleTangencyPoint,
+  evalEllipseAtAngle,
+  projectClosestOnEllipseAnalytic,
+  projectFarthestOnEllipseAnalytic
+} from './TangentPrimitives.js';
 
 export class ApolloniusTttSolver {
   static solveTriple(a, b, c, paperLib) {
-    if (a.kind === 'curve' || b.kind === 'curve' || c.kind === 'curve') {
+    if (
+      a.kind === 'curve' || b.kind === 'curve' || c.kind === 'curve' ||
+      a.kind === 'ellipse' || b.kind === 'ellipse' || c.kind === 'ellipse'
+    ) {
       return this._solveGeneralTriple(a, b, c, paperLib);
     }
     return this._solveAnalyticApollonius(a, b, c, paperLib);
@@ -269,6 +279,11 @@ export class ApolloniusTttSolver {
         const dir = v.normalize(prim.radius);
         return { point: altMode ? prim.center.subtract(dir) : prim.center.add(dir) };
       }
+      if (prim.kind === 'ellipse' && prim.spec) {
+        return altMode
+          ? projectFarthestOnEllipseAnalytic(prim.spec, centerPt, paperLib)
+          : projectClosestOnEllipseAnalytic(prim.spec, centerPt, paperLib);
+      }
       const cache = caches[idx];
       if (!cache?.samples.length) return null;
       let bestOff = cache.samples[0].off;
@@ -284,7 +299,7 @@ export class ApolloniusTttSolver {
     };
 
     const isValidCurveTangency = (prim, centerPt, proj) => {
-      if (prim.kind !== 'curve' || !proj?.tangent || proj.tangent.length <= EPS) return true;
+      if ((prim.kind !== 'curve' && prim.kind !== 'ellipse') || !proj?.tangent || proj.tangent.length <= EPS) return true;
       const v = centerPt.subtract(proj.point);
       if (v.length <= EPS) return false;
       return Math.abs(v.normalize().dot(proj.tangent.normalize())) <= 0.035;
@@ -314,6 +329,16 @@ export class ApolloniusTttSolver {
         }
         return pts;
       }
+      if (prim.kind === 'ellipse' && prim.spec) {
+        const maxR = Math.max(prim.spec.rx, prim.spec.ry);
+        expandBounds(prim.spec.center.x - maxR, prim.spec.center.y - maxR);
+        expandBounds(prim.spec.center.x + maxR, prim.spec.center.y + maxR);
+        for (let i = 0; i < count; i++) {
+          const ev = evalEllipseAtAngle(prim.spec, (i / count) * Math.PI * 2, paperLib);
+          pts.push({ x: ev.point.x, y: ev.point.y });
+        }
+        return pts;
+      }
       const cache = caches[idx];
       if (!cache?.samples.length) return pts;
       const lastIdx = cache.samples.length - 1;
@@ -328,8 +353,123 @@ export class ApolloniusTttSolver {
     const s2 = sampleSeeds(prim2, 1, 16);
     const s3 = sampleSeeds(prim3, 2, 16);
     const maxSpan = Math.max(1000, Math.hypot(maxX - minX, maxY - minY) * 8);
-    const altOpts = prims.map((p) => (p.kind === 'circle' || p.isClosed ? [false, true] : [false]));
+    const altOpts = prims.map((p) => (p.kind === 'circle' || p.kind === 'ellipse' || p.isClosed ? [false, true] : [false]));
     const results = [];
+
+    const trySolveFromSeed = (initCx, initCy, initR, modes) => {
+      if (!Number.isFinite(initR) || initR <= 1e-3 || initR > maxSpan) return;
+      const [m1, m2, m3] = modes;
+      let cx = initCx;
+      let cy = initCy;
+      let R = initR;
+      let valid = true;
+
+      for (let iter = 0; iter < 18; iter++) {
+        const center = new paperLib.Point(cx, cy);
+        const pjs = prims.map((pr, idx) => projectToEntity(pr, idx, center, modes[idx], 4));
+        if (pjs.some((p) => !p?.point)) { valid = false; break; }
+
+        const normals = [];
+        const dists = [];
+        for (let k = 0; k < 3; k++) {
+          const vx = cx - pjs[k].point.x;
+          const vy = cy - pjs[k].point.y;
+          const dk = Math.hypot(vx, vy);
+          if (dk <= EPS) { valid = false; break; }
+          normals.push({ nx: vx / dk, ny: vy / dk });
+          dists.push(dk);
+        }
+        if (!valid) break;
+
+        R = (dists[0] + dists[1] + dists[2]) / 3;
+        const b0 = R - dists[0];
+        const r1 = (R - dists[1]) - b0;
+        const r2 = (R - dists[2]) - b0;
+        const a11 = normals[1].nx - normals[0].nx;
+        const a12 = normals[1].ny - normals[0].ny;
+        const a21 = normals[2].nx - normals[0].nx;
+        const a22 = normals[2].ny - normals[0].ny;
+        const det = a11 * a22 - a12 * a21;
+        if (Math.abs(det) < 1e-7) { valid = false; break; }
+
+        let dx = (r1 * a22 - a12 * r2) / det;
+        let dy = (a11 * r2 - r1 * a21) / det;
+        const stepLen = Math.hypot(dx, dy);
+        const maxStep = Math.max(R, 10);
+        if (stepLen > maxStep) {
+          const scale = maxStep / stepLen;
+          dx *= scale;
+          dy *= scale;
+        }
+        cx += dx;
+        cy += dy;
+        R += normals[0].nx * dx + normals[0].ny * dy - b0;
+        if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(R) || R <= 1e-4) {
+          valid = false;
+          break;
+        }
+        if (stepLen < 1e-6) break;
+      }
+      if (!valid || R <= 1e-3 || R > maxSpan) return;
+      if (results.some((s) => Math.hypot(s.center.x - cx, s.center.y - cy) < 1e-2 && Math.abs(s.radius - R) < 1e-2)) {
+        return;
+      }
+
+      const finalCenter = new paperLib.Point(cx, cy);
+      const f1 = projectToEntity(prim1, 0, finalCenter, m1, 5);
+      const f2 = projectToEntity(prim2, 1, finalCenter, m2, 5);
+      const f3 = projectToEntity(prim3, 2, finalCenter, m3, 5);
+      if (!f1?.point || !f2?.point || !f3?.point) return;
+      if (!isValidCurveTangency(prim1, finalCenter, f1) || !isValidCurveTangency(prim2, finalCenter, f2) || !isValidCurveTangency(prim3, finalCenter, f3)) {
+        return;
+      }
+
+      const tol = Math.max(1e-2, R * 1e-3);
+      if (
+        Math.abs(finalCenter.getDistance(f1.point) - R) > tol ||
+        Math.abs(finalCenter.getDistance(f2.point) - R) > tol ||
+        Math.abs(finalCenter.getDistance(f3.point) - R) > tol
+      ) {
+        return;
+      }
+
+      results.push({ center: finalCenter, radius: R, tan1: f1.point, tan2: f2.point, tan3: f3.point });
+    };
+
+    // Semilla explícita desde el centroide/circuncentro para capturar la envolvente exterior
+    const getPrimAnchor = (prim, idx) => {
+      if (prim.kind === 'ellipse' && prim.spec) {
+        return { x: prim.spec.center.x, y: prim.spec.center.y, r: Math.max(prim.spec.rx, prim.spec.ry) };
+      }
+      if (prim.kind === 'circle' || prim.kind === 'point') {
+        return { x: prim.center.x, y: prim.center.y, r: prim.radius || 0 };
+      }
+      const cache = caches[idx];
+      if (cache?.samples.length) {
+        let sx = 0, sy = 0;
+        for (const s of cache.samples) { sx += s.x; sy += s.y; }
+        return { x: sx / cache.samples.length, y: sy / cache.samples.length, r: 0 };
+      }
+      return { x: (prim.p1.x + prim.p2.x) * 0.5, y: (prim.p1.y + prim.p2.y) * 0.5, r: 0 };
+    };
+
+    const a0 = getPrimAnchor(prim1, 0);
+    const a1 = getPrimAnchor(prim2, 1);
+    const a2 = getPrimAnchor(prim3, 2);
+    const avgCx = (a0.x + a1.x + a2.x) / 3;
+    const avgCy = (a0.y + a1.y + a2.y) / 3;
+    const envR = Math.max(
+      Math.hypot(avgCx - a0.x, avgCy - a0.y) + a0.r,
+      Math.hypot(avgCx - a1.x, avgCy - a1.y) + a1.r,
+      Math.hypot(avgCx - a2.x, avgCy - a2.y) + a2.r
+    );
+    for (const m1 of altOpts[0]) {
+      for (const m2 of altOpts[1]) {
+        for (const m3 of altOpts[2]) {
+          trySolveFromSeed(avgCx, avgCy, envR, [m1, m2, m3]);
+        }
+      }
+    }
 
     for (const a of s1) {
       for (const b of s2) {
@@ -347,82 +487,7 @@ export class ApolloniusTttSolver {
           for (const m1 of altOpts[0]) {
             for (const m2 of altOpts[1]) {
               for (const m3 of altOpts[2]) {
-                const modes = [m1, m2, m3];
-                let cx = initCx;
-                let cy = initCy;
-                let R = initR;
-                let valid = true;
-
-                for (let iter = 0; iter < 14; iter++) {
-                  const center = new paperLib.Point(cx, cy);
-                  const pjs = prims.map((pr, idx) => projectToEntity(pr, idx, center, modes[idx], 3));
-                  if (pjs.some((p) => !p?.point)) { valid = false; break; }
-
-                  const normals = [];
-                  const dists = [];
-                  for (let k = 0; k < 3; k++) {
-                    const vx = cx - pjs[k].point.x;
-                    const vy = cy - pjs[k].point.y;
-                    const dk = Math.hypot(vx, vy);
-                    if (dk <= EPS) { valid = false; break; }
-                    normals.push({ nx: vx / dk, ny: vy / dk });
-                    dists.push(dk);
-                  }
-                  if (!valid) break;
-
-                  R = (dists[0] + dists[1] + dists[2]) / 3;
-                  const b0 = R - dists[0];
-                  const r1 = (R - dists[1]) - b0;
-                  const r2 = (R - dists[2]) - b0;
-                  const a11 = normals[1].nx - normals[0].nx;
-                  const a12 = normals[1].ny - normals[0].ny;
-                  const a21 = normals[2].nx - normals[0].nx;
-                  const a22 = normals[2].ny - normals[0].ny;
-                  const det = a11 * a22 - a12 * a21;
-                  if (Math.abs(det) < 1e-7) { valid = false; break; }
-
-                  let dx = (r1 * a22 - a12 * r2) / det;
-                  let dy = (a11 * r2 - r1 * a21) / det;
-                  const stepLen = Math.hypot(dx, dy);
-                  const maxStep = Math.max(R, 10);
-                  if (stepLen > maxStep) {
-                    const scale = maxStep / stepLen;
-                    dx *= scale;
-                    dy *= scale;
-                  }
-                  cx += dx;
-                  cy += dy;
-                  R += normals[0].nx * dx + normals[0].ny * dy - b0;
-                  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(R) || R <= 1e-4) {
-                    valid = false;
-                    break;
-                  }
-                  if (stepLen < 1e-6) break;
-                }
-                if (!valid || R <= 1e-3 || R > maxSpan) continue;
-                if (results.some((s) => Math.hypot(s.center.x - cx, s.center.y - cy) < 1e-2 && Math.abs(s.radius - R) < 1e-2)) {
-                  continue;
-                }
-
-                const finalCenter = new paperLib.Point(cx, cy);
-                const f1 = projectToEntity(prim1, 0, finalCenter, m1, 5);
-                const f2 = projectToEntity(prim2, 1, finalCenter, m2, 5);
-                const f3 = projectToEntity(prim3, 2, finalCenter, m3, 5);
-                if (!f1?.point || !f2?.point || !f3?.point) continue;
-                if (!isValidCurveTangency(prim1, finalCenter, f1) || !isValidCurveTangency(prim2, finalCenter, f2) || !isValidCurveTangency(prim3, finalCenter, f3)) {
-                  continue;
-                }
-
-                const tol = Math.max(1e-2, R * 1e-3);
-                if (
-                  Math.abs(finalCenter.getDistance(f1.point) - R) > tol ||
-                  Math.abs(finalCenter.getDistance(f2.point) - R) > tol ||
-                  Math.abs(finalCenter.getDistance(f3.point) - R) > tol
-                ) {
-                  continue;
-                }
-
-                results.push({ center: finalCenter, radius: R, tan1: f1.point, tan2: f2.point, tan3: f3.point });
+                trySolveFromSeed(initCx, initCy, initR, [m1, m2, m3]);
               }
             }
           }

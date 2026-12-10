@@ -121,7 +121,7 @@ export class SegmentChainCloner {
     (this.service.selectedParametricGrips || []).forEach((entry) => {
       const domain = entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity;
       const paperItem = domain?.paperItem;
-      const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
+      const isCircular = domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse';
       if (!domain || !isCircular || !paperItem || fullPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
       if (!this.selectionPhase._isEntityAllowed(domain)) return;
       if (!gripsByPaper.has(paperItem)) {

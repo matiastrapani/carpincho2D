@@ -355,8 +355,12 @@ export class CADService {
     return this.entityFactory.createLineEntity(fromPt, toPt, isDynamic, baseWidth);
   }
 
-  createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1) {
-    return this.entityFactory.createCircleEntity(centerPt, radius, isDynamic, baseWidth);
+  createCircleEntity(centerPt, radius, isDynamic = true, baseWidth = 1, extraOptions = {}) {
+    return this.entityFactory.createCircleEntity(centerPt, radius, isDynamic, baseWidth, extraOptions);
+  }
+
+  createEllipseEntity(centerPt, radiusX, radiusY, rotationAngle = 0, options = {}) {
+    return this.entityFactory.createEllipseEntity(centerPt, radiusX, radiusY, rotationAngle, options);
   }
 
   createArcEntity(centerPt, radius, startAngle, endAngle, options = {}) {

@@ -400,19 +400,32 @@ export class ArcEntity extends BaseEntity {
 
   bakeTransformMatrix() {
     if (!this.paperItem || !this.paper) return;
-    const p1 = this.paperItem.firstSegment?.point;
-    const p2 = this.paperItem.lastSegment?.point;
-    const len = this.paperItem.length || 0;
-    const pMid = len > 1e-6 ? this.paperItem.getPointAt(len * 0.5) : null;
-    if (!p1 || !pMid || !p2) return;
+    const m = this.paperItem.matrix;
+    const prevCenter = this.center;
+    const prevStart = this.startPoint;
+    const prevEnd = this.endPoint;
+    if (!m || !prevCenter || !prevStart || !prevEnd) return;
 
-    const solved = ArcEntity.circleFromThreePoints(p1, pMid, p2, this.paper.Point);
-    if (!solved) return;
-    this.paperItem.data.centerPt = solved.center;
-    this.paperItem.data.radius = solved.radius;
-    this.paperItem.data.startAngle = solved.startAngle;
-    this.paperItem.data.endAngle = solved.endAngle;
-    this.paperItem.data.anticlockwise = solved.anticlockwise;
+    const nextCenter = m.transform(prevCenter);
+    const nextStart = m.transform(prevStart);
+    const nextEnd = m.transform(prevEnd);
+    const nextRadius = nextCenter.getDistance(nextStart);
+    if (!Number.isFinite(nextRadius) || nextRadius < ArcEntity.MIN_RADIUS) return;
+
+    const det = m.a * m.d - m.b * m.c;
+    const nextAnti = det < 0 ? !this.anticlockwise : this.anticlockwise;
+    const nextStartDeg = ArcEntity.normalizeAngle(
+      Math.atan2(nextStart.y - nextCenter.y, nextStart.x - nextCenter.x) * RAD_TO_DEG
+    );
+    const nextEndDeg = ArcEntity.normalizeAngle(
+      Math.atan2(nextEnd.y - nextCenter.y, nextEnd.x - nextCenter.x) * RAD_TO_DEG
+    );
+
+    this.paperItem.data.centerPt = nextCenter;
+    this.paperItem.data.radius = nextRadius;
+    this.paperItem.data.startAngle = nextStartDeg;
+    this.paperItem.data.endAngle = nextEndDeg;
+    this.paperItem.data.anticlockwise = nextAnti;
   }
 
   getGrips() {

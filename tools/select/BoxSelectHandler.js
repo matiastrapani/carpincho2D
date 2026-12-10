@@ -189,18 +189,32 @@ export class BoxSelectHandler {
       this.service.editingEntities.forEach((rawEntity) => {
         const entity = this._resolvePaperItem(rawEntity);
         const domainEntity = rawEntity?.paperItem ? rawEntity : entity?.data?.entity;
-        const isCircular = domainEntity?.type === 'circle' || domainEntity?.type === 'arc';
-        if (isCircular && domainEntity?.hasParametricGrips?.() && typeof domainEntity.getGrips === 'function') {
+        if (domainEntity?.hasParametricGrips?.() && typeof domainEntity.getGrips === 'function') {
           const rawGrips = domainEntity.getGrips();
           const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+          const curves = paperInst && entity instanceof paperInst.Path ? (entity.curves || []) : [];
+          const crossesOutline = !isWindowSelection && Boolean(
+            entity?.bounds &&
+            (boxBounds.contains(entity.bounds) || curves.some((curve) => curveIntersectsRect(curve, boxBounds)))
+          );
+
           (grips || []).forEach((g) => {
-            if (!g?.point || !boxBounds.contains(g.point)) return;
+            if (!g?.point) return;
+            if (!crossesOutline && !boxBounds.contains(g.point)) return;
             const key = `${entity?.id}:${g.id}`;
             if (!seenParametricGrips.has(key)) {
               seenParametricGrips.add(key);
               parametricGripsToSelect.push({ entity: domainEntity, gripId: g.id });
             }
           });
+
+          if (crossesOutline && isShift && entity instanceof paperInst.Path) {
+            curves.forEach((curve) => {
+              if (curveIntersectsRect(curve, boxBounds)) {
+                curvesToSelect.push(curve);
+              }
+            });
+          }
           return;
         }
 

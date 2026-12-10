@@ -196,7 +196,7 @@ export class SelectTool extends BaseTool {
       if (!hasActiveSubSelection) return true;
       const rawHit = this._resolvePaperItem(h.entity);
       const domainHit = rawHit?.data?.entity || (h.entity?.paperItem ? h.entity : null);
-      if (domainHit?.type === 'circle' || domainHit?.type === 'arc') return true;
+      if (domainHit?.hasParametricGrips?.() || domainHit?.type === 'circle' || domainHit?.type === 'arc' || domainHit?.type === 'ellipse') return true;
       const isEditingTarget = (this.service.editingEntities || []).some(
         (ed) => this._resolvePaperItem(ed) === rawHit
       );

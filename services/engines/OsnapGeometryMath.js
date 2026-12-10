@@ -3,7 +3,12 @@
  * (Cercano, Perpendicular y Tangente) sin dependencias globales.
  */
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
-import { buildRasterContourPath, getCircleRadius } from './OsnapPrimitiveSolvers.js';
+import {
+  buildRasterContourPath,
+  getCircleRadius,
+  resolveEllipseSpec,
+  getNearestPointOnEllipseAnalytic
+} from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 
 const GEOM_EPSILON = 1e-6;
@@ -31,6 +36,24 @@ export function resolveFromPoint(paperInst, activePath, ignoreContext) {
 export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, isSelfPoint, isDynamicCurve = null) {
   if (!target) return null;
   const p = requirePaper(paperInst, 'getNearestCandidate');
+
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+    const spec = resolveEllipseSpec(p, target);
+    if (!spec) return null;
+    const pt = getNearestPointOnEllipseAnalytic(p, spec, mousePoint);
+    if (!pt || isSelfPoint(pt)) return null;
+
+    const dist = pt.getDistance(mousePoint);
+    if (dist > snapRadius) return null;
+
+    return {
+      point: pt,
+      type: 'nearest',
+      entity: target,
+      dist,
+      priority: 4
+    };
+  }
 
   if (target.data?.isCircleEntity || target.data?.isArcEntity) {
     const center = resolveCircleCenter(target);
@@ -94,6 +117,60 @@ export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePo
   if (!target || !fromPoint) return [];
   const p = requirePaper(paperInst, 'getPerpendicularCandidates');
   const results = [];
+
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+    const spec = resolveEllipseSpec(p, target);
+    if (!spec) return results;
+    const { center, rx, ry, cos, sin } = spec;
+    const dx = fromPoint.x - center.x;
+    const dy = fromPoint.y - center.y;
+    const x0 = dx * cos + dy * sin;
+    const y0 = -dx * sin + dy * cos;
+
+    const diffSq = rx * rx - ry * ry;
+    const f = (t) => diffSq * Math.cos(t) * Math.sin(t) - rx * x0 * Math.sin(t) + ry * y0 * Math.cos(t);
+    const df = (t) => diffSq * (Math.cos(t) * Math.cos(t) - Math.sin(t) * Math.sin(t)) - rx * x0 * Math.cos(t) - ry * y0 * Math.sin(t);
+
+    const roots = [];
+    const steps = 128;
+    const twoPi = Math.PI * 2;
+    let prevT = 0;
+    let prevVal = f(0);
+
+    for (let i = 1; i <= steps; i++) {
+      const currT = (i / steps) * twoPi;
+      const currVal = f(currT);
+      if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+        let t = (prevT + currT) * 0.5;
+        for (let iter = 0; iter < 10; iter++) {
+          const dVal = df(t);
+          if (Math.abs(dVal) < 1e-12) break;
+          const step = f(t) / dVal;
+          t -= step;
+          if (Math.abs(step) < 1e-9) break;
+        }
+        const normT = ((t % twoPi) + twoPi) % twoPi;
+        if (!roots.some((r) => Math.abs(r - normT) < 1e-4 || Math.abs(r - normT - twoPi) < 1e-4)) {
+          roots.push(normT);
+        }
+      }
+      prevT = currT;
+      prevVal = currVal;
+    }
+
+    roots.forEach((t) => {
+      const ex = rx * Math.cos(t);
+      const ey = ry * Math.sin(t);
+      const pt = new p.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos);
+      if (isSelfPoint(pt)) return;
+      const dist = pt.getDistance(mousePoint);
+      if (dist <= snapRadius) {
+        results.push({ point: pt, type: 'perpendicular', entity: target, dist, priority: 1 });
+      }
+    });
+
+    return results;
+  }
 
   if (target.data?.isCircleEntity || target.data?.isArcEntity) {
     const center = resolveCircleCenter(target);
@@ -162,6 +239,41 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
   if (!target || !fromPoint) return [];
   const p = requirePaper(paperInst, 'getTangentCandidates');
   const results = [];
+
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+    const spec = resolveEllipseSpec(p, target);
+    if (!spec) return results;
+    const { center, rx, ry, cos, sin } = spec;
+    const dx = fromPoint.x - center.x;
+    const dy = fromPoint.y - center.y;
+    const x0 = dx * cos + dy * sin;
+    const y0 = -dx * sin + dy * cos;
+
+    const a = x0 / rx;
+    const b = y0 / ry;
+    const normSq = a * a + b * b;
+    if (normSq <= 1 + GEOM_EPSILON) return results;
+
+    const norm = Math.sqrt(normSq);
+    const baseAngle = Math.atan2(b, a);
+    const alpha = Math.acos(1 / norm);
+
+    [baseAngle + alpha, baseAngle - alpha].forEach((t) => {
+      const ex = rx * Math.cos(t);
+      const ey = ry * Math.sin(t);
+      const tanPt = new p.Point(
+        center.x + ex * cos - ey * sin,
+        center.y + ex * sin + ey * cos
+      );
+      if (isSelfPoint(tanPt)) return;
+      const dist = tanPt.getDistance(mousePoint);
+      if (dist <= snapRadius) {
+        results.push({ point: tanPt, type: 'tangent', entity: target, dist, priority: 1 });
+      }
+    });
+
+    return results;
+  }
 
   if (target.data?.isCircleEntity || target.data?.isArcEntity) {
     const center = resolveCircleCenter(target);
@@ -248,6 +360,7 @@ export function collectExtendedOsnapCandidates({
   paperInst,
   snapFilters,
   circleTargets,
+  ellipseTargets = [],
   snapTargets,
   rasterTargets,
   mousePoint,
@@ -295,6 +408,7 @@ export function collectExtendedOsnapCandidates({
   };
 
   circleTargets.forEach((circle) => evaluateTarget(circle));
+  ellipseTargets.forEach((ellipse) => evaluateTarget(ellipse));
 
   snapTargets.forEach((path) => {
     if (draggedPath && path === draggedPath) return;

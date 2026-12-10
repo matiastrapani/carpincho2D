@@ -393,8 +393,10 @@ export class SubSelectionManager {
   selectParametricGrip(entity, gripId, addToSelection = false) {
     const domain = this._resolveEntity(entity);
     const paperItem = this._resolvePaperItem(domain);
-    const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
-    if (!domain || !isCircular || !paperItem || !gripId || !this._isEntityInteractive(paperItem)) {
+    const isParametric = typeof domain?.hasParametricGrips === 'function'
+      ? domain.hasParametricGrips()
+      : (domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse');
+    if (!domain || !isParametric || !paperItem || !gripId || !this._isEntityInteractive(paperItem)) {
       return false;
     }
 
@@ -428,8 +430,10 @@ export class SubSelectionManager {
       const domain = this._resolveEntity(entry?.entity);
       const gripId = entry?.gripId;
       const paperItem = this._resolvePaperItem(domain);
-      const isCircular = domain?.type === 'circle' || domain?.type === 'arc';
-      if (!domain || !isCircular || !paperItem || !gripId || !this._isEntityInteractive(paperItem)) continue;
+      const isParametric = typeof domain?.hasParametricGrips === 'function'
+        ? domain.hasParametricGrips()
+        : (domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse');
+      if (!domain || !isParametric || !paperItem || !gripId || !this._isEntityInteractive(paperItem)) continue;
       if (this.isSelectedParametricGrip(domain, gripId)) continue;
 
       this.selectedParametricGrips.push({ entity: domain, gripId });

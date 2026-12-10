@@ -354,8 +354,10 @@ export class CircleTool extends BaseTool {
     if (this.creationMode === 'center') {
       const dist = this.points[0].getDistance(pt);
       const radius = this.isDiameterMode ? dist / 2 : dist;
+      const angleDeg = Math.atan2(pt.y - this.points[0].y, pt.x - this.points[0].x) * (180 / Math.PI);
       this.commitCircle(radius, {
         centerPt: this.points[0],
+        rotationAngle: angleDeg,
         logInputValue: logInput ? this.formatCoords(pt) : null
       });
       return;
@@ -410,7 +412,7 @@ export class CircleTool extends BaseTool {
     this._advanceToPoint(pt, { logInput: true });
   }
 
-  commitCircle(radius, { centerPt = null, logInputValue = null } = {}) {
+  commitCircle(radius, { centerPt = null, rotationAngle = 0, logInputValue = null } = {}) {
     const logs = CAD_CATALOG.tools.circle.logs;
     const targetCenter = centerPt || (this.creationMode === 'center' ? this.points[0] : null);
     if (!targetCenter || Number.isNaN(radius) || radius <= 0.001) {
@@ -423,7 +425,9 @@ export class CircleTool extends BaseTool {
     }
 
     this.lastRadius = radius;
-    const circleEntity = this.service.createCircleEntity(targetCenter, radius, true, 1);
+    const circleEntity = this.service.createCircleEntity(targetCenter, radius, true, 1, {
+      rotationAngle: Number.isFinite(rotationAngle) ? rotationAngle : 0
+    });
     if (circleEntity) {
       this.commitNewEntity(circleEntity, 'Círculo');
       this.logTagged(logs.created({
@@ -444,7 +448,15 @@ export class CircleTool extends BaseTool {
     const defaultStr = this.isDiameterMode
       ? (this.lastRadius * 2).toFixed(2)
       : this.lastRadius.toFixed(2);
-    this.commitCircle(this.lastRadius, { centerPt: this.points[0], logInputValue: defaultStr });
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    const angleDeg = cursorPt
+      ? Math.atan2(cursorPt.y - this.points[0].y, cursorPt.x - this.points[0].x) * (180 / Math.PI)
+      : 0;
+    this.commitCircle(this.lastRadius, {
+      centerPt: this.points[0],
+      rotationAngle: angleDeg,
+      logInputValue: defaultStr
+    });
     return true;
   }
 

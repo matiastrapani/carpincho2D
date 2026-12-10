@@ -16,6 +16,7 @@ import { CircleTool } from './create/CircleTool.js';
 import { Circle3TanTool } from './create/Circle3TanTool.js';
 import { CircleTtrTool } from './create/CircleTtrTool.js';
 import { ArcTool } from './create/ArcTool.js';
+import { EllipseTool } from './create/EllipseTool.js';
 import { SplineTool } from './curve/SplineTool.js';
 import { BezierTool } from './curve/BezierTool.js';
 import { PointTool } from './point/PointTool.js';
@@ -59,6 +60,13 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('arc_3pt', arcToolInstance);
   toolManager.registerTool('arc_semicircle', arcToolInstance);
   toolManager.registerTool('arc_tangent', arcToolInstance);
+
+  const ellipseToolInstance = new EllipseTool(service, runtime);
+  toolManager.registerTool('ellipse', ellipseToolInstance);
+  toolManager.registerTool('ellipse_vertices', ellipseToolInstance);
+  toolManager.registerTool('ellipse_foci', ellipseToolInstance);
+  toolManager.registerTool('ellipse_quad', ellipseToolInstance);
+  toolManager.registerTool('ellipse_rect', ellipseToolInstance);
 
   // Curvas Complejas
   toolManager.registerTool('spline', new SplineTool(service, runtime));

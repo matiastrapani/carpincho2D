@@ -542,5 +542,92 @@ export const CREATE_CATALOG = {
       baseEnd: 'Especifique segundo punto de la base',
       heightPoint: 'Especifique altura del rectángulo'
     }
+  },
+  ellipse: {
+    id: 'ellipse',
+    displayName: 'Elipse',
+    aliases: ['ELIPSE', 'EL'],
+    ui: { buttonId: 'btnEllipseGroup', iconId: 'currentEllipseIcon', iconName: 'custom:elipse' },
+    prompts: {
+      center: 'Especifique el centro de la elipse',
+      centerAxis: 'Especifique el extremo del primer semieje',
+      centerSecondAxis: 'Especifique longitud del otro semieje o punto sobre la elipse',
+      verticesFirst: 'Especifique primer extremo del eje',
+      verticesSecond: 'Especifique segundo extremo del eje',
+      verticesPoint: 'Especifique longitud del otro semieje o punto sobre la elipse',
+      fociFirst: 'Especifique primer foco de la elipse',
+      fociSecond: 'Especifique segundo foco de la elipse',
+      fociPoint: 'Especifique un punto sobre la elipse',
+      rectFirst: 'Especifique primera esquina del rectángulo envolvente',
+      rectSecond: 'Especifique esquina opuesta',
+      quadFirst: 'Especifique primer vértice del cuadrilátero',
+      quadSecond: 'Especifique segundo vértice del cuadrilátero',
+      quadThird: 'Especifique tercer vértice del cuadrilátero',
+      quadFourth: 'Especifique cuarto vértice del cuadrilátero'
+    },
+    options: {
+      centerMode: { key: 'C', label: 'Centro' },
+      verticesMode: { key: 'V', label: 'Vértices' },
+      fociMode: { key: 'F', label: 'Focos' },
+      rectMode: { key: 'R', label: 'Rectángulo' },
+      quadMode: { key: 'Q', label: 'Cuadrilátero' },
+      undo: { key: 'D', label: 'Deshacer' }
+    },
+    logs: {
+      created: ({ name, center, rx, ry }) =>
+        `${name} creada: Centro = (${center}), Rx = ${rx}, Ry = ${ry}`,
+      modeChanged: ({ modeLabel }) => `Modo de elipse: ${modeLabel}`,
+      undoPoint: ({ coords }) => `Deshacer: Punto ${coords}`,
+      samePoint: 'El punto coincide con el punto anterior.',
+      invalidGeometry: 'Los puntos ingresados no definen una elipse válida.',
+      invalidQuad: 'El cuadrilátero debe ser convexo y no degenerado para inscribir una elipse.',
+      needStart: 'Marque primero el punto inicial o ingrese coordenadas X,Y.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
+  ellipse_vertices: {
+    id: 'ellipse_vertices',
+    displayName: 'Elipse por vértices',
+    aliases: ['ELIPSEVERTICES', 'ELV'],
+    ui: { buttonId: 'btnEllipseGroup', iconId: 'currentEllipseIcon', iconName: 'custom:elipseeje' },
+    prompts: {
+      verticesFirst: 'Especifique primer extremo del eje',
+      verticesSecond: 'Especifique segundo extremo del eje',
+      verticesPoint: 'Especifique longitud del otro semieje o punto sobre la elipse'
+    }
+  },
+  ellipse_foci: {
+    id: 'ellipse_foci',
+    displayName: 'Elipse por focos',
+    aliases: ['ELIPSEFOCOS', 'ELF'],
+    ui: { buttonId: 'btnEllipseGroup', iconId: 'currentEllipseIcon', iconName: 'custom:elipsefocos' },
+    prompts: {
+      fociFirst: 'Especifique primer foco de la elipse',
+      fociSecond: 'Especifique segundo foco de la elipse',
+      fociPoint: 'Especifique un punto sobre la elipse'
+    }
+  },
+  ellipse_quad: {
+    id: 'ellipse_quad',
+    displayName: 'Elipse en cuadrilátero',
+    aliases: ['ELIPSECUADRILATERO', 'ELQ'],
+    ui: { buttonId: 'btnEllipseGroup', iconId: 'currentEllipseIcon', iconName: 'custom:elipsecuadrilatero' },
+    prompts: {
+      quadFirst: 'Especifique primer vértice del cuadrilátero',
+      quadSecond: 'Especifique segundo vértice del cuadrilátero',
+      quadThird: 'Especifique tercer vértice del cuadrilátero',
+      quadFourth: 'Especifique cuarto vértice del cuadrilátero'
+    }
+  },
+  ellipse_rect: {
+    id: 'ellipse_rect',
+    displayName: 'Elipse en rectángulo',
+    aliases: ['ELIPSERECTANGULO', 'ELR'],
+    ui: { buttonId: 'btnEllipseGroup', iconId: 'currentEllipseIcon', iconName: 'custom:elipserectangulo' },
+    prompts: {
+      rectFirst: 'Especifique primera esquina del rectángulo envolvente',
+      rectSecond: 'Especifique esquina opuesta'
+    }
   }
 };

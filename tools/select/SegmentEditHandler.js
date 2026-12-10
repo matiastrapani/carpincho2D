@@ -387,18 +387,34 @@ export class SegmentEditHandler {
       this.session.segmentsStart[0];
 
     let globalDelta;
+    let anchorStartPt = startMousePt;
+    let currentTargetPt = event.point;
+
     if (pivotSegData && pivotSegData.initialPt) {
       const startPt = pivotSegData.initialPt;
       const rawTargetPivot = startPt.add(event.point.subtract(startMousePt));
-      const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift);
+      const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift, {
+        updateRubberBand: false
+      });
       globalDelta = currentPivotPos.subtract(startPt);
+      anchorStartPt = startPt;
+      currentTargetPt = currentPivotPos;
       this.runtime.renderPivotMarker(currentPivotPos);
     } else {
       const targetMousePt = this.runtime.applyOrthoConstraint(startMousePt, event.point, isShift);
       globalDelta = targetMousePt.subtract(startMousePt);
+      currentTargetPt = targetMousePt;
     }
 
-    this.session.applyDelta(globalDelta);
+    const { hasInvalidSolution } = this.session.applyDelta(globalDelta) || {};
+    const rubberBandColor = hasInvalidSolution
+      ? (CAD_THEME?.rubberBand?.invalidStrokeColor || '#ef4444')
+      : this.runtime?.hud?.resolveSelectionRubberBandColor?.();
+
+    this.runtime?.hud?.updateDragRubberBand?.(anchorStartPt, currentTargetPt, {
+      color: rubberBandColor
+    });
+
     this.runtime.selectionRenderer.renderBezierHandles();
     return true;
   }

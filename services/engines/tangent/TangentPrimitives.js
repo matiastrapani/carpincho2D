@@ -3,11 +3,16 @@
  * Normalización de primitivas geométricas, proyecciones y validación de tangencia.
  */
 
-import { getCircleRadius } from '../OsnapPrimitiveSolvers.js';
+import {
+  getCircleRadius,
+  resolveEllipseSpec,
+  getNearestPointOnEllipseAnalytic
+} from '../OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter } from '../CircleIntersectionMath.js';
 import { isTrulyCurved } from '../TangentMath.js';
 
 export const EPS = 1e-6;
+const TWO_PI = Math.PI * 2;
 
 export function resolvePaperScope(entity, cadService = null) {
   const scope =
@@ -75,6 +80,18 @@ export function collectPrimitives(entity) {
       isArc: Boolean(entity.data?.isArcEntity),
       center: center.clone(),
       radius: getCircleRadius(entity)
+    }];
+  }
+
+  if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+    const paperLib = resolvePaperScope(entity);
+    const spec = resolveEllipseSpec(paperLib, entity);
+    if (!spec) return [];
+    return [{
+      index: 0,
+      kind: 'ellipse',
+      isClosed: true,
+      spec
     }];
   }
 
@@ -186,6 +203,126 @@ export function computeCircleTangencyPoint(circleCenter, circleRadius, solCenter
   );
 }
 
+export function evalEllipseAtAngle(spec, theta, paperLib) {
+  const { center, rx, ry, cos, sin } = spec;
+  const ct = Math.cos(theta);
+  const st = Math.sin(theta);
+  const ex = rx * ct;
+  const ey = ry * st;
+
+  const txLocal = -rx * st;
+  const tyLocal = ry * ct;
+  const tLen = Math.hypot(txLocal, tyLocal);
+  const uxLocal = tLen > EPS ? txLocal / tLen : -st;
+  const uyLocal = tLen > EPS ? tyLocal / tLen : ct;
+
+  const tangent = new paperLib.Point(
+    uxLocal * cos - uyLocal * sin,
+    uxLocal * sin + uyLocal * cos
+  );
+  const normal = new paperLib.Point(-tangent.y, tangent.x);
+
+  return {
+    point: new paperLib.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos),
+    tangent,
+    normal,
+    angle: ((theta % TWO_PI) + TWO_PI) % TWO_PI
+  };
+}
+
+export function projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle = null, maximize = false) {
+  const { center, rx, ry, cos, sin } = spec;
+  const dx = queryPoint.x - center.x;
+  const dy = queryPoint.y - center.y;
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+
+  let t;
+  if (seedAngle !== null && Number.isFinite(seedAngle)) {
+    t = seedAngle;
+  } else {
+    const base = Math.atan2(ly * rx, lx * ry);
+    t = maximize ? (base + Math.PI) : base;
+  }
+
+  const diffSq = rx * rx - ry * ry;
+  for (let i = 0; i < 12; i++) {
+    const ct = Math.cos(t);
+    const st = Math.sin(t);
+    const f = diffSq * ct * st - rx * lx * st + ry * ly * ct;
+    const df = diffSq * (ct * ct - st * st) - rx * lx * ct - ry * ly * st;
+    if (Math.abs(df) < 1e-12) break;
+    const step = f / df;
+    t -= step;
+    if (Math.abs(step) < 1e-9) break;
+  }
+  return ((t % TWO_PI) + TWO_PI) % TWO_PI;
+}
+
+export function projectClosestOnEllipseAnalytic(spec, queryPoint, paperLib, seedAngle = null) {
+  if (seedAngle === null) {
+    const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, queryPoint);
+    const dx = pt.x - spec.center.x;
+    const dy = pt.y - spec.center.y;
+    const lx = dx * spec.cos + dy * spec.sin;
+    const ly = -dx * spec.sin + dy * spec.cos;
+    const angle = Math.atan2(ly / spec.ry, lx / spec.rx);
+    return evalEllipseAtAngle(spec, angle, paperLib);
+  }
+  const angle = projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle, false);
+  return evalEllipseAtAngle(spec, angle, paperLib);
+}
+
+export function projectFarthestOnEllipseAnalytic(spec, queryPoint, paperLib, seedAngle = null) {
+  if (seedAngle !== null && Number.isFinite(seedAngle)) {
+    const angle = projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle, true);
+    return evalEllipseAtAngle(spec, angle, paperLib);
+  }
+
+  const { center, rx, ry, cos, sin } = spec;
+  const dx = queryPoint.x - center.x;
+  const dy = queryPoint.y - center.y;
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+
+  const diffSq = rx * rx - ry * ry;
+  const f = (t) => diffSq * Math.cos(t) * Math.sin(t) - rx * lx * Math.sin(t) + ry * ly * Math.cos(t);
+  const df = (t) => diffSq * (Math.cos(t) * Math.cos(t) - Math.sin(t) * Math.sin(t)) - rx * lx * Math.cos(t) - ry * ly * Math.sin(t);
+
+  let bestAngle = Math.atan2(-ly * rx, -lx * ry);
+  let maxDistSq = -1;
+  const steps = 32;
+  let prevT = 0;
+  let prevVal = f(0);
+
+  for (let i = 1; i <= steps; i++) {
+    const currT = (i / steps) * TWO_PI;
+    const currVal = f(currT);
+    if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+      let t = (prevT + currT) * 0.5;
+      for (let iter = 0; iter < 10; iter++) {
+        const dVal = df(t);
+        if (Math.abs(dVal) < 1e-12) break;
+        const step = f(t) / dVal;
+        t -= step;
+        if (Math.abs(step) < 1e-9) break;
+      }
+      const ex = rx * Math.cos(t);
+      const ey = ry * Math.sin(t);
+      const dSq = (ex - lx) * (ex - lx) + (ey - ly) * (ey - ly);
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq;
+        bestAngle = t;
+      }
+    }
+    prevT = currT;
+    prevVal = currVal;
+  }
+
+  const angle = ((bestAngle % TWO_PI) + TWO_PI) % TWO_PI;
+  return evalEllipseAtAngle(spec, angle, paperLib);
+}
+
 /**
  * Proyecta un centro candidato sobre una primitiva, contemplando también tangencia envolvente
  * (punto antipodal del círculo) cuando `encloseCircle` es true.
@@ -211,6 +348,12 @@ export function projectCenterToPrimitive(prim, centerPt, paperLib, { encloseCirc
       tangent: new paperLib.Point(-radial.y, radial.x),
       normal: radial
     };
+  }
+
+  if (prim.kind === 'ellipse' && prim.spec) {
+    return encloseCircle
+      ? projectFarthestOnEllipseAnalytic(prim.spec, centerPt, paperLib)
+      : projectClosestOnEllipseAnalytic(prim.spec, centerPt, paperLib);
   }
 
   const host = prim.path || prim.parentPath || prim.curve;
