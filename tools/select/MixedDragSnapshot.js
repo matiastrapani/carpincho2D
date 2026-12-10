@@ -245,12 +245,18 @@ export class MixedDragSnapshot {
       })),
       ...(this.extraIgnoreHandles || [])
     ];
+    const customSnapPoints = (this.parametricGripsStart || []).flatMap((item) => {
+      if (item.isWholeMove || item.grips.length !== 1) return [];
+      if (typeof item.entity?.getFixedSnapPoints !== 'function') return [];
+      return item.entity.getFixedSnapPoints(item.grips[0].gripId, {});
+    });
 
     return {
       movedEntities,
       allAffectedEntities: Array.from(new Set([...movedEntities, ...segmentPaths, ...handlePaths])),
       ignoreSegments,
-      ignoreHandles
+      ignoreHandles,
+      customSnapPoints
     };
   }
 
@@ -300,6 +306,9 @@ export class MixedDragSnapshot {
         grips.forEach((g) => {
           if (!g.initialPt) return;
           entity.onGripDrag(g.gripId, g.initialPt.add(globalDelta), g.initialPt, {});
+          if (entity._isGripSolutionValid === false) {
+            hasInvalidSolution = true;
+          }
         });
       }
     });
@@ -314,6 +323,20 @@ export class MixedDragSnapshot {
     });
 
     return { hasInvalidSolution };
+  }
+
+  getParametricDragFeedbacks(globalDelta) {
+    if (!globalDelta || !Array.isArray(this.parametricGripsStart)) return [];
+    const feedbacks = [];
+    this.parametricGripsStart.forEach((item) => {
+      const { entity, grips, isWholeMove } = item;
+      if (isWholeMove || grips.length !== 1 || typeof entity?.getMixedDragFeedback !== 'function') return;
+      const g = grips[0];
+      if (!g?.initialPt) return;
+      const fb = entity.getMixedDragFeedback(g.gripId, g.initialPt.add(globalDelta), {});
+      if (fb) feedbacks.push({ ...fb, entity });
+    });
+    return feedbacks;
   }
 
   restore() {

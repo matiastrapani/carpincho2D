@@ -46,7 +46,7 @@ export class SubSelectionManager {
     this.deselectAllCurves({ clearExplicit: clearExplicitCurves });
   }
 
-  // --- HANDLES (MANEJADORES BÉZIER) ---
+  // --- HANDLES (TIRADORES BÉZIER) ---
 
   selectHandle(segment, type, addToSelection = false) {
     if (!segment || !segment.path || !type) return false;

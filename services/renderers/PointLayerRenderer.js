@@ -3,6 +3,7 @@
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class PointLayerRenderer {
   constructor(cadService, cadRuntime = null, paperInst = null) {
@@ -24,8 +25,7 @@ export class PointLayerRenderer {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   ensurePointsLayer() {

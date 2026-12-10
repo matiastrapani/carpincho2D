@@ -406,14 +406,13 @@ export class SegmentEditHandler {
       currentTargetPt = targetMousePt;
     }
 
-    const { hasInvalidSolution } = this.session.applyDelta(globalDelta) || {};
-    const rubberBandColor = hasInvalidSolution
-      ? (CAD_THEME?.rubberBand?.invalidStrokeColor || '#ef4444')
-      : this.runtime?.hud?.resolveSelectionRubberBandColor?.();
-
+    this.session.applyDelta(globalDelta);
+    const rubberBandColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.();
     this.runtime?.hud?.updateDragRubberBand?.(anchorStartPt, currentTargetPt, {
       color: rubberBandColor
     });
+    this.runtime?.hud?.updateFeedbackLabels?.(anchorStartPt, currentTargetPt);
+    this.session.renderParametricFeedback(globalDelta);
 
     this.runtime.selectionRenderer.renderBezierHandles();
     return true;

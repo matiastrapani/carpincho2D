@@ -2,15 +2,7 @@
  * services/commands/BatchTransformCommands.js - Comandos compuestos de clonado y transformación espacial por lote
  */
 
-function resolvePaperItem(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.paperItem || entityOrItem;
-}
-
-function resolveDomainEntity(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
-}
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 function refreshBatchViewport(service) {
   const runtime = service?.runtime;
@@ -27,7 +19,7 @@ export class CopyEntitiesCommand {
   constructor(cadService, entities = [], { tag = 'COPIAR', label = null, skipExecuteLog = false } = {}) {
     this.service = cadService;
     const list = Array.isArray(entities) ? entities.filter(Boolean) : (entities ? [entities] : []);
-    this.entities = list.map((e) => resolveDomainEntity(e) || e);
+    this.entities = list.map((e) => BaseEntity.fromItem(e) || e);
     this.tag = tag;
     this.label = label;
     this.skipExecuteLog = Boolean(skipExecuteLog);
@@ -52,7 +44,7 @@ export class CopyEntitiesCommand {
     if (this.entities.length === 0) return;
 
     this.entities.forEach((rawEnt) => {
-      const paperItem = resolvePaperItem(rawEnt);
+      const paperItem = BaseEntity.toPaperItem(rawEnt);
       if (!paperItem) return;
 
       this.service.registerEntity(rawEnt);
@@ -121,13 +113,13 @@ export class BatchTransformCommand {
       const state = useFinal ? finalState : initialState;
       if (!entity || !state) return;
 
-      const domain = resolveDomainEntity(entity);
+      const domain = BaseEntity.fromItem(entity);
       if (domain && typeof domain.applyTransformState === 'function') {
         domain.applyTransformState(state);
         return;
       }
 
-      const paperItem = resolvePaperItem(entity);
+      const paperItem = BaseEntity.toPaperItem(entity);
       const snap = state._snapshotItem;
       if (snap && paperItem) {
         if (Array.isArray(snap.segments) && Array.isArray(paperItem.segments)) {

@@ -109,7 +109,9 @@ export class SelectionDragHandler {
         const gripResult = domainEntity.getGrips();
         const grips = Array.isArray(gripResult) ? gripResult : gripResult?.grips;
         if (Array.isArray(grips)) {
-          grips.forEach((g) => considerCandidate(g?.point));
+          grips.forEach((g) => {
+            if (g?.isPivotCandidate !== false) considerCandidate(g?.point);
+          });
         }
       }
 

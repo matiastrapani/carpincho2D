@@ -8,6 +8,7 @@ import { TtrPreviewRenderer } from '../../services/renderers/TtrPreviewRenderer.
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CircleTtrResolver } from './helpers/CircleTtrResolver.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class CircleTtrTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -55,8 +56,7 @@ export class CircleTtrTool extends BaseTool {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   onActivate() {

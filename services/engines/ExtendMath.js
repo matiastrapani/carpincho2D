@@ -3,6 +3,8 @@
  */
 
 import { ArcEntity } from '../../entities/ArcEntity.js';
+import { CircleEntity } from '../../entities/CircleEntity.js';
+import { applyPathSegmentsSnapshot } from '../commands/EditCommands.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
@@ -108,13 +110,15 @@ export function computeExtendInfo(paperInst, path, clickPt) {
 
   const segFixed = isStart ? path.segments[1] : path.segments[totalSegs - 2];
   const segMoving = isStart ? path.segments[0] : path.segments[totalSegs - 1];
-  const hasHandles = !segFixed.handleOut.isZero() || !segMoving.handleIn.isZero();
+  const pathHasAnyHandle = path.segments.some(
+    (s) => !s.handleIn.isZero() || !s.handleOut.isZero()
+  );
 
   const chordVec = segMoving.point.subtract(segFixed.point);
   const dirVector = chordVec.length > 1e-6 ? chordVec.normalize() : new paperInst.Point(1, 0);
 
   let p0, p1, p2, p3;
-  let isBezier = hasHandles;
+  let isBezier = pathHasAnyHandle;
   let isSingular = false;
   let straightDir = null;
   let tangentVector = null;
@@ -126,11 +130,11 @@ export function computeExtendInfo(paperInst, path, clickPt) {
     p3 = segMoving.point.clone();
     p2 = p3.add(segMoving.handleIn);
 
-    if (segFixed.handleOut.isZero() && segMoving.handleIn.isZero()) {
+    if (!pathHasAnyHandle) {
       isBezier = false;
-    } else if (p2.getDistance(p3) < 0.001) {
+    } else if (segMoving.handleIn.length <= 1e-4 || p2.getDistance(p3) <= 1e-4) {
       isSingular = true;
-      const refPt = p1.getDistance(p0) > 0.001 ? p1 : p0;
+      const refPt = p1.getDistance(p0) > 1e-4 ? p1 : p0;
       const rawDir = p3.subtract(refPt);
       straightDir = rawDir.length > 1e-6 ? rawDir.normalize() : dirVector;
     } else {
@@ -144,11 +148,11 @@ export function computeExtendInfo(paperInst, path, clickPt) {
     p3 = segFixed.point.clone();
     p2 = p3.add(segFixed.handleIn);
 
-    if (segMoving.handleOut.isZero() && segFixed.handleIn.isZero()) {
+    if (!pathHasAnyHandle) {
       isBezier = false;
-    } else if (p1.getDistance(p0) < 0.001) {
+    } else if (segMoving.handleOut.length <= 1e-4 || p1.getDistance(p0) <= 1e-4) {
       isSingular = true;
-      const refPt = p2.getDistance(p3) > 0.001 ? p2 : p3;
+      const refPt = p2.getDistance(p3) > 1e-4 ? p2 : p3;
       const rawDir = p0.subtract(refPt);
       straightDir = rawDir.length > 1e-6 ? rawDir.normalize() : dirVector;
     } else {
@@ -402,4 +406,103 @@ export function applyArcExtensionGeometry(paperInst, arcPath, nextState) {
   arcPath.closed = false;
   arcPath.segments = tempArc.segments;
   tempArc.remove();
+}
+
+export function buildArcExtensionPreviewGeometry(paperInst, extendInfo, nextState) {
+  const { isStart, startPt, endPt, initialArcState } = extendInfo;
+  const anchorPt = isStart ? startPt : endPt;
+  const tipAngle = nextState.closesToCircle
+    ? (isStart ? initialArcState.endAngle : initialArcState.startAngle)
+    : (isStart ? nextState.startAngle : nextState.endAngle);
+  const tipPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, tipAngle, paperInst.Point);
+  const segAngle = isStart ? initialArcState.startAngle : initialArcState.endAngle;
+  const segSweep = nextState.deltaDeg;
+  const extAnticlockwise = isStart ? !initialArcState.anticlockwise : initialArcState.anticlockwise;
+  const stepDir = extAnticlockwise ? -1 : 1;
+  const pStart = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle, paperInst.Point);
+
+  let tempPreview;
+  if (segSweep > 180) {
+    const q1Pt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.25), paperInst.Point);
+    const midPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.5), paperInst.Point);
+    const q3Pt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.75), paperInst.Point);
+    tempPreview = new paperInst.Path.Arc({ from: pStart, through: q1Pt, to: midPt, insert: false });
+    const secondHalf = new paperInst.Path.Arc({ from: midPt, through: q3Pt, to: tipPt, insert: false });
+    tempPreview.join(secondHalf);
+    secondHalf.remove();
+  } else {
+    const midPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.5), paperInst.Point);
+    tempPreview = new paperInst.Path.Arc({ from: pStart, through: midPt, to: tipPt, insert: false });
+  }
+
+  const segments = tempPreview.segments.map((s) => s.clone());
+  tempPreview.remove();
+
+  return { anchorPt, tipPt, segSweep, segments };
+}
+
+export function applyPathExtensionByDistance(paperInst, extendInfo, mode, dist, { exactArcLength = false } = {}) {
+  const {
+    isBezier, isSingular, isStart, path, startPt, endPt,
+    straightDir, tangentVector, dirVector, tangentSpeed, initialControls
+  } = extendInfo;
+
+  applyPathSegmentsSnapshot(paperInst, path, initialControls.segmentsBackup);
+
+  if (dist <= 1e-6) return;
+
+  if (!isBezier) {
+    if (isStart) {
+      path.firstSegment.point = startPt.add(dirVector.multiply(dist));
+    } else {
+      path.lastSegment.point = endPt.add(dirVector.multiply(dist));
+    }
+    return;
+  }
+
+  if (mode === 'line' || isSingular) {
+    const vectorToUse = isSingular ? straightDir : tangentVector;
+    const newPt = (isStart ? startPt : endPt).add(vectorToUse.multiply(dist));
+
+    if (isStart) {
+      path.insertSegment(0, new paperInst.Segment(newPt));
+    } else {
+      path.addSegment(new paperInst.Segment(newPt));
+    }
+    return;
+  }
+
+  const k = exactArcLength
+    ? solveBezierFactorForArcLength(paperInst, initialControls, isStart, dist)
+    : 1 + (dist / (tangentSpeed || 1));
+  applyBezierExtension(paperInst, path, isStart, k, initialControls);
+}
+
+export function createClosedCircleFromArc(paperInst, path, initialArcState, { layerManager, generateNextEntityName }) {
+  const circleDomain = CircleEntity.create(initialArcState.center, initialArcState.radius, {
+    paper: paperInst,
+    layerManager,
+    layerId: path.data?.layerId,
+    isDynamic: path.data?.isDynamicStroke !== false,
+    baseWidth: path.data?.baseStrokeWidth ?? 1
+  });
+  const circleItem = circleDomain.paperItem;
+  const nextName = generateNextEntityName('Círculo');
+  circleDomain.name = nextName;
+  circleItem.name = nextName;
+  circleItem.data = {
+    ...path.data,
+    entity: circleDomain,
+    isCircleEntity: true,
+    centerPt: initialArcState.center.clone(),
+    radius: initialArcState.radius,
+    name: nextName
+  };
+  delete circleItem.data.isArcEntity;
+  delete circleItem.data.startAngle;
+  delete circleItem.data.endAngle;
+  delete circleItem.data.anticlockwise;
+  circleItem.strokeColor = path.strokeColor?.clone?.() || path.strokeColor;
+  circleItem.strokeWidth = path.strokeWidth;
+  return circleDomain;
 }

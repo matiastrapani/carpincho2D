@@ -6,6 +6,7 @@ import { BaseTool } from '../BaseTool.js';
 import { AddLineCommand } from '../../services/commands/cadCommands.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 const PARALLEL_EPSILON = 1e-7;
 const MIN_VEC_LENGTH = 1e-6;
@@ -73,8 +74,7 @@ export class BisectorTool extends BaseTool {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _setHoveredLine(entity) {
@@ -88,7 +88,7 @@ export class BisectorTool extends BaseTool {
     const paperItem = this._resolvePaperItem(entityOrItem);
     if (!paperItem || !paperItem.visible) return null;
 
-    const domain = paperItem.data?.entity || (entityOrItem?.paperItem ? entityOrItem : null) || paperItem;
+    const domain = BaseEntity.fromItem(paperItem) || paperItem;
     if (domain?.type === 'point' || paperItem.data?.isPointEntity) return null;
 
     const curves = paperItem.curves;

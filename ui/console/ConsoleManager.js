@@ -11,7 +11,6 @@ import {
   resolveCatalogEntry,
   normalizeCommandKey
 } from '../../config/cadCatalog.js';
-import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
 
 export class ConsoleManager {
   constructor(slotId = 'fixedConsoleSlot', cadRuntime = null) {
@@ -280,10 +279,8 @@ export class ConsoleManager {
     const normalizedAction = ['hide', 'show', 'lock', 'unlock'].includes(action) ? action : null;
     if (!normalizedAction || !this.runtime) return false;
 
-    const cadService = this.runtime.service;
     const entry = CAD_CATALOG.commands[normalizedAction];
     const displayLabel = entry?.displayName || normalizedAction;
-    const tag = normalizeCommandKey(displayLabel);
 
     this.lastVisibilityLockCommand = normalizedAction;
     this.lastCommand = displayLabel;
@@ -293,42 +290,7 @@ export class ConsoleManager {
       this.logUser(displayLabel, 'Comando: ', { grouped: false });
     }
 
-    if (normalizedAction === 'show') {
-      const targets = (cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isHidden));
-      if (!targets.length) {
-        this.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
-        return true;
-      }
-      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, 'unhideAll', this.runtime));
-      return true;
-    }
-
-    if (normalizedAction === 'unlock') {
-      const targets = (cadService?.entities || []).filter((ent) => Boolean(ent?.data?.isLocked));
-      if (!targets.length) {
-        this.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
-        return true;
-      }
-      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, 'unlockAll', this.runtime));
-      return true;
-    }
-
-    const isHide = normalizedAction === 'hide';
-    const targets = (cadService?.selectedEntities || []).filter((ent) => {
-      if (!ent?.data) return false;
-      if (isHide ? ent.data.isHidden : ent.data.isLocked) return false;
-      return typeof this.runtime.layerManager?.isEntityInteractive === 'function'
-        ? this.runtime.layerManager.isEntityInteractive(ent)
-        : true;
-    });
-
-    if (targets.length > 0) {
-      cadService.executeCommand(new EntityVisibilityLockCommand(cadService, targets, normalizedAction, this.runtime));
-      return true;
-    }
-
-    this.runtime.setTool?.(normalizedAction);
-    return true;
+    return Boolean(this.runtime.service?.executeVisibilityLock?.(normalizedAction));
   }
 
   _switchToToolFromConsole(targetTool, rawText) {

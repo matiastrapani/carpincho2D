@@ -3,6 +3,7 @@
  */
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { CANVAS_LAYERS, DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import { BezierHandlesRenderer } from './BezierHandlesRenderer.js';
 import { ParametricGripRenderer } from './ParametricGripRenderer.js';
 import { PointLayerRenderer } from './PointLayerRenderer.js';
@@ -40,13 +41,11 @@ export class SelectionRenderer {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _getDomainEntity(entity) {
-    if (!entity) return null;
-    return entity.data?.entity || (entity.paperItem ? entity : null);
+    return BaseEntity.fromItem(entity);
   }
 
   _isParametricGripTarget(entity) {

@@ -2,15 +2,7 @@
  * services/commands/EditCommands.js - Comandos de edición topológica (División, Recorte y Extensión)
  */
 
-function _resolvePaperItem(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.paperItem || entityOrItem;
-}
-
-function _resolveDomainEntity(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
-}
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 function refreshEditViewport(service, { updateStrokes = false } = {}) {
   const runtime = service?.runtime || null;
@@ -24,7 +16,7 @@ function refreshEditViewport(service, { updateStrokes = false } = {}) {
 }
 
 export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
-  const pathItem = _resolvePaperItem(path);
+  const pathItem = BaseEntity.toPaperItem(path);
   if (!pathItem || !Array.isArray(segmentsData)) return;
 
   const PointCtor = paperInst?.Point || pathItem._project?._scope?.Point || null;
@@ -46,7 +38,7 @@ export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
 export class DivideCommand {
   constructor(cadService, pointsCreated) {
     this.service = cadService;
-    this.pointsCreated = (pointsCreated || []).map((pt) => _resolveDomainEntity(pt) || pt);
+    this.pointsCreated = (pointsCreated || []).map((pt) => BaseEntity.fromItem(pt) || pt);
   }
 
   getDescription() {
@@ -75,8 +67,8 @@ export class DivideCommand {
 export class TrimCommand {
   constructor(cadService, originalPath, remainingPaths, originalIndex) {
     this.service = cadService;
-    this.originalPath = _resolveDomainEntity(originalPath) || originalPath;
-    this.remainingPaths = (remainingPaths || []).map((p) => _resolveDomainEntity(p) || p);
+    this.originalPath = BaseEntity.fromItem(originalPath) || originalPath;
+    this.remainingPaths = (remainingPaths || []).map((p) => BaseEntity.fromItem(p) || p);
     this.originalIndex = originalIndex;
   }
 
@@ -118,17 +110,17 @@ export class TrimCommand {
 
   undo() {
     const layerManager = this.service?.runtime?.layerManager;
-    const origDomain = _resolveDomainEntity(this.originalPath) || this.originalPath;
+    const origDomain = BaseEntity.fromItem(this.originalPath) || this.originalPath;
 
     this.remainingPaths.forEach((p) => {
       this.service.removeEntity(p, { dispose: false });
     });
 
     this.service.restoreEntity(origDomain);
-    const origPaperItem = _resolvePaperItem(origDomain);
+    const origPaperItem = BaseEntity.toPaperItem(origDomain);
     if (this.originalIndex !== -1 && this.originalIndex < this.service.entities.length) {
       const currentIdx = this.service.entities.findIndex(
-        (e) => e === origDomain || (origPaperItem && _resolvePaperItem(e) === origPaperItem)
+        (e) => e === origDomain || (origPaperItem && BaseEntity.toPaperItem(e) === origPaperItem)
       );
       if (currentIdx !== -1 && currentIdx !== this.originalIndex) {
         this.service.entities.splice(currentIdx, 1);
@@ -145,7 +137,7 @@ export class TrimCommand {
 export class ExtendCommand {
   constructor(cadService, path, initialSegments, finalSegments, arcPayload = null) {
     this.service = cadService;
-    this.path = _resolveDomainEntity(path) || path;
+    this.path = BaseEntity.fromItem(path) || path;
     this.initialSegments = initialSegments;
     this.finalSegments = finalSegments;
     this.arcPayload = arcPayload;

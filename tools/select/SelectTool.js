@@ -11,6 +11,7 @@ import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { SelectionDragHandler } from './SelectionDragHandler.js';
 import { EditModeMenuResolver } from './EditModeMenuResolver.js';
 import { SelectKeyHandler } from './SelectKeyHandler.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -58,8 +59,7 @@ export class SelectTool extends BaseTool {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _isEntitySelected(item) {
@@ -69,7 +69,7 @@ export class SelectTool extends BaseTool {
   }
 
   _applyEntitySelection(targetItem, point, isShift, enableDrag = true, nativeEvent = null) {
-    const domainEntity = targetItem?.data?.entity || (targetItem?.paperItem ? targetItem : null) || targetItem;
+    const domainEntity = BaseEntity.fromItem(targetItem) || targetItem;
     const isAlreadySelected = this._isEntitySelected(domainEntity);
 
     if (isShift) {
@@ -195,7 +195,7 @@ export class SelectTool extends BaseTool {
     const hits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom).filter((h) => {
       if (!hasActiveSubSelection) return true;
       const rawHit = this._resolvePaperItem(h.entity);
-      const domainHit = rawHit?.data?.entity || (h.entity?.paperItem ? h.entity : null);
+      const domainHit = BaseEntity.fromItem(rawHit);
       if (domainHit?.hasParametricGrips?.() || domainHit?.type === 'circle' || domainHit?.type === 'arc' || domainHit?.type === 'ellipse') return true;
       const isEditingTarget = (this.service.editingEntities || []).some(
         (ed) => this._resolvePaperItem(ed) === rawHit

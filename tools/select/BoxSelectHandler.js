@@ -4,6 +4,7 @@
 
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
 import { curveIntersectsRect } from '../../services/engines/OsnapGeometryMath.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class BoxSelectHandler {
   constructor(cadService, cadRuntime) {
@@ -18,8 +19,7 @@ export class BoxSelectHandler {
   }
 
   _resolvePaperItem(rawEntity) {
-    if (!rawEntity) return null;
-    return rawEntity.paperItem || rawEntity;
+    return BaseEntity.toPaperItem(rawEntity);
   }
 
   _getHudLayer() {
@@ -188,7 +188,7 @@ export class BoxSelectHandler {
 
       this.service.editingEntities.forEach((rawEntity) => {
         const entity = this._resolvePaperItem(rawEntity);
-        const domainEntity = rawEntity?.paperItem ? rawEntity : entity?.data?.entity;
+        const domainEntity = BaseEntity.fromItem(rawEntity);
         if (domainEntity?.hasParametricGrips?.() && typeof domainEntity.getGrips === 'function') {
           const rawGrips = domainEntity.getGrips();
           const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);

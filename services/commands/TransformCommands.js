@@ -2,15 +2,7 @@
  * services/commands/TransformCommands.js - Comandos de transformación y edición espacial
  */
 
-function resolvePaperItem(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.paperItem || entityOrItem;
-}
-
-function resolveDomainEntity(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
-}
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 function getPaperFromService(service) {
   return service?.runtime?.paper || null;
@@ -99,9 +91,9 @@ export class MoveCommand {
 
   _applyEntityMoveItems(items, useFinal) {
     (items || []).forEach((item) => {
-      const paperItem = resolvePaperItem(item.entity);
+      const paperItem = BaseEntity.toPaperItem(item.entity);
       if (!paperItem) return;
-      const domain = resolveDomainEntity(paperItem);
+      const domain = BaseEntity.fromItem(paperItem);
       const isParametricCircular = Boolean(domain?.usesCenterTransform?.());
 
       if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
@@ -128,7 +120,7 @@ export class MoveCommand {
 
   _applySegmentMoveItems(items, useFinal) {
     (items || []).forEach((item) => {
-      const pathItem = resolvePaperItem(item.path);
+      const pathItem = BaseEntity.toPaperItem(item.path);
       const seg = pathItem?.segments ? pathItem.segments[item.segmentIndex] : item.segment;
       if (!seg) return;
 
@@ -151,7 +143,7 @@ export class MoveCommand {
       this._applySegmentMoveItems(this.moveData.items, useFinal);
     } else if (this.moveData.type === 'handle') {
       const { path, segmentIndex, handleType, initialPt, finalPt } = this.moveData;
-      const pathItem = resolvePaperItem(path);
+      const pathItem = BaseEntity.toPaperItem(path);
       const seg = pathItem?.segments ? pathItem.segments[segmentIndex] : this.moveData.segment;
       if (!seg) return;
 
@@ -183,7 +175,7 @@ export class MoveCommand {
     this._applySegmentMoveItems(this.moveData.segments, useFinal);
 
     (this.moveData.handles || []).forEach((item) => {
-      const pathItem = resolvePaperItem(item.path);
+      const pathItem = BaseEntity.toPaperItem(item.path);
       const seg = pathItem?.segments ? pathItem.segments[item.segmentIndex] : item.segment;
       if (!seg) return;
 
@@ -194,7 +186,7 @@ export class MoveCommand {
     });
 
     (this.moveData.parametricGrips || []).forEach((item) => {
-      const domain = resolveDomainEntity(item.entity) || item.entity;
+      const domain = BaseEntity.fromItem(item.entity) || item.entity;
       if (!domain) return;
       const state = useFinal ? item.finalState : item.initialState;
       if (state && typeof domain.applyTransformState === 'function') {
@@ -240,7 +232,7 @@ export class DeleteCommand {
       }
     } else if (this.deleteData.type === 'segments') {
       this.deleteData.pathsAffected.forEach((item) => {
-        const pathItem = resolvePaperItem(item.path);
+        const pathItem = BaseEntity.toPaperItem(item.path);
         if (!pathItem) return;
 
         item.indicesToDelete.forEach((idx) => {
@@ -264,11 +256,11 @@ export class DeleteCommand {
       });
     } else if (this.deleteData.type === 'entities') {
       this.deleteData.entities.forEach((ent) => {
-        const paperItem = resolvePaperItem(ent);
+        const paperItem = BaseEntity.toPaperItem(ent);
         if (!paperItem) return;
 
         removedPaperItems.add(paperItem);
-        const domain = resolveDomainEntity(ent) || ent;
+        const domain = BaseEntity.fromItem(ent) || ent;
         this.service.removeEntity(domain, { dispose: false });
       });
     }
@@ -309,7 +301,7 @@ export class DeleteCommand {
       }
     } else if (this.deleteData.type === 'segments') {
       this.deleteData.pathsAffected.forEach((item) => {
-        const pathItem = resolvePaperItem(item.path);
+        const pathItem = BaseEntity.toPaperItem(item.path);
         if (!pathItem) return;
         this.service.restoreEntity(pathItem);
 
@@ -323,16 +315,16 @@ export class DeleteCommand {
       });
     } else if (this.deleteData.type === 'entities') {
       this.deleteData.entities.forEach((ent) => {
-        const paperItem = resolvePaperItem(ent);
+        const paperItem = BaseEntity.toPaperItem(ent);
         if (!paperItem) return;
-        const domain = resolveDomainEntity(ent) || ent;
+        const domain = BaseEntity.fromItem(ent) || ent;
         this.service.restoreEntity(domain);
       });
     }
 
     if (Array.isArray(this.deleteData._previousEditingEntities) && this.deleteData._previousEditingEntities.length > 0) {
       const validRestored = this.deleteData._previousEditingEntities.filter((ent) => {
-        const pItem = resolvePaperItem(ent);
+        const pItem = BaseEntity.toPaperItem(ent);
         return Boolean(pItem && pItem.parent);
       });
       if (validRestored.length > 0) {
@@ -359,7 +351,7 @@ export class DeleteCommand {
 export class TransformEntityCommand {
   constructor(cadService, entity, initialState, finalState) {
     this.service = cadService;
-    this.entity = resolveDomainEntity(entity) || entity;
+    this.entity = BaseEntity.fromItem(entity) || entity;
     this.initialState = initialState;
     this.finalState = finalState;
   }
@@ -384,11 +376,11 @@ export class TransformEntityCommand {
   applyState(state) {
     if (!this.entity || !state) return;
 
-    const domain = resolveDomainEntity(this.entity);
+    const domain = BaseEntity.fromItem(this.entity);
     if (domain && typeof domain.applyTransformState === 'function') {
       domain.applyTransformState(state);
     } else {
-      const paperItem = resolvePaperItem(this.entity);
+      const paperItem = BaseEntity.toPaperItem(this.entity);
       const controller = paperItem?.data?.controller;
       if (controller && typeof controller.applyTransformState === 'function') {
         controller.applyTransformState(state);

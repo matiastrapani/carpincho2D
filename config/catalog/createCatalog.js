@@ -498,18 +498,23 @@ export const CREATE_CATALOG = {
       centerCorner: 'Especifique esquina del rectángulo',
       baseStart: 'Especifique primer punto de la base',
       baseEnd: 'Especifique segundo punto de la base',
-      heightPoint: 'Especifique altura del rectángulo'
+      heightPoint: 'Especifique altura del rectángulo',
+      squareCorner: 'Especifique lado o esquina del cuadrado',
+      squareCenterCorner: 'Especifique lado o esquina del cuadrado',
+      squareBaseEnd: 'Especifique lado de la base del cuadrado'
     },
     options: {
       corner: { key: 'E', label: 'Esquinas' },
       center: { key: 'C', label: 'Centro' },
       threePt: { key: '3', label: '3Puntos' },
+      square: { key: 'C', label: 'Cuadrado' },
       undo: { key: 'D', label: 'Deshacer' }
     },
     logs: {
       created: ({ name, width, height }) =>
         `${name} creado: Ancho = ${width}, Alto = ${height}`,
       modeChanged: ({ modeLabel }) => `Modo de rectángulo: ${modeLabel}`,
+      squareActivated: 'Modo cuadrado activado para esta figura.',
       undoStart: ({ coords }) => `Deshacer: Primera esquina ${coords}`,
       undoCenter: ({ coords }) => `Deshacer: Centro ${coords}`,
       undoBaseStart: ({ coords }) => `Deshacer: Primer punto de base ${coords}`,
@@ -518,6 +523,7 @@ export const CREATE_CATALOG = {
       sameBasePoint: 'El segundo punto coincide con el inicio de la base.',
       zeroDimension: 'El ancho y el alto deben ser mayores a cero.',
       invalidDistance: 'La distancia debe ser mayor a cero.',
+      invalidSide: 'La medida del lado debe ser mayor a cero.',
       needStart: 'Marque primero la primera esquina o ingrese coordenadas X,Y.',
       needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
     }

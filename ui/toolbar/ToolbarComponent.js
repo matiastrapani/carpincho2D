@@ -81,7 +81,7 @@ const TOOLBAR_ENTRIES = [
     id: 'btnCurveGroup', defaultTool: 'spline', tooltip: 'Curvas', icon: 'custom:spline', iconId: 'currentCurveIcon', menuId: 'curveFlyoutMenu',
     items: [
       { tool: 'spline', icon: 'custom:spline', title: 'Curva Spline', subtitle: 'Curva suave por nodos' },
-      { tool: 'bezier', icon: 'custom:bezier', title: 'Curva Bézier', subtitle: 'Bézier con manejadores' },
+      { tool: 'bezier', icon: 'custom:bezier', title: 'Curva Bézier', subtitle: 'Bézier de grado 3 con tiradores' },
       { tool: 'bspline', icon: 'custom:b-spline', title: 'Curva B-Spline', subtitle: 'Por polígono de control', disabled: true }
     ]
   },

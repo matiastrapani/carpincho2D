@@ -16,14 +16,13 @@ export class EntityRegistryManager {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   resolveDomainEntity(entityOrItem) {
+    const existing = BaseEntity.fromItem(entityOrItem);
+    if (existing) return existing;
     if (!entityOrItem) return null;
-    if (entityOrItem.paperItem) return entityOrItem;
-    if (entityOrItem.data?.entity) return entityOrItem.data.entity;
     const p = this.service._getPaper?.();
     if (p?.Item && entityOrItem instanceof p.Item) {
       const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;

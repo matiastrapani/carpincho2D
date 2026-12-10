@@ -23,6 +23,7 @@ export class RectangleTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('rectangle', { defaultPromptKey: 'start' });
     this.creationMode = 'corner';
+    this.isSquareOnce = false;
     this.points = [];
     this.previewRect = null;
     this.previewLine = null;
@@ -58,7 +59,12 @@ export class RectangleTool extends BaseTool {
       if (this.creationMode !== '3pt') list.push({ ...optsMeta.threePt, active: false });
       return list;
     }
-    return [{ ...optsMeta.undo, active: false }];
+    const list = [];
+    if (!this.isSquareOnce) {
+      list.push({ ...optsMeta.square, active: false });
+    }
+    list.push({ ...optsMeta.undo, active: false });
+    return list;
   }
 
   _announceStep() {
@@ -76,12 +82,16 @@ export class RectangleTool extends BaseTool {
     }
 
     if (this.creationMode === '3pt') {
-      const key = this.points.length === 1 ? 'baseEnd' : 'heightPoint';
+      const key = this.points.length === 1
+        ? (this.isSquareOnce ? 'squareBaseEnd' : 'baseEnd')
+        : 'heightPoint';
       this.setStep(prompts[key], { options });
       return;
     }
 
-    const key = this.creationMode === 'center' ? 'centerCorner' : 'corner';
+    const key = this.creationMode === 'center'
+      ? (this.isSquareOnce ? 'squareCenterCorner' : 'centerCorner')
+      : (this.isSquareOnce ? 'squareCorner' : 'corner');
     this.setStep(prompts[key], { options });
   }
 
@@ -122,7 +132,7 @@ export class RectangleTool extends BaseTool {
   }
 
   _isOrthoOrShiftActive(isShift = false) {
-    return Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift);
+    return this.isSquareOnce || (Boolean(this.service?.isOrthoEnabled) !== Boolean(isShift));
   }
 
   _resolveSquareCorner(fromPt, resolvedPt, isShift = false, pointerPt = null) {
@@ -238,6 +248,32 @@ export class RectangleTool extends BaseTool {
         labelTo: tipPt,
         createArgs: { fromPt: null, toPt: null, options: { points: ordered } }
       };
+    }
+
+    return null;
+  }
+
+  _resolveSquarePointFromSide(sideLength) {
+    const origin = this.points[0];
+    if (!origin) return null;
+    const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+    const dirX = cursorPt ? (Math.sign(cursorPt.x - origin.x) || 1) : 1;
+    const dirY = cursorPt ? (Math.sign(cursorPt.y - origin.y) || 1) : 1;
+
+    if (this.creationMode === 'center') {
+      const half = sideLength * 0.5;
+      return new this.paper.Point(origin.x + dirX * half, origin.y + dirY * half);
+    }
+
+    if (this.creationMode === 'corner') {
+      return new this.paper.Point(origin.x + dirX * sideLength, origin.y + dirY * sideLength);
+    }
+
+    if (this.creationMode === '3pt') {
+      const dir = this._getCursorDirection();
+      if (!dir) return null;
+      const unit = dir.normalize();
+      return origin.add(unit.multiply(sideLength));
     }
 
     return null;
@@ -412,6 +448,9 @@ export class RectangleTool extends BaseTool {
     const logs = CAD_CATALOG.tools.rectangle.logs;
     const removedPt = this.points.pop();
     this._suppressInvalidAnchor = null;
+    if (this.points.length === 0) {
+      this.isSquareOnce = false;
+    }
     this.clearPreviews();
     this.runtime.hud.clear();
     const undoKey = this.creationMode === 'center'
@@ -450,7 +489,8 @@ export class RectangleTool extends BaseTool {
 
   onCommandInput(rawInput) {
     const optsMeta = CAD_CATALOG.tools.rectangle.options;
-    const allowScalar = this.creationMode === '3pt' && this.points.length >= 1;
+    const logs = CAD_CATALOG.tools.rectangle.logs;
+    const allowScalar = !this.isSquareOnce && this.creationMode === '3pt' && this.points.length === 1;
     const refPt = this.points.length > 0 ? this.points[this.points.length - 1] : null;
 
     const { handled, parsed } = this._parsePointInput(rawInput, {
@@ -458,15 +498,50 @@ export class RectangleTool extends BaseTool {
       referencePoint: refPt,
       numberAsDistance: allowScalar,
       direction: () => this._getCursorDirection(),
-      logs: CAD_CATALOG.tools.rectangle.logs
+      logs
     });
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
       if (this._isOption(parsed, optsMeta.undo)) this.onUndo();
-      else if (this._isOption(parsed, optsMeta.corner)) this._setCreationMode('corner');
-      else if (this._isOption(parsed, optsMeta.center)) this._setCreationMode('center');
-      else if (this._isOption(parsed, optsMeta.threePt)) this._setCreationMode('3pt');
+      else if (this._isOption(parsed, optsMeta.square) && this.points.length >= 1) {
+        this.isSquareOnce = true;
+        this.logTagged(logs.squareActivated);
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+      } else if (this.points.length === 0) {
+        if (this._isOption(parsed, optsMeta.corner)) this._setCreationMode('corner');
+        else if (this._isOption(parsed, optsMeta.center)) this._setCreationMode('center');
+        else if (this._isOption(parsed, optsMeta.threePt)) this._setCreationMode('3pt');
+      }
+      return true;
+    }
+
+    if (parsed.type === 'NUMBER' && this.isSquareOnce && this.points.length >= 1) {
+      const side = Number(parsed.value);
+      if (!Number.isFinite(side) || side < 0.005) {
+        this.logTagged(logs.invalidSide);
+        return true;
+      }
+      if (this.creationMode === '3pt' && this.points.length === 2) {
+        const [b0, b1] = this.points;
+        const baseVec = b1.subtract(b0);
+        if (baseVec.length < 1e-6) return true;
+        const baseDir = baseVec.normalize();
+        this.points[1] = b0.add(baseDir.multiply(side));
+        const perpDir = new this.paper.Point(-baseDir.y, baseDir.x);
+        const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
+        const sign = cursorPt ? (Math.sign(cursorPt.subtract(b0).dot(perpDir)) || 1) : 1;
+        const heightPt = b0.add(perpDir.multiply(side * sign));
+        this._advanceToPoint(heightPt, { logInput: true, isShift: true });
+        return true;
+      }
+      const targetPt = this._resolveSquarePointFromSide(side);
+      if (!targetPt) {
+        this.logTagged(logs.needDirection);
+        return true;
+      }
+      this._advanceToPoint(targetPt, { logInput: true, isShift: true });
       return true;
     }
 
@@ -477,9 +552,10 @@ export class RectangleTool extends BaseTool {
       const baseDir = baseVec.normalize();
       const perpDir = new this.paper.Point(-baseDir.y, baseDir.x);
       const cursorPt = this.runtime?.lastMousePoint || this.lastCursorPoint;
-      const sign = cursorPt ? (Math.sign(cursorPt.subtract(b0).dot(perpDir)) || 1) : 1;
+      const cursorSign = cursorPt ? (Math.sign(cursorPt.subtract(b0).dot(perpDir)) || 1) : 1;
+      const sign = parsed.value < 0 ? 1 : cursorSign;
       const heightPt = b0.add(perpDir.multiply(parsed.value * sign));
-      this._advanceToPoint(heightPt, { isShift: false });
+      this._advanceToPoint(heightPt, { logInput: true, isShift: false });
       return true;
     }
 
@@ -504,6 +580,7 @@ export class RectangleTool extends BaseTool {
 
   resetTool(announce = false) {
     this.clearPreviews();
+    this.isSquareOnce = false;
     this.points = [];
     this.lastCursorPoint = null;
     this._suppressInvalidAnchor = null;

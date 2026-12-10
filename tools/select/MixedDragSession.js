@@ -4,6 +4,7 @@
 
 import { MixedDragSnapshot, isPointEntityItem } from './MixedDragSnapshot.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { CAD_THEME } from '../../config/cadTheme.js';
 
 const DIRECT_DRAG_MIN_DISTANCE_PX = 4;
 
@@ -11,6 +12,7 @@ export class MixedDragSession {
   constructor(cadService, cadRuntime) {
     this.service = cadService;
     this.runtime = cadRuntime;
+    this._auxRubberBands = [];
     this.snapshot = new MixedDragSnapshot(cadService, () => this._getPaper());
     this.reset();
   }
@@ -19,7 +21,15 @@ export class MixedDragSession {
   get segmentsStart() { return this.snapshot.segmentsStart; }
   get handlesStart() { return this.snapshot.handlesStart; }
 
+  clearAuxRubberBands() {
+    while (this._auxRubberBands.length > 0) {
+      const item = this._auxRubberBands.pop();
+      item?.remove?.();
+    }
+  }
+
   reset() {
+    this.clearAuxRubberBands();
     this.mouseStartPt = null;
     this.mouseStartClient = null;
     this.mouseDownTime = 0;
@@ -96,7 +106,7 @@ export class MixedDragSession {
           : new paperInst.Point(startPt.x, pt.y)
         : pt;
 
-    const { movedEntities, ignoreSegments, ignoreHandles } = this.getIgnoreContext();
+    const { movedEntities, ignoreSegments, ignoreHandles, customSnapPoints } = this.getIgnoreContext();
 
     const osnap = this.service.calculateOsnap(
       constrainedTarget,
@@ -105,7 +115,8 @@ export class MixedDragSession {
         fromPoint: startPt,
         ignoreEntities: movedEntities,
         ignoreSegments,
-        ignoreHandles
+        ignoreHandles,
+        customSnapPoints
       }
     );
 
@@ -130,7 +141,71 @@ export class MixedDragSession {
   }
 
   applyDelta(globalDelta) {
-    this.snapshot.applyDelta(globalDelta);
+    return this.snapshot.applyDelta(globalDelta);
+  }
+
+  renderParametricFeedback(globalDelta) {
+    this.clearAuxRubberBands();
+    const p = this._getPaper();
+    const hudLayer = this.runtime?.hudLayer || this.runtime?.controlHandlesGroup;
+    if (!p || !hudLayer || !globalDelta) return;
+
+    const feedbacks = this.snapshot.getParametricDragFeedbacks(globalDelta);
+    if (feedbacks.length === 0) return;
+
+    const zoom = p.view?.zoom || 1;
+    const pm = this.runtime?.propertyManager || this.service?.propertyManager;
+    const fallbackColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.() || CAD_THEME.rubberBand?.strokeColor || '#34d399';
+    const invalidColor = CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444';
+    const dashArray = (CAD_THEME.rubberBand?.dashArrayPx || [2, 2]).map((v) => v / zoom);
+    const strokeWidth = (CAD_THEME.rubberBand?.strokeWidthPx ?? 1) / zoom;
+    const cfg = CAD_THEME.handles || {};
+
+    const buildRubberLine = (a, b, color) => {
+      const line = new p.Path.Line({
+        from: a,
+        to: b,
+        strokeColor: color,
+        strokeWidth,
+        dashArray,
+        guide: true,
+        insert: false,
+        data: { isAuxiliary: true }
+      });
+      hudLayer.addChild(line);
+      this._auxRubberBands.push(line);
+    };
+
+    feedbacks.forEach(({ entity, fromPt, initialGripPt, toPt, isValid, markerStyle }) => {
+      if (!toPt) return;
+      const entityColor = (pm && entity) ? pm.getResolvedColor(entity) : null;
+      const color = isValid ? (entityColor || fallbackColor) : invalidColor;
+
+      if (fromPt) {
+        buildRubberLine(fromPt, toPt, color);
+      }
+      if (initialGripPt) {
+        buildRubberLine(initialGripPt, toPt, color);
+      }
+
+      const basePx = markerStyle === 'bezierHandle'
+        ? ((cfg.bezierHandleSizePx || 6.0) + 0.5)
+        : (cfg.anchorSizeSelectedPx || 7.5);
+      const side = basePx / zoom;
+      const markerStroke = isValid ? (cfg.anchorStrokeSelected || '#88ff00') : invalidColor;
+      const marker = new p.Path.Rectangle({
+        point: [toPt.x - side / 2, toPt.y - side / 2],
+        size: [side, side],
+        fillColor: cfg.anchorFillSelected || '#10141D',
+        strokeColor: markerStroke,
+        strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom,
+        guide: true,
+        insert: false,
+        data: { isAuxiliary: true }
+      });
+      hudLayer.addChild(marker);
+      this._auxRubberBands.push(marker);
+    });
   }
 
   restoreInitialState() {

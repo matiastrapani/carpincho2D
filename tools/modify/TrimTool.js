@@ -6,6 +6,7 @@ import { BaseTool } from '../BaseTool.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -29,13 +30,11 @@ export class TrimTool extends BaseTool {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+    return BaseEntity.fromItem(entityOrItem);
   }
 
   _isEntitySelectable(entity) {

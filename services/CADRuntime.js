@@ -381,6 +381,7 @@ export class CADRuntime {
     selfEndpointEntity = null,
     restrictToEntities = null,
     filterOverrides = null,
+    customSnapPoints = null,
     forceMasterEnabled = false,
     onOsnap = null
   } = {}) {
@@ -398,6 +399,7 @@ export class CADRuntime {
     if (selfEndpointEntity) osnapOptions.selfEndpointEntity = selfEndpointEntity;
     if (restrictToEntities) osnapOptions.restrictToEntities = restrictToEntities;
     if (filterOverrides) osnapOptions.filterOverrides = filterOverrides;
+    if (customSnapPoints) osnapOptions.customSnapPoints = customSnapPoints;
     if (forceMasterEnabled) osnapOptions.forceMasterEnabled = true;
 
     const osnap = this.service.calculateOsnap(

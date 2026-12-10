@@ -99,3 +99,5 @@ unidades de medida mm, cm, m, etc.
 en seleccion de subelementos segmentos o curvas marcar el hover
 al construir rectangulos por tres puntos permitir distancias, altura perpendicular falla
 cuadrados, permitir construir por distancia de lado
+
+al mover elementos en modo edicion los grips fijos de elipse deben funcionar con osnap

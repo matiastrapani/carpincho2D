@@ -209,10 +209,20 @@ export class HandleSelectionHandler {
     const rawTargetPoint = event.point.add(this.grabOffset);
     const startPt = this.handleDragStartPt;
     const finalPoint = startPt
-      ? this.session.resolveSnappedPoint(startPt, rawTargetPoint, isShift)
+      ? this.session.resolveSnappedPoint(startPt, rawTargetPoint, isShift, {
+          updateRubberBand: false
+        })
       : rawTargetPoint;
 
-    this.session.applyDelta(finalPoint.subtract(startPt));
+    const globalDelta = startPt ? finalPoint.subtract(startPt) : event.point.subtract(this.session.mouseStartPt);
+    this.session.applyDelta(globalDelta);
+    if (startPt) {
+      const rbColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.();
+      this.runtime?.hud?.updateDragRubberBand?.(startPt, finalPoint, {
+        color: rbColor
+      });
+    }
+    this.session.renderParametricFeedback(globalDelta);
     this.runtime.selectionRenderer.renderBezierHandles();
   }
 

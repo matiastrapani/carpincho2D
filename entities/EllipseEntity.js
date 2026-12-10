@@ -320,8 +320,8 @@ export class EllipseEntity extends BaseEntity {
     const [f1, f2] = this.foci;
     const focalGrips = (f1 && f2)
       ? [
-          { id: 'f1', point: f1.clone(), cursor: 'move', style: 'bezierHandle' },
-          { id: 'f2', point: f2.clone(), cursor: 'move', style: 'bezierHandle' }
+          { id: 'f1', point: f1.clone(), cursor: 'move', style: 'bezierHandle', isPivotCandidate: false },
+          { id: 'f2', point: f2.clone(), cursor: 'move', style: 'bezierHandle', isPivotCandidate: false }
         ]
       : [];
 
@@ -333,6 +333,109 @@ export class EllipseEntity extends BaseEntity {
       ],
       outlineSegments: []
     };
+  }
+
+  getFixedSnapPoints(gripId, options = {}) {
+    if (!this._initialEllipseState || !gripId || gripId === 'center') return [];
+
+    const anchorCenter = this._initialEllipseState.center || this.center;
+    const initRx = this._initialEllipseState.radiusX;
+    const initRy = this._initialEllipseState.radiusY;
+    const initRot = this._initialEllipseState.rotationAngle;
+    if (!anchorCenter || !Number.isFinite(initRx) || !Number.isFinite(initRy)) return [];
+
+    const PointCtor = this.paper?.Point || anchorCenter.constructor;
+    const entityItem = this.paperItem;
+
+    if (gripId === 'f1' || gripId === 'f2') {
+      if (options.isShiftPressed) {
+        return [{ point: anchorCenter.clone(), type: 'center', entity: entityItem, priority: 0 }];
+      }
+      const isXMajor = initRx >= initRy;
+      const majorSemi = isXMajor ? initRx : initRy;
+      const minorSemi = isXMajor ? initRy : initRx;
+      const initFocalDist = Math.sqrt(Math.max(0, majorSemi * majorSemi - minorSemi * minorSemi));
+      if (initFocalDist <= 1e-6) {
+        return [{ point: anchorCenter.clone(), type: 'center', entity: entityItem, priority: 0 }];
+      }
+      const majorRad = (isXMajor ? initRot : initRot + 90) * DEG_TO_RAD;
+      const majorDir = new PointCtor(Math.cos(majorRad), Math.sin(majorRad));
+      const oppFocus = gripId === 'f1'
+        ? anchorCenter.add(majorDir.multiply(initFocalDist))
+        : anchorCenter.subtract(majorDir.multiply(initFocalDist));
+      return [{ point: oppFocus, type: 'node', entity: entityItem, priority: 0 }];
+    }
+
+    const spec = CARDINAL_GRIP_SPECS.find((s) => s.id === gripId);
+    if (!spec) return [];
+
+    const axisRad = (initRot + spec.offsetDeg) * DEG_TO_RAD;
+    const axisDir = new PointCtor(Math.cos(axisRad), Math.sin(axisRad));
+    const initSemi = spec.axis === 'x' ? initRx : initRy;
+
+    if (options.isCtrlPressed) {
+      const oppositePt = anchorCenter.subtract(axisDir.multiply(initSemi));
+      return [{ point: oppositePt, type: 'quadrant', entity: entityItem, priority: 0 }];
+    }
+
+    const perpDir = new PointCtor(-axisDir.y, axisDir.x);
+    const perpSemi = spec.axis === 'x' ? initRy : initRx;
+    const adj1 = anchorCenter.add(perpDir.multiply(perpSemi));
+    const adj2 = anchorCenter.subtract(perpDir.multiply(perpSemi));
+
+    return [
+      { point: anchorCenter.clone(), type: 'center', entity: entityItem, priority: 0 },
+      { point: adj1, type: 'quadrant', entity: entityItem, priority: 0 },
+      { point: adj2, type: 'quadrant', entity: entityItem, priority: 0 }
+    ];
+  }
+
+  getMixedDragFeedback(gripId, currentPt, options = {}) {
+    if (!this._initialEllipseState || !gripId || gripId === 'center' || !currentPt) return null;
+
+    const anchorCenter = this._initialEllipseState.center || this.center;
+    const initRx = this._initialEllipseState.radiusX;
+    const initRy = this._initialEllipseState.radiusY;
+    const initRot = this._initialEllipseState.rotationAngle;
+    if (!anchorCenter || !Number.isFinite(initRx) || !Number.isFinite(initRy)) return null;
+
+    const isValid = this._isGripSolutionValid !== false;
+    const PointCtor = this.paper?.Point || anchorCenter.constructor;
+
+    if (gripId === 'f1' || gripId === 'f2') {
+      let fromPt = anchorCenter.clone();
+      if (!options.isShiftPressed) {
+        const isXMajor = initRx >= initRy;
+        const majorSemi = isXMajor ? initRx : initRy;
+        const minorSemi = isXMajor ? initRy : initRx;
+        const initFocalDist = Math.sqrt(Math.max(0, majorSemi * majorSemi - minorSemi * minorSemi));
+        const majorRad = (isXMajor ? initRot : initRot + 90) * DEG_TO_RAD;
+        const majorDir = new PointCtor(Math.cos(majorRad), Math.sin(majorRad));
+        fromPt = gripId === 'f1'
+          ? anchorCenter.add(majorDir.multiply(initFocalDist))
+          : anchorCenter.subtract(majorDir.multiply(initFocalDist));
+      }
+      const isXMajor = initRx >= initRy;
+      const majorSemi = isXMajor ? initRx : initRy;
+      const minorSemi = isXMajor ? initRy : initRx;
+      const initFocalDist = Math.sqrt(Math.max(0, majorSemi * majorSemi - minorSemi * minorSemi));
+      const majorRad = (isXMajor ? initRot : initRot + 90) * DEG_TO_RAD;
+      const majorDir = new PointCtor(Math.cos(majorRad), Math.sin(majorRad));
+      const initialGripPt = gripId === 'f1'
+        ? anchorCenter.subtract(majorDir.multiply(initFocalDist))
+        : anchorCenter.add(majorDir.multiply(initFocalDist));
+      return { fromPt, initialGripPt, toPt: currentPt.clone(), isValid, markerStyle: 'bezierHandle' };
+    }
+
+    const spec = CARDINAL_GRIP_SPECS.find((s) => s.id === gripId);
+    if (!spec) return null;
+
+    const axisRad = (initRot + spec.offsetDeg) * DEG_TO_RAD;
+    const axisDir = new PointCtor(Math.cos(axisRad), Math.sin(axisRad));
+    const initSemi = spec.axis === 'x' ? initRx : initRy;
+    const initialGripPt = anchorCenter.add(axisDir.multiply(initSemi));
+
+    return { fromPt: anchorCenter.clone(), initialGripPt, toPt: currentPt.clone(), isValid, markerStyle: 'square' };
   }
 
   startTransform() {

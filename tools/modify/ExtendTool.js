@@ -10,18 +10,18 @@ import { applyPathSegmentsSnapshot } from '../../services/commands/EditCommands.
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { ArcEntity } from '../../entities/ArcEntity.js';
-import { CircleEntity } from '../../entities/CircleEntity.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import {
-  solveBezierFactorForArcLength,
   computeExtendInfo,
   computeBezierExtensionSegment,
-  applyBezierExtension,
   resolveExtendPreviewStyle,
   computeArcExtendInfo,
   computeArcExtensionFromCursor,
   computeArcExtensionByDistance,
-  applyArcExtensionGeometry
+  applyArcExtensionGeometry,
+  buildArcExtensionPreviewGeometry,
+  applyPathExtensionByDistance,
+  createClosedCircleFromArc
 } from '../../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
@@ -46,13 +46,11 @@ export class ExtendTool extends BaseTool {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+    return BaseEntity.fromItem(entityOrItem);
   }
 
   getCursorMode() {
@@ -276,42 +274,7 @@ export class ExtendTool extends BaseTool {
       return;
     }
 
-    const {
-      isBezier, isSingular, isStart, path, startPt, endPt,
-      straightDir, tangentVector, dirVector, tangentSpeed, initialControls
-    } = this.extendData;
-
-    applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
-
-    if (dist <= 1e-6) {
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      return;
-    }
-
-    if (!isBezier) {
-      if (isStart) {
-        path.firstSegment.point = startPt.add(dirVector.multiply(dist));
-      } else {
-        path.lastSegment.point = endPt.add(dirVector.multiply(dist));
-      }
-    } else if (this.mode === 'line' || isSingular) {
-      const vectorToUse = isSingular ? straightDir : tangentVector;
-      const newPt = (isStart ? startPt : endPt).add(vectorToUse.multiply(dist));
-
-      if (isStart) {
-        path.firstSegment.handleIn = new this.paper.Point(0, 0);
-        path.insertSegment(0, new this.paper.Segment(newPt));
-      } else {
-        path.lastSegment.handleOut = new this.paper.Point(0, 0);
-        path.addSegment(new this.paper.Segment(newPt));
-      }
-    } else {
-      const k = exactArcLength
-        ? solveBezierFactorForArcLength(this.paper, initialControls, isStart, dist)
-        : 1 + (dist / (tangentSpeed || 1));
-      applyBezierExtension(this.paper, path, isStart, k, initialControls);
-    }
+    applyPathExtensionByDistance(this.paper, this.extendData, this.mode, dist, { exactArcLength });
 
     this.runtime.selectionRenderer?.renderBezierHandles?.();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
@@ -336,35 +299,12 @@ export class ExtendTool extends BaseTool {
         return;
       }
 
-      const tipAngle = nextState.closesToCircle
-        ? (isStart ? initialArcState.endAngle : initialArcState.startAngle)
-        : (isStart ? nextState.startAngle : nextState.endAngle);
-      const tipPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, tipAngle, this.paper.Point);
-      const segAngle = isStart ? initialArcState.startAngle : initialArcState.endAngle;
-      const segSweep = nextState.deltaDeg;
-      const extAnticlockwise = isStart ? !initialArcState.anticlockwise : initialArcState.anticlockwise;
-      const stepDir = extAnticlockwise ? -1 : 1;
-      const pStart = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle, this.paper.Point);
-
-      let tempPreview;
-      if (segSweep > 180) {
-        const q1Pt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.25), this.paper.Point);
-        const midPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.5), this.paper.Point);
-        const q3Pt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.75), this.paper.Point);
-        tempPreview = new this.paper.Path.Arc({ from: pStart, through: q1Pt, to: midPt, insert: false });
-        const secondHalf = new this.paper.Path.Arc({ from: midPt, through: q3Pt, to: tipPt, insert: false });
-        tempPreview.join(secondHalf);
-        secondHalf.remove();
-      } else {
-        const midPt = ArcEntity._pointOnCircle(initialArcState.center, initialArcState.radius, segAngle + stepDir * (segSweep * 0.5), this.paper.Point);
-        tempPreview = new this.paper.Path.Arc({ from: pStart, through: midPt, to: tipPt, insert: false });
-      }
+      const { tipPt, segSweep, segments } = buildArcExtensionPreviewGeometry(this.paper, this.extendData, nextState);
 
       const style = this._resolveEntityPreviewStyle(path);
       this._syncExtensionPreview(anchorPt, tipPt);
       this.previewLine.closed = false;
-      this.previewLine.segments = tempPreview.segments;
-      tempPreview.remove();
+      this.previewLine.segments = segments;
       this.previewLine.strokeCap = path.strokeCap || 'butt';
       this.previewLine.strokeColor = style.color;
       this.previewLine.strokeWidth = style.strokeWidth;
@@ -593,31 +533,10 @@ export class ExtendTool extends BaseTool {
       const targetDomain = this._resolveDomainEntity(path) || path;
 
       if (pendingArcState.closesToCircle) {
-        const circleDomain = CircleEntity.create(initialArcState.center, initialArcState.radius, {
-          paper: this.paper,
+        const circleDomain = createClosedCircleFromArc(this.paper, path, initialArcState, {
           layerManager: this.runtime.layerManager,
-          layerId: path.data?.layerId,
-          isDynamic: path.data?.isDynamicStroke !== false,
-          baseWidth: path.data?.baseStrokeWidth ?? 1
+          generateNextEntityName: (base) => this.runtime.generateNextEntityName(base)
         });
-        const circleItem = circleDomain.paperItem;
-        const nextName = this.runtime.generateNextEntityName('Círculo');
-        circleDomain.name = nextName;
-        circleItem.name = nextName;
-        circleItem.data = {
-          ...path.data,
-          entity: circleDomain,
-          isCircleEntity: true,
-          centerPt: initialArcState.center.clone(),
-          radius: initialArcState.radius,
-          name: nextName
-        };
-        delete circleItem.data.isArcEntity;
-        delete circleItem.data.startAngle;
-        delete circleItem.data.endAngle;
-        delete circleItem.data.anticlockwise;
-        circleItem.strokeColor = path.strokeColor?.clone?.() || path.strokeColor;
-        circleItem.strokeWidth = path.strokeWidth;
 
         const extendCmd = new ExtendCommand(this.service, targetDomain, null, null, {
           mode: 'arcToCircle',

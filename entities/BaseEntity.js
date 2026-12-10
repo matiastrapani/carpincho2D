@@ -25,6 +25,17 @@ export class BaseEntity {
     this._initialTransformState = null;
   }
 
+  static toPaperItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    return entityOrItem.paperItem || entityOrItem;
+  }
+
+  static fromItem(entityOrItem) {
+    if (!entityOrItem) return null;
+    if (entityOrItem instanceof BaseEntity || entityOrItem.paperItem) return entityOrItem;
+    return entityOrItem.data?.entity || null;
+  }
+
   get position() {
     return this.paperItem ? this.paperItem.position : null;
   }

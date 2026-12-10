@@ -8,15 +8,11 @@ import {
   intersectCircleCircle,
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 function requirePaper(paperInst, caller) {
   if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);
   return paperInst;
-}
-
-function resolvePaperItem(entityOrItem) {
-  if (!entityOrItem) return null;
-  return entityOrItem.paperItem || entityOrItem;
 }
 
 export function collectPathGeometryCandidates({
@@ -234,13 +230,13 @@ export function collectEditingHandleCandidates({
 
   const p = requirePaper(paperInst, 'collectEditingHandleCandidates');
   const candidates = [];
-  const unwrappedDragged = resolvePaperItem(draggedPath);
+  const unwrappedDragged = BaseEntity.toPaperItem(draggedPath);
   const ignoredSet = new Set(
-    (ignoreEntities || []).map((e) => resolvePaperItem(e)).filter(Boolean)
+    (ignoreEntities || []).map((e) => BaseEntity.toPaperItem(e)).filter(Boolean)
   );
 
   editingEntities.forEach((rawEnt) => {
-    const ent = resolvePaperItem(rawEnt);
+    const ent = BaseEntity.toPaperItem(rawEnt);
     if (!ent || !ent.parent || ent.visible === false) return;
     if (!(ent instanceof p.Path) || ent.data?.isPointEntity) return;
     if (!ent.segments || ent.segments.length < 2) return;

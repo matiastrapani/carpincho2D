@@ -7,6 +7,7 @@ import { SelectionMenuHandler } from './SelectionMenuHandler.js';
 import { HandleSelectionHandler } from './HandleSelectionHandler.js';
 import { SegmentEditHandler } from './SegmentEditHandler.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class CommandSelectionHandler {
   constructor(cadService, cadRuntime, options = {}) {
@@ -46,8 +47,7 @@ export class CommandSelectionHandler {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _isLayerEditable(entity) {
@@ -70,8 +70,7 @@ export class CommandSelectionHandler {
   }
 
   _toDomainEntity(entity) {
-    if (!entity) return entity;
-    return entity.data?.entity || (entity.paperItem ? entity : null) || entity;
+    return BaseEntity.fromItem(entity) || entity;
   }
 
   hasValidSelection() {

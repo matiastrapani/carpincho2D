@@ -134,9 +134,8 @@ export class HeaderControlsController {
         this.runtime?.selectionRenderer?.renderBezierHandles?.();
       }
 
-      const cm = this.runtime?.consoleManager;
-      if (typeof cm?.executeVisibilityLockCommand === 'function') {
-        cm.executeVisibilityLockCommand(commandAction, { fromConsole: false });
+      if (typeof this.service?.executeVisibilityLock === 'function') {
+        this.service.executeVisibilityLock(commandAction);
         this.runtime?.headerToolbar?.syncVisualState?.();
         return;
       }
@@ -162,10 +161,7 @@ export class HeaderControlsController {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        const cm = this.runtime?.consoleManager;
-        if (typeof cm?.executeVisibilityLockCommand === 'function') {
-          cm.executeVisibilityLockCommand('show', { fromConsole: false });
-        }
+        this.service?.executeVisibilityLock?.('show');
       });
     }
 
@@ -188,10 +184,7 @@ export class HeaderControlsController {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        const cm = this.runtime?.consoleManager;
-        if (typeof cm?.executeVisibilityLockCommand === 'function') {
-          cm.executeVisibilityLockCommand('unlock', { fromConsole: false });
-        }
+        this.service?.executeVisibilityLock?.('unlock');
       });
     }
   }

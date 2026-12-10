@@ -269,10 +269,19 @@ export class ParametricGripHandler {
       const isShift = Boolean(event.event?.shiftKey);
       const startPt = this.gripStartPoint;
       const rawTargetPivot = startPt.add(event.point.subtract(this.session.mouseStartPt));
-      const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift);
+      const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift, {
+        updateRubberBand: false
+      });
       const globalDelta = currentPivotPos.subtract(startPt);
       this.runtime.renderPivotMarker?.(currentPivotPos);
       this.session.applyDelta(globalDelta);
+      const isPrimaryInvalid = this._resolveDomainTarget(this.activeGripEntity)?._isGripSolutionValid === false;
+      const rbColor = isPrimaryInvalid
+        ? (CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444')
+        : this.runtime.hud.resolveSelectionRubberBandColor();
+      this.runtime.hud.updateDragRubberBand(startPt, currentPivotPos, { color: rbColor });
+      this.runtime.hud.updateFeedbackLabels(startPt, currentPivotPos, { valid: !isPrimaryInvalid });
+      this.session.renderParametricFeedback(globalDelta);
       this.runtime.selectionRenderer?.renderBezierHandles?.();
       const paperInst = this._getPaper();
       if (paperInst?.view) {
@@ -299,6 +308,10 @@ export class ParametricGripHandler {
       this._isWholeParametricSelected(target)
     );
 
+    const dragOpts = { isShiftPressed: isShift, isCtrlPressed: isCtrl };
+    const customSnapPoints = (!isWholeParametricDrag && typeof target?.getFixedSnapPoints === 'function')
+      ? target.getFixedSnapPoints(this.activeGripId, dragOpts)
+      : null;
     const targetPaper = target?.paperItem || (target?.segments ? target : null);
     const ignoreList = [target, targetPaper].filter(Boolean);
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
@@ -306,12 +319,12 @@ export class ParametricGripHandler {
       isShift: isWholeParametricDrag ? isShift : false,
       path: targetPaper,
       excludeEntity: target,
-      ignoreEntities: ignoreList
+      ignoreEntities: ignoreList,
+      customSnapPoints
     });
 
     this.runtime.hud.updateHUD(targetPt);
 
-    const dragOpts = { isShiftPressed: isShift, isCtrlPressed: isCtrl };
     if (isWholeParametricDrag) {
       const startCenter =
         target._initialCircleState?.center ||

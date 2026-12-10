@@ -5,6 +5,7 @@
 
 import { TrimCommand, BatchTrimCommand } from '../commands/EditCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import {
   intersectCircleCircle,
@@ -31,13 +32,11 @@ export class TrimEngine {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+    return BaseEntity.fromItem(entityOrItem);
   }
 
   performTrim(targetPath, clickPt, renderBezierFn) {

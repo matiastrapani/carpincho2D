@@ -3,6 +3,7 @@
  */
 import { DeleteCommand } from './commands/TransformCommands.js';
 import { ReplaceEntityCommand } from './commands/EntityCommands.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 import { ArcEntity } from '../entities/ArcEntity.js';
 import { CAD_CATALOG } from '../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
@@ -97,15 +98,11 @@ export class SelectionManager {
   }
 
   _resolveDomain(entityOrItem) {
-    if (!entityOrItem) return null;
-    if (entityOrItem.paperItem) return entityOrItem;
-    if (entityOrItem.data?.entity) return entityOrItem.data.entity;
-    return null;
+    return BaseEntity.fromItem(entityOrItem);
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _resolveEntity(entityOrItem) {

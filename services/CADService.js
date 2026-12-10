@@ -9,7 +9,8 @@ import { SelectionManager } from './SelectionManager.js';
 import { EntityFactory } from './EntityFactory.js';
 import { EntityRegistryManager } from './EntityRegistryManager.js';
 import { DeleteCommand } from './commands/TransformCommands.js';
-import { CAD_CATALOG } from '../config/cadCatalog.js';
+import { EntityVisibilityLockCommand } from './commands/StyleCommands.js';
+import { CAD_CATALOG, normalizeCommandKey } from '../config/cadCatalog.js';
 
 export class CADService {
   constructor() {
@@ -345,6 +346,52 @@ export class CADService {
 
   resetDocument() {
     return this.entityRegistry.resetDocument();
+  }
+
+  executeVisibilityLock(action, { silentEmptyLog = false } = {}) {
+    const normalizedAction = ['hide', 'show', 'lock', 'unlock'].includes(action) ? action : null;
+    if (!normalizedAction) return false;
+
+    const entry = CAD_CATALOG.commands[normalizedAction];
+    const layerManager = this.layerManager || this.runtime?.layerManager || null;
+
+    if (normalizedAction === 'show' || normalizedAction === 'unlock') {
+      const flag = normalizedAction === 'show' ? 'isHidden' : 'isLocked';
+      const cmdAction = normalizedAction === 'show' ? 'unhideAll' : 'unlockAll';
+      const targets = (this.entities || []).filter((ent) => Boolean(ent?.data?.[flag]));
+
+      if (!targets.length) {
+        if (!silentEmptyLog && this.runtime?.consoleManager && entry) {
+          const tag = normalizeCommandKey(entry.displayName || normalizedAction);
+          this.runtime.consoleManager.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
+        }
+        return false;
+      }
+
+      this.executeCommand(new EntityVisibilityLockCommand(this, targets, cmdAction, this.runtime));
+      return true;
+    }
+
+    const isHide = normalizedAction === 'hide';
+    const targets = (this.selectedEntities || []).filter((ent) => {
+      if (!ent?.data) return false;
+      if (isHide ? ent.data.isHidden : ent.data.isLocked) return false;
+      return typeof layerManager?.isEntityInteractive === 'function'
+        ? layerManager.isEntityInteractive(ent)
+        : true;
+    });
+
+    if (targets.length > 0) {
+      this.executeCommand(new EntityVisibilityLockCommand(this, targets, normalizedAction, this.runtime));
+      return true;
+    }
+
+    if (typeof this.runtime?.setTool === 'function') {
+      this.runtime.setTool(normalizedAction);
+      return true;
+    }
+
+    return false;
   }
   
   createPointEntity(pt, options = {}) {

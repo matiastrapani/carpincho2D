@@ -14,6 +14,7 @@ import {
   collectPathGeometryCandidates, collectIntersectionCandidates, collectEditingHandleCandidates
 } from './OsnapPathSolvers.js';
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class OsnapEngine {
   constructor(cadService) {
@@ -32,13 +33,11 @@ export class OsnapEngine {
   }
 
   _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
+    return BaseEntity.toPaperItem(entityOrItem);
   }
 
   _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+    return BaseEntity.fromItem(entityOrItem);
   }
 
   calculateOsnap(mousePoint, activePath = null, ignoreContext = null) {
@@ -157,6 +156,27 @@ export class OsnapEngine {
             osnapMode: ignoreContext?.osnapMode || null
           })
         );
+
+        const customSnapPoints = Array.isArray(ignoreContext?.customSnapPoints)
+          ? ignoreContext.customSnapPoints
+          : null;
+        if (customSnapPoints && customSnapPoints.length > 0) {
+          customSnapPoints.forEach((item) => {
+            if (!item?.point || !item.type) return;
+            if (snapFilters[item.type] === false) return;
+            if (isSelfPoint(item.point)) return;
+            const dist = item.point.getDistance(mousePoint);
+            if (dist <= snapRadius) {
+              candidatePoints.push({
+                point: item.point.clone(),
+                type: item.type,
+                entity: item.entity || null,
+                dist,
+                priority: Number.isFinite(item.priority) ? item.priority : 0
+              });
+            }
+          });
+        }
 
         const selfEndpointEntity = ignoreContext?.selfEndpointEntity || null;
         if (selfEndpointEntity) {

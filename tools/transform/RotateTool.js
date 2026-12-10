@@ -5,8 +5,8 @@
 import { BaseTransformTool } from './BaseTransformTool.js';
 import { SegmentChainCloner } from './SegmentChainCloner.js';
 import { TransformSnapshotHelper } from './TransformSnapshotHelper.js';
+import { RotateCommitHelper } from './RotateCommitHelper.js';
 import { RotationGuideRenderer } from '../../services/renderers/RotationGuideRenderer.js';
-import { BatchTransformCommand, CopyEntitiesCommand } from '../../services/commands/BatchTransformCommands.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 const MIN_VEC_LENGTH = 1e-4;
@@ -16,6 +16,7 @@ export class RotateTool extends BaseTransformTool {
     super(cadService, cadRuntime, 'rotate', { allowSubElements: true });
     this.chainCloner = new SegmentChainCloner(cadService, cadRuntime, this.selectionPhase);
     this.snapshotHelper = new TransformSnapshotHelper(cadService);
+    this.commitHelper = new RotateCommitHelper(this);
     this.guideRenderer = new RotationGuideRenderer({
       runtime: cadRuntime,
       getHudLayer: () => this.getHudLayer(),
@@ -328,35 +329,6 @@ export class RotateTool extends BaseTransformTool {
     }
   }
 
-  _buildUniqueCloneName(baseName) {
-    const cleanBase = String(baseName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
-    return this.runtime.generateNextEntityName(cleanBase);
-  }
-
-  _cloneEntityForRotation(domain, paperItem, nextName) {
-    return this.chainCloner.cloneEntityDetached(domain || paperItem, nextName);
-  }
-
-  _formatHighPrecision(value) {
-    const clean = Math.abs(value) < 1e-10 ? 0 : value;
-    return String(Number(clean.toFixed(8)));
-  }
-
-  _logRotatedResult({ count, angle, copied }) {
-    const cm = this.runtime?.consoleManager;
-    const esc = cm?.renderer?.escapeHtml?.bind(cm.renderer);
-    if (!cm?.logInteractive || !esc) {
-      this.logTaggedResult(CAD_CATALOG.tools.rotate.logs.rotated({ count, angle, copied }));
-      return;
-    }
-    const tag = this.getCommandTag();
-    const prefix = `${copied ? 'Copia rotada' : 'Rotación aplicada'} (${count === 1 ? '1 entidad' : `${count} entidades`}): `;
-    const angleStr = `Ángulo = ${angle}°`;
-    const prefixHtml = `<span class="cad-console-entry--system font-normal">${esc(tag ? `${tag} ${prefix}` : prefix)}</span>`;
-    const valueHtml = `<span class="text-zinc-100 font-bold">${esc(angleStr)}</span>`;
-    cm.logInteractive(`${prefixHtml}${valueHtml}`);
-  }
-
   _commitRotationByAngle(angleDeg) {
     const { logs } = CAD_CATALOG.tools.rotate;
     if (!this.basePoint || (this.sourceEntries.length === 0 && this.subElementTargets.length === 0 && this.rectSubElementTargets.length === 0 && this.parametricGripTargets.length === 0)) return;
@@ -370,150 +342,11 @@ export class RotateTool extends BaseTransformTool {
     const paperAngle = -cleanAngle;
 
     if (this.copyMode) {
-      this._commitRotatedCopies(cleanAngle, paperAngle);
+      this.commitHelper.commitRotatedCopies(cleanAngle, paperAngle);
       return;
     }
 
-    this._commitInPlaceRotation(cleanAngle, paperAngle);
-  }
-
-  _commitRotatedCopies(cleanAngle, paperAngle) {
-    const { logs } = CAD_CATALOG.tools.rotate;
-    const createdClones = [];
-
-    this.sourceEntries.forEach(({ domain, paperItem }) => {
-      const srcName = paperItem?.name || paperItem?.data?.name || 'Entidad';
-      const nextName = this._buildUniqueCloneName(srcName);
-      const cloned = this._cloneEntityForRotation(domain, paperItem, nextName);
-      if (!cloned) return;
-
-      if (typeof cloned.rotate === 'function') {
-        cloned.rotate(paperAngle, this.basePoint);
-      } else {
-        const targetItem = cloned.paperItem || cloned;
-        if (typeof targetItem.rotate === 'function') {
-          targetItem.rotate(paperAngle, this.basePoint);
-        }
-        cloned.bakeTransformMatrix?.();
-      }
-      createdClones.push(cloned);
-    });
-
-    this.sourceSegmentChains.forEach((chain) => {
-      const nextName = this._buildUniqueCloneName(chain.baseName);
-      const created = this.chainCloner.createEntityFromSegmentChain(chain, nextName);
-      if (!created) return;
-      const targetItem = created.paperItem || created;
-      if (typeof targetItem.rotate === 'function') {
-        targetItem.rotate(paperAngle, this.basePoint);
-      }
-      createdClones.push(created);
-    });
-
-    if (createdClones.length === 0) {
-      if (this.looseSubElementsCount > 0) {
-        this.logTagged(logs.onlyLooseSubElements);
-      }
-      return;
-    }
-
-    const cmd = new CopyEntitiesCommand(this.service, createdClones, {
-      tag: 'ROTAR',
-      skipExecuteLog: true
-    });
-    this.service.executeCommand(cmd);
-    this.copiesPlacedCount += 1;
-
-    this._logRotatedResult({
-      count: createdClones.length,
-      angle: this._formatHighPrecision(cleanAngle),
-      copied: true
-    });
-
-    if (!this.refPoint) {
-      this.refPoint = this.basePoint.add(new this.paper.Point(1, 0));
-    }
-    this.phase = 'PICK_DEST_POINT';
-    if (!this.guideRenderer.hasCopyPreviewGhosts()) {
-      this.guideRenderer.buildCopyPreviewGhosts(this.sourceEntries, this.sourceSegmentChains, this.chainCloner);
-    }
-    this._announceStep();
-    if (this.lastCursorPoint) {
-      this._previewRotationTo(this.lastCursorPoint, Boolean(this.runtime.isShiftPressed));
-    }
-  }
-
-  _commitInPlaceRotation(cleanAngle, paperAngle) {
-    // Modo normal (sin copiar): aplicar rotación in-place con BatchTransformCommand
-    this._restoreInitialStates();
-    const rectBatchEntries = [];
-    this.rectSubElementTargets.forEach((entry) => {
-      const rotatedAnchor = entry.initialAnchorPt.rotate(paperAngle, this.basePoint);
-      entry.domain?.updateRectEdit?.(rotatedAnchor);
-      const isValidSize = typeof entry.domain?.hasValidDimensions === 'function'
-        ? entry.domain.hasValidDimensions()
-        : true;
-      const finalState = entry.domain?.getRectTransformState?.();
-      entry.domain?.clearRectEdit?.();
-      if (isValidSize && entry.initialState && finalState) {
-        rectBatchEntries.push({
-          entity: entry.domain,
-          initialState: entry.initialState,
-          finalState
-        });
-      } else if (entry.initialState) {
-        entry.domain?.applyTransformState?.(entry.initialState);
-      }
-    });
-
-    const allTransformTargets = [...this.sourceEntries, ...this.subElementTargets, ...this.parametricGripTargets];
-    const batchEntries = allTransformTargets.map((entry) => {
-      if (entry.segments || entry.handles) {
-        this.snapshotHelper.rotateSubElements([entry], paperAngle, this.basePoint);
-      } else if (entry.gripId) {
-        this.snapshotHelper.rotateParametricGrips([entry], paperAngle, this.basePoint);
-      } else {
-        if (entry.domain && typeof entry.domain.rotate === 'function') {
-          entry.domain.rotate(paperAngle, this.basePoint);
-        } else {
-          entry.paperItem?.rotate?.(paperAngle, this.basePoint);
-          entry.domain?.bakeTransformMatrix?.();
-        }
-      }
-      const finalState = this.snapshotHelper.buildSnapshotState(entry.domain, entry.paperItem);
-      return {
-        entity: entry.entity,
-        initialState: entry.initialState,
-        finalState
-      };
-    });
-
-    batchEntries.push(...rectBatchEntries);
-
-    const cmd = new BatchTransformCommand(this.service, batchEntries, {
-      tag: 'ROTAR',
-      skipExecuteLog: true
-    });
-    this.service.executeCommand(cmd);
-
-    this._logRotatedResult({
-      count: batchEntries.length,
-      angle: this._formatHighPrecision(cleanAngle),
-      copied: false
-    });
-
-    this._clearVisualGuides();
-    this.sourceEntries = [];
-    this.sourceSegmentChains = [];
-    this.subElementTargets = [];
-    this.rectSubElementTargets = [];
-    this.parametricGripTargets = [];
-    this.looseSubElementsCount = 0;
-    this.basePoint = null;
-    this.refPoint = null;
-    this.phase = 'SELECT_OBJECTS';
-    this._refreshView();
-    this.completeTool();
+    this.commitHelper.commitInPlaceRotation(cleanAngle, paperAngle);
   }
 
   _toggleCopyMode() {
