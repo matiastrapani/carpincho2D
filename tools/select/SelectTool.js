@@ -29,7 +29,8 @@ export class SelectTool extends BaseTool {
       cadRuntime,
       this.handleModule,
       this.segmentEditHandler,
-      this.selectionMenuHandler
+      this.selectionMenuHandler,
+      this.parametricHandler
     );
     this.keyHandler = new SelectKeyHandler(this);
     this.activeModule = null;
@@ -172,16 +173,16 @@ export class SelectTool extends BaseTool {
       this.runtime.clearHoverHighlight();
     }
 
+    const editOutcome = this.editMenuResolver.handleMouseDown(event, isShift, zoom);
+    if (editOutcome?.handled) {
+      this.activeModule = editOutcome.activeModule || null;
+      return;
+    }
+
     const hitGrip = this.parametricHandler.hitTest(event.point);
     if (hitGrip) {
       this.activeModule = this.parametricHandler;
       this.activeModule.onMouseDown(event, hitGrip);
-      return;
-    }
-
-    const editOutcome = this.editMenuResolver.handleMouseDown(event, isShift, zoom);
-    if (editOutcome?.handled) {
-      this.activeModule = editOutcome.activeModule || null;
       return;
     }
 

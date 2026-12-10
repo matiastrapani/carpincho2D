@@ -59,6 +59,10 @@ export class CircleEntity extends BaseEntity {
     return true;
   }
 
+  usesCenterTransform() {
+    return true;
+  }
+
   getEditModeSummary() {
     return this.name || 'Círculo';
   }

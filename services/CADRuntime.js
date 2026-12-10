@@ -3,37 +3,10 @@
  */
 import { LayerManager } from './LayerManager.js';
 import { PropertyManager } from './PropertyManager.js';
-import { SelectTool } from '../tools/select/SelectTool.js';
-import { LineTool } from '../tools/create/LineTool.js';
-import { TangentLineTool } from '../tools/create/TangentLineTool.js';
-import { PerpendicularBisectorTool } from '../tools/create/PerpendicularBisectorTool.js';
-import { BisectorTool } from '../tools/create/BisectorTool.js';
-import { PerpendicularLineTool } from '../tools/create/PerpendicularLineTool.js';
-import { BitangentLineTool } from '../tools/create/BitangentLineTool.js';
-import { PolylineTool } from '../tools/create/PolylineTool.js';
-import { RectangleTool } from '../tools/create/RectangleTool.js';
-import { CircleTool } from '../tools/create/CircleTool.js';
-import { Circle3TanTool } from '../tools/create/Circle3TanTool.js';
-import { CircleTtrTool } from '../tools/create/CircleTtrTool.js';
-import { ArcTool } from '../tools/create/ArcTool.js';
-import { SplineTool } from '../tools/curve/SplineTool.js';
-import { BezierTool } from '../tools/curve/BezierTool.js';
-import { PointTool } from '../tools/point/PointTool.js';
-
-import { DistanceTool } from '../tools/measure/DistanceTool.js';
-import { AngleTool } from '../tools/measure/AngleTool.js';
-import { PointCoordsTool } from '../tools/measure/PointCoordsTool.js';
-
-import { TrimTool } from '../tools/modify/TrimTool.js';
-import { ExtendTool } from '../tools/modify/ExtendTool.js';
 import { ToolManager } from '../tools/ToolManager.js';
-import { MoveTool } from '../tools/transform/MoveTool.js';
-import { CopyTool } from '../tools/transform/CopyTool.js';
-import { RotateTool } from '../tools/transform/RotateTool.js';
-import { VisibilityLockTool } from '../tools/utility/VisibilityLockTool.js';
-import { CopyEntitiesCommand } from './commands/BatchTransformCommands.js';
+import { registerDefaultTools } from '../tools/defaultToolsRegistry.js';
 import { DeleteCommand } from './commands/cadCommands.js';
-import { ImageGripHelper } from '../entities/ImageGripHelper.js';
+import { EntityClipboardService } from './EntityClipboardService.js';
 
 import { HUDManager } from '../ui/HUDManager.js';
 import { CanvasViewportManager } from './CanvasViewportManager.js';
@@ -91,7 +64,7 @@ export class CADRuntime {
     this.selectedHandle = null;
     this.selectionBoxRect = null;
     this.selectionStartPoint = null;
-    this.clipboardItems = [];
+    this.clipboardService = new EntityClipboardService(this.service, this);
 
     // 7. Sub-Módulos Delegados (UI y Gestor de Herramientas)
     this.hud = new HUDManager(this);
@@ -100,7 +73,7 @@ export class CADRuntime {
     this.toolManager = new ToolManager(this.service, this);
 
     // 8. Registro Organizado de Herramientas
-    this._registerTools();
+    registerDefaultTools(this.toolManager, this.service, this);
   }
 
   _bindManagerRenderSubscribers() {
@@ -163,60 +136,9 @@ export class CADRuntime {
   get hudLayer() {
     return this.viewportManager?.hudLayer || this.paper.project?.layers[CANVAS_LAYERS.HUD];
   }
-  /**
-   * Registro centralizado de herramientas clasificadas por categoría
-   */
-  _registerTools() {
-    // Selección
-    this.toolManager.registerTool('select', new SelectTool(this.service, this));
 
-    // Geometría Básica y Líneas
-    this.toolManager.registerTool('line', new LineTool(this.service, this));
-    this.toolManager.registerTool('line_tangent', new TangentLineTool(this.service, this));
-    this.toolManager.registerTool('line_mediatrix', new PerpendicularBisectorTool(this.service, this));
-    this.toolManager.registerTool('line_bisector', new BisectorTool(this.service, this));
-    this.toolManager.registerTool('line_perp', new PerpendicularLineTool(this.service, this));
-    this.toolManager.registerTool('line_tan', new BitangentLineTool(this.service, this));
-    this.toolManager.registerTool('polyline', new PolylineTool(this.service, this));
-    const rectangleToolInstance = new RectangleTool(this.service, this);
-    this.toolManager.registerTool('rectangle', rectangleToolInstance);
-    this.toolManager.registerTool('rectangle_center', rectangleToolInstance);
-    this.toolManager.registerTool('rectangle_3pt', rectangleToolInstance);
-    const circleToolInstance = new CircleTool(this.service, this);
-    this.toolManager.registerTool('circle', circleToolInstance);
-    this.toolManager.registerTool('circle_2pt', circleToolInstance);
-    this.toolManager.registerTool('circle_3pt', circleToolInstance);
-    this.toolManager.registerTool('circle_3tan', new Circle3TanTool(this.service, this));
-    this.toolManager.registerTool('circle_ttr', new CircleTtrTool(this.service, this));
-    const arcToolInstance = new ArcTool(this.service, this);
-    this.toolManager.registerTool('arc', arcToolInstance);
-    this.toolManager.registerTool('arc_3pt', arcToolInstance);
-    this.toolManager.registerTool('arc_semicircle', arcToolInstance);
-    this.toolManager.registerTool('arc_tangent', arcToolInstance);
-
-    // Curvas Complejas
-    this.toolManager.registerTool('spline', new SplineTool(this.service, this));
-    this.toolManager.registerTool('bezier', new BezierTool(this.service, this));
-
-    // Puntos y Herramienta de División
-    const pointToolInstance = new PointTool(this.service, this);
-    this.toolManager.registerTool('point', pointToolInstance);
-    this.toolManager.registerTool('divide', pointToolInstance);
-
-    // Modificación y Edición
-    this.toolManager.registerTool('move', new MoveTool(this.service, this));
-    this.toolManager.registerTool('copy', new CopyTool(this.service, this));
-    this.toolManager.registerTool('rotate', new RotateTool(this.service, this));
-    this.toolManager.registerTool('trim', new TrimTool(this.service, this));
-    this.toolManager.registerTool('extend', new ExtendTool(this.service, this));
-    this.toolManager.registerTool('hide', new VisibilityLockTool(this.service, this, 'hide'));
-    this.toolManager.registerTool('lock', new VisibilityLockTool(this.service, this, 'lock'));
-
-    // Consulta y Medición
-    this.toolManager.registerTool('distance', new DistanceTool(this.service, this));
-    this.toolManager.registerTool('measure_angle', new AngleTool(this.service, this));
-    this.toolManager.registerTool('point_coords', new PointCoordsTool(this.service, this));
-  }
+  get clipboardItems() { return this.clipboardService.items; }
+  set clipboardItems(val) { this.clipboardService.items = Array.isArray(val) ? val : []; }
 
   setConsoleManager(consoleManager) {
     this.consoleManager = consoleManager;
@@ -560,204 +482,35 @@ export class CADRuntime {
    * Genera el siguiente nombre disponible para una entidad analizando las existentes en el lienzo.
    */
   generateNextEntityName(basePrefix = 'Línea') {
-    const entities = this.service?.entities || [];
-    let maxNum = 0;
-    const regex = new RegExp(`^${basePrefix}\\s+(\\d+)$`, 'i');
-
-    entities.forEach((ent) => {
-      const name = ent.name || ent.data?.name || '';
-      const match = name.match(regex);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (num > maxNum) maxNum = num;
-      }
-    });
-
-    return `${basePrefix} ${maxNum + 1}`;
+    return this.clipboardService.generateNextEntityName(basePrefix);
   }
 
   _isEntityNameTaken(candidateName, excludeEntity = null) {
-    const needle = String(candidateName || '').trim().toLowerCase();
-    if (!needle) return false;
-
-    const excludePaper = excludeEntity?.paperItem || excludeEntity || null;
-    const entities = this.service?.entities || [];
-
-    return entities.some((ent) => {
-      const entPaper = ent?.paperItem || ent;
-      if (excludeEntity && (ent === excludeEntity || (excludePaper && entPaper === excludePaper))) {
-        return false;
-      }
-      const existing = String(ent?.name || entPaper?.name || entPaper?.data?.name || '').trim().toLowerCase();
-      return existing === needle;
-    });
+    return this.clipboardService.isEntityNameTaken(candidateName, excludeEntity);
   }
 
   ensureUniqueEntityName(desiredName, excludeEntity = null) {
-    const clean = String(desiredName || '').trim() || 'Entidad';
-    if (!this._isEntityNameTaken(clean, excludeEntity)) {
-      return clean;
-    }
-
-    const match = clean.match(/^(.*?)(?:\s+(\d+))?$/);
-    const stem = (match?.[1] || clean).trim() || 'Entidad';
-    let counter = match?.[2] ? parseInt(match[2], 10) + 1 : 2;
-
-    let candidate = `${stem} ${counter}`;
-    while (this._isEntityNameTaken(candidate, excludeEntity)) {
-      counter += 1;
-      candidate = `${stem} ${counter}`;
-    }
-    return candidate;
+    return this.clipboardService.ensureUniqueEntityName(desiredName, excludeEntity);
   }
 
   generateCopyEntityName(sourceName) {
-    const clean = String(sourceName || '').trim() || 'Entidad';
-    const copyStemMatch = clean.match(/^(.*?)\s+copia(?:\s+\d+)?$/i);
-    const baseRoot = (copyStemMatch ? copyStemMatch[1] : clean).trim() || 'Entidad';
-
-    const firstCandidate = `${baseRoot} copia`;
-    if (!this._isEntityNameTaken(firstCandidate)) {
-      return firstCandidate;
-    }
-
-    let counter = 2;
-    let candidate = `${baseRoot} copia ${counter}`;
-    while (this._isEntityNameTaken(candidate)) {
-      counter += 1;
-      candidate = `${baseRoot} copia ${counter}`;
-    }
-    return candidate;
+    return this.clipboardService.generateCopyEntityName(sourceName);
   }
 
   _extractBaseEntityName(rawName) {
-    return String(rawName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
+    return this.clipboardService.extractBaseEntityName(rawName);
   }
 
   _cloneEntityDetached(sourceEnt, newName = null) {
-    const domain = this.service?._resolveDomainEntity?.(sourceEnt);
-    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
-    if (isDomainWrapper) {
-      const cloned = domain.clone();
-      cloned?.paperItem?.remove?.();
-      if (cloned && newName) {
-        cloned.name = newName;
-        if (cloned.paperItem) {
-          cloned.paperItem.name = newName;
-          if (!cloned.paperItem.data) cloned.paperItem.data = {};
-          cloned.paperItem.data.name = newName;
-        }
-      }
-      return cloned;
-    }
-
-    const paperItem = sourceEnt?.paperItem || sourceEnt;
-    if (!paperItem || typeof paperItem.clone !== 'function') return null;
-    const clonedItem = paperItem.clone(false);
-    clonedItem.remove();
-    if (clonedItem.data) {
-      delete clonedItem.data.entity;
-      if (
-        clonedItem.data.isImageEntity ||
-        clonedItem.data.controller instanceof ImageGripHelper ||
-        (this.paper?.Raster && clonedItem instanceof this.paper.Raster)
-      ) {
-        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.layerManager);
-      }
-    }
-    if (newName) {
-      clonedItem.name = newName;
-      if (!clonedItem.data) clonedItem.data = {};
-      clonedItem.data.name = newName;
-    }
-    return clonedItem;
+    return this.clipboardService.cloneEntityDetached(sourceEnt, newName);
   }
 
   copySelectionToClipboard() {
-    const selected = this.service?.selectedEntities || [];
-    if (selected.length === 0) return false;
-
-    const entries = [];
-    selected.forEach((src) => {
-      const paperItem = src?.paperItem || src;
-      const rawName = src?.name || paperItem?.name || paperItem?.data?.name || 'Entidad';
-      const layerId = paperItem?.data?.layerId || null;
-      const template = this._cloneEntityDetached(src);
-      if (!template) return;
-      (template.paperItem || template)?.remove?.();
-
-      entries.push({
-        template,
-        sourceName: String(rawName).trim() || 'Entidad',
-        layerId
-      });
-    });
-
-    if (entries.length === 0) return false;
-    this.clipboardItems = entries;
-
-    const count = entries.length;
-    const msg = count === 1
-      ? '[COPIAR] 1 entidad copiada al portapapeles.'
-      : `[COPIAR] ${count} entidades copiadas al portapapeles.`;
-    this.consoleManager?.logSystem?.(msg, { grouped: false });
-    return true;
+    return this.clipboardService.copySelectionToClipboard();
   }
 
   pasteFromClipboard() {
-    if (!Array.isArray(this.clipboardItems) || this.clipboardItems.length === 0) {
-      return false;
-    }
-
-    const activeLayerId = this.layerManager?.getActiveLayer?.()?.id || null;
-    const hasLayer = (id) => {
-      if (!id || !this.layerManager) return false;
-      if (this.layerManager.layers instanceof Map) {
-        return this.layerManager.layers.has(String(id));
-      }
-      if (typeof this.layerManager.getLayerById === 'function') {
-        return Boolean(this.layerManager.getLayerById(id));
-      }
-      return Array.isArray(this.layerManager.layers)
-        ? this.layerManager.layers.some((l) => String(l.id) === String(id))
-        : false;
-    };
-
-    const pastedEntities = [];
-    this.clipboardItems.forEach(({ template, sourceName, baseName, layerId }) => {
-      const originName = sourceName || baseName || 'Entidad';
-      const nextName = this.generateCopyEntityName(originName);
-      const cloned = this._cloneEntityDetached(template, nextName);
-      if (!cloned) return;
-
-      const clonedPaper = cloned.paperItem || cloned;
-      if (clonedPaper) {
-        if (!clonedPaper.data) clonedPaper.data = {};
-        clonedPaper.data.layerId = hasLayer(layerId) ? layerId : activeLayerId;
-      }
-      pastedEntities.push(cloned);
-    });
-
-    if (pastedEntities.length === 0) return false;
-
-    const cmd = new CopyEntitiesCommand(this.service, pastedEntities, {
-      tag: 'PEGAR',
-      skipExecuteLog: true
-    });
-    this.service.executeCommand(cmd);
-
-    this.service.deselectAllEntities();
-    pastedEntities.forEach((ent) => this.service.selectEntity(ent, true));
-    this.selectionRenderer?.updateEntitiesStroke?.();
-    this.selectionRenderer?.renderBezierHandles?.();
-    this.paper?.view?.update?.();
-
-    const count = pastedEntities.length;
-    const msg = count === 1
-      ? '[PEGAR] 1 entidad pegada.'
-      : `[PEGAR] ${count} entidades pegadas.`;
-    this.consoleManager?.logSystem?.(msg, { grouped: false });
-    return true;
+    return this.clipboardService.pasteFromClipboard();
   }
 
   cleanup() {
@@ -798,6 +551,6 @@ export class CADRuntime {
     }
 
     this.activePath = null;
-    this.clipboardItems = [];
+    this.clipboardService?.clear?.();
   }
 }

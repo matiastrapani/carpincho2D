@@ -5,12 +5,13 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 
 export class EditModeMenuResolver {
-  constructor(cadService, cadRuntime, handleModule, segmentEditHandler, selectionMenuHandler) {
+  constructor(cadService, cadRuntime, handleModule, segmentEditHandler, selectionMenuHandler, parametricHandler = null) {
     this.service = cadService;
     this.runtime = cadRuntime;
     this.handleModule = handleModule;
     this.segmentEditHandler = segmentEditHandler;
     this.selectionMenuHandler = selectionMenuHandler;
+    this.parametricHandler = parametricHandler;
   }
 
   _getPaper() {
@@ -22,10 +23,9 @@ export class EditModeMenuResolver {
     return list.some((entry) => entry === paperItem || entry?.paperItem === paperItem);
   }
 
-  _isParametricEntity(entity) {
-    if (!entity) return false;
-    const domain = entity.data?.entity || (entity.paperItem ? entity : null);
-    return Boolean(domain?.hasParametricGrips?.() || entity.data?.controller);
+  _resolveDomainEntity(entity) {
+    if (!entity) return null;
+    return entity.data?.entity || (entity.paperItem ? entity : null);
   }
 
   _getEntityName(entity) {
@@ -37,6 +37,8 @@ export class EditModeMenuResolver {
     const paperInst = this._getPaper();
     if (entity.data?.isPointEntity) return 'Punto';
     if (entity.data?.isCircleEntity) return 'Círculo';
+    if (domainEntity?.type === 'arc' || entity.data?.isArcEntity) return 'Arco';
+    if (domainEntity?.type === 'rectangle') return 'Rectángulo';
     if (paperInst && entity instanceof paperInst.CompoundPath) return 'Trazado compuesto';
     if (paperInst && entity instanceof paperInst.Path) {
       return entity.segments?.length === 2 && !entity.closed ? 'Línea' : 'Curva';
@@ -63,13 +65,15 @@ export class EditModeMenuResolver {
     for (const rawEnt of this.service.editingEntities) {
       const ent = rawEnt?.paperItem || rawEnt;
       if (!ent || ent.visible === false) continue;
-      if (this._isParametricEntity(ent)) continue;
+      const domain = this._resolveDomainEntity(ent);
+      if (domain?.usesCenterTransform?.()) continue;
       if (this._containsEntity(this.service.selectedEntities, ent)) continue;
       if (!(ent instanceof paperInst.Path) || !ent.curves || ent.data?.isPointEntity) continue;
       if (ent.bounds && !ent.bounds.expand(tolerance * 2).contains(point)) continue;
 
       const entityName = this._getEntityName(ent);
       const color = this._getEntityColor(ent);
+      const isRect = domain?.type === 'rectangle';
 
       for (const curve of ent.curves) {
         const loc = curve.getNearestLocation(point);
@@ -88,12 +92,13 @@ export class EditModeMenuResolver {
           kind: 'curve',
           curve,
           entity: ent,
-          label: `Segmento ${s1}–${s2}`,
+          label: isRect ? `Arista ${s1}–${s2}` : `Segmento ${s1}–${s2}`,
           sublabel: entityName,
           color,
           isSelected,
           distance: dist,
           onPreview: () => {
+            this.runtime.hoveredParametricGrip = null;
             this.runtime.hoveredHandle = null;
             this.runtime.hoveredCurve = curve;
             this.runtime.selectionRenderer?.renderBezierHandles?.();
@@ -106,19 +111,93 @@ export class EditModeMenuResolver {
     return candidates;
   }
 
+  _formatParametricGripLabel(domainEntity, gripId, isEdge) {
+    if (isEdge) {
+      return domainEntity?.type === 'arc' ? 'Borde de arco' : 'Contorno';
+    }
+    const labels = {
+      center: 'Centro',
+      n: 'Cuadrante Norte',
+      s: 'Cuadrante Sur',
+      e: 'Cuadrante Este',
+      w: 'Cuadrante Oeste',
+      start: 'Extremo inicio',
+      end: 'Extremo fin',
+      mid: 'Punto medio',
+      nw: 'Esquina superior izquierda',
+      ne: 'Esquina superior derecha',
+      se: 'Esquina inferior derecha',
+      sw: 'Esquina inferior izquierda'
+    };
+    return labels[gripId] || 'Tirador paramétrico';
+  }
+
+  _collectParametricCandidates(point) {
+    if (!this.parametricHandler || typeof this.parametricHandler.hitTestAll !== 'function') {
+      return [];
+    }
+
+    const rawHits = this.parametricHandler.hitTestAll(point);
+    const candidates = [];
+
+    for (const res of rawHits) {
+      const data = res?.item?.data;
+      if (!data || !data.entity) continue;
+
+      const domainEntity = this._resolveDomainEntity(data.entity) || data.entity;
+      const paperItem = domainEntity?.paperItem || data.entity;
+      const isEdge = Boolean(data.isParametricEdge);
+      const gripId = data.gripId || (isEdge ? 'edge' : 'grip');
+      const nearestPt = res.point || res.item?.getNearestPoint?.(point) || res.item?.position;
+      const dist = nearestPt ? nearestPt.getDistance(point) : 0;
+      const isSelected = !isEdge && typeof this.service.isSelectedParametricGrip === 'function'
+        ? Boolean(this.service.isSelectedParametricGrip(domainEntity, gripId))
+        : false;
+
+      candidates.push({
+        kind: isEdge ? 'parametricEdge' : 'parametricGrip',
+        parametricHit: res,
+        entity: paperItem,
+        domainEntity,
+        gripId,
+        label: this._formatParametricGripLabel(domainEntity, gripId, isEdge),
+        sublabel: this._getEntityName(paperItem),
+        color: this._getEntityColor(paperItem),
+        isSelected,
+        distance: dist,
+        onPreview: () => {
+          this.runtime.hoveredCurve = null;
+          this.runtime.hoveredHandle = null;
+          this.runtime.hoveredParametricGrip = { entity: data.entity, gripId };
+          this.runtime.selectionRenderer?.renderBezierHandles?.();
+        }
+      });
+    }
+
+    return candidates;
+  }
+
   getCandidates(point, tolerance) {
     if (!this.service.editingEntities || this.service.editingEntities.length === 0) {
       return [];
     }
 
-    // 1. Prioridad absoluta: nodos y manijas Bézier (excluye segmentos y entidades externas)
+    // 1. Prioridad absoluta: nodos, manijas Bézier y tiradores paramétricos de punto
     const handleCandidates = this._collectHandleCandidates(point, tolerance);
-    if (handleCandidates.length > 0) {
-      return handleCandidates;
+    const parametricCandidates = this._collectParametricCandidates(point);
+    const parametricPointGrips = parametricCandidates.filter((c) => c.kind === 'parametricGrip');
+    const parametricEdges = parametricCandidates.filter((c) => c.kind === 'parametricEdge');
+
+    const pointLevelCandidates = [...handleCandidates, ...parametricPointGrips];
+    if (pointLevelCandidates.length > 0) {
+      pointLevelCandidates.sort((a, b) => a.distance - b.distance);
+      return pointLevelCandidates;
     }
 
-    // 2. Segundo nivel: segmentos de entidades en modo edición (excluye entidades fuera de edición)
-    return this._collectCurveCandidates(point, tolerance);
+    // 2. Segundo nivel: aristas, segmentos y contornos paramétricos en modo edición
+    const edgeLevelCandidates = [...this._collectCurveCandidates(point, tolerance), ...parametricEdges];
+    edgeLevelCandidates.sort((a, b) => a.distance - b.distance);
+    return edgeLevelCandidates;
   }
 
   _buildHandleCandidate(res, point) {
@@ -143,10 +222,11 @@ export class EditModeMenuResolver {
     }
 
     const segNumber = (seg.index ?? 0) + 1;
+    const domain = this._resolveDomainEntity(parentPath);
     const entityName = this._getEntityName(parentPath);
     const color = this._getEntityColor(parentPath);
 
-    let label = `Nodo ${segNumber}`;
+    let label = domain?.type === 'rectangle' ? `Vértice ${segNumber}` : `Nodo ${segNumber}`;
     if (data.type === 'handleIn') {
       label = `Tirador entrada (Nodo ${segNumber})`;
     } else if (data.type === 'handleOut') {
@@ -179,6 +259,7 @@ export class EditModeMenuResolver {
       isSelected,
       distance: dist,
       onPreview: () => {
+        this.runtime.hoveredParametricGrip = null;
         this.runtime.hoveredCurve = null;
         this.runtime.hoveredHandle = data;
         this.runtime.selectionRenderer?.renderBezierHandles?.();
@@ -201,7 +282,6 @@ export class EditModeMenuResolver {
 
         const parentPath = data.segment.path;
         if (!parentPath || !this._containsEntity(this.service.editingEntities, parentPath)) return false;
-        if (this._isParametricEntity(parentPath)) return false;
         if (this._containsEntity(this.service.selectedEntities, parentPath)) return false;
         return true;
       }
@@ -246,6 +326,11 @@ export class EditModeMenuResolver {
   }
 
   _activateCandidateWithDrag(candidate, point, isShift, nativeEvent) {
+    if (candidate.kind === 'parametricGrip' || candidate.kind === 'parametricEdge') {
+      const mockEvent = { point, event: nativeEvent };
+      this.parametricHandler?.onMouseDown(mockEvent, candidate.parametricHit);
+      return this.parametricHandler;
+    }
     if (candidate.kind === 'anchor' || candidate.kind === 'handle' || candidate.kind === 'arm') {
       this.handleModule.selectAndPrepareDrag(candidate.handleData, point, isShift, true, nativeEvent);
       return this.handleModule;
@@ -259,7 +344,10 @@ export class EditModeMenuResolver {
   applyChoice(chosenHit, point, isShift) {
     if (!chosenHit) return;
 
-    if (chosenHit.kind === 'anchor' || chosenHit.kind === 'handle' || chosenHit.kind === 'arm') {
+    if (chosenHit.kind === 'parametricGrip' || chosenHit.kind === 'parametricEdge') {
+      const mockEvent = { point, event: { shiftKey: isShift } };
+      this.parametricHandler?.onMouseDown(mockEvent, chosenHit.parametricHit);
+    } else if (chosenHit.kind === 'anchor' || chosenHit.kind === 'handle' || chosenHit.kind === 'arm') {
       this.handleModule.selectAndPrepareDrag(chosenHit.handleData, point, isShift, false);
     } else if (chosenHit.kind === 'curve') {
       this.segmentEditHandler.selectCurveAndPrepareDrag(chosenHit.curve, point, isShift, false);

@@ -254,6 +254,10 @@ export class ArcEntity extends BaseEntity {
     return true;
   }
 
+  usesCenterTransform() {
+    return true;
+  }
+
   getEditModeSummary() {
     return this.name || 'Arco';
   }

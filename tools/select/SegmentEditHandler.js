@@ -6,7 +6,12 @@ import { CAD_THEME } from '../../config/cadTheme.js';
 import { getShortcutLabel } from '../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
-import { TransformEntityCommand } from '../../services/commands/TransformCommands.js';
+import {
+  hasOtherEntitySubSelection,
+  resolveRectEditSpec,
+  updateRectEditFeedback,
+  finishRectEdit
+} from './RectEditHelper.js';
 
 export class SegmentEditHandler {
   constructor(cadService, cadRuntime) {
@@ -16,6 +21,7 @@ export class SegmentEditHandler {
     this.lastClickTime = 0;
     this.lastClickEntity = null;
     this.activeRectEntity = null;
+    this.activeRectMode = null;
     this.reset();
   }
 
@@ -64,6 +70,7 @@ export class SegmentEditHandler {
     this.grabOffset = null;
     this.pivotPoint = null;
     this.activeRectEntity = null;
+    this.activeRectMode = null;
   }
 
   resetClickHistory() {
@@ -139,8 +146,9 @@ export class SegmentEditHandler {
       if (!entity || entity.visible === false || entity.data?.controller) return;
 
       if (domain?.hasParametricGrips?.()) {
-        if (domain.type === 'circle' && typeof domain.getGrips === 'function') {
-          const { grips } = domain.getGrips();
+        if (typeof domain.getGrips === 'function') {
+          const rawGrips = domain.getGrips();
+          const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
           (grips || []).forEach((g) => {
             if (g?.id) parametricGripsToSelect.push({ entity: domain, gripId: g.id });
           });
@@ -214,6 +222,7 @@ export class SegmentEditHandler {
       this.service.deselectAllEntities();
       this.service.deselectAllSegments();
       this.service.deselectAllHandles();
+      this.service.selectionManager?.deselectAllParametricGrips?.();
       this.service.selectCurve?.(curve, false);
       pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
     }
@@ -249,15 +258,15 @@ export class SegmentEditHandler {
       this.grabOffset = this.pivotPoint.subtract(point);
       this.session.begin(point, nativeEvent);
 
-      if (isRectEdge) {
-        const selectedCurvesCount = Array.isArray(curve.path?.curves)
-          ? curve.path.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
-          : 0;
-        const rectEditMode = (selectedCurvesCount >= 2 || (this.service.selectedSegments?.length || 0) >= 3)
-          ? 'move'
-          : 'edge';
-        if (ownerEntity.beginRectEdit(rectEditMode, { curve, segment: activePivotSeg }, this.pivotPoint)) {
+      const ownerPath = curve.path;
+      if (isRectEdge && !hasOtherEntitySubSelection(this.service, ownerPath)) {
+        const spec = resolveRectEditSpec(this.service, ownerPath, {
+          anchorSegment: activePivotSeg,
+          anchorCurve: curve
+        });
+        if (spec && ownerEntity.beginRectEdit(spec.mode, spec.target, this.pivotPoint)) {
           this.activeRectEntity = ownerEntity;
+          this.activeRectMode = spec.mode;
         }
       }
     } else {
@@ -313,6 +322,7 @@ export class SegmentEditHandler {
       this.service.deselectAllEntities();
       this.service.deselectAllSegments();
       this.service.deselectAllHandles();
+      this.service.selectionManager?.deselectAllParametricGrips?.();
       this.service.selectCurve?.(location.curve, false);
       pairSegments.forEach((seg) => this.service.selectSegment(seg, true));
     }
@@ -362,27 +372,13 @@ export class SegmentEditHandler {
     if (this.activeRectEntity && typeof this.activeRectEntity.updateRectEdit === 'function') {
       const startPt = this.pivotPoint || this.session.mouseStartPt || event.point;
       const rawTargetPoint = this.grabOffset ? event.point.add(this.grabOffset) : event.point;
-      const targetPt = this.session.resolveSnappedPoint(startPt, rawTargetPoint, false);
-      this.activeRectEntity.updateRectEdit(targetPt, { isShiftPressed: isShift });
-      const w = this.activeRectEntity.width;
-      const h = this.activeRectEntity.height;
-      const ratio = (w < 0.005 && h < 0.005)
-        ? '—'
-        : h < 0.005
-          ? '♾️'
-          : (w / h) > 9999
-            ? '♾️'
-            : (w / h).toFixed(2);
-      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
-      this.runtime.hud.updateFeedbackLabels(startPt, targetPt, {
-        primaryText: `Ancho: ${w.toFixed(2)}, Alto: ${h.toFixed(2)}`,
-        secondaryText: `Proporción: ${ratio}`,
-        color: rbColor
+      updateRectEditFeedback(this.runtime, this._getPaper(), this.activeRectEntity, {
+        startPt,
+        rawTargetPoint,
+        isShift,
+        mode: this.activeRectMode,
+        session: this.session
       });
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
-      const paperInst = this._getPaper();
-      if (paperInst?.view) paperInst.view.update();
       return true;
     }
 
@@ -408,27 +404,14 @@ export class SegmentEditHandler {
   }
 
   onMouseUp() {
-    if (!this.session.segmentsStart || this.session.segmentsStart.length === 0) {
-      return false;
-    }
-
     if (this.activeRectEntity) {
-      const rectEntity = this.activeRectEntity;
-      const initialState = rectEntity.getInitialRectTransformState?.();
-      const finalState = rectEntity.getRectTransformState?.();
-      const isValidSize = typeof rectEntity.hasValidDimensions === 'function' ? rectEntity.hasValidDimensions() : true;
-      rectEntity.clearRectEdit?.();
-
-      if (this.session.isConfirmed && isValidSize && initialState && finalState) {
-        const cmd = new TransformEntityCommand(this.service, rectEntity, initialState, finalState);
-        this.service.executeCommand(cmd);
-      } else if (initialState) {
-        rectEntity.applyTransformState(initialState);
-      }
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      finishRectEdit(this.service, this.runtime, this.activeRectEntity, this.session.isConfirmed);
       this.reset();
       return true;
+    }
+
+    if (!this.session.segmentsStart || this.session.segmentsStart.length === 0) {
+      return false;
     }
 
     if (!this.session.isConfirmed) {
@@ -447,11 +430,7 @@ export class SegmentEditHandler {
 
   cancelDrag() {
     if (this.activeRectEntity) {
-      const initialState = this.activeRectEntity.getInitialRectTransformState?.();
-      this.activeRectEntity.clearRectEdit?.();
-      if (initialState) this.activeRectEntity.applyTransformState(initialState);
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      finishRectEdit(this.service, this.runtime, this.activeRectEntity, false);
       this.reset();
       return;
     }

@@ -1,0 +1,85 @@
+/**
+ * tools/defaultToolsRegistry.js
+ * Registro declarativo de herramientas estándar del entorno CAD.
+ */
+
+import { SelectTool } from './select/SelectTool.js';
+import { LineTool } from './create/LineTool.js';
+import { TangentLineTool } from './create/TangentLineTool.js';
+import { PerpendicularBisectorTool } from './create/PerpendicularBisectorTool.js';
+import { BisectorTool } from './create/BisectorTool.js';
+import { PerpendicularLineTool } from './create/PerpendicularLineTool.js';
+import { BitangentLineTool } from './create/BitangentLineTool.js';
+import { PolylineTool } from './create/PolylineTool.js';
+import { RectangleTool } from './create/RectangleTool.js';
+import { CircleTool } from './create/CircleTool.js';
+import { Circle3TanTool } from './create/Circle3TanTool.js';
+import { CircleTtrTool } from './create/CircleTtrTool.js';
+import { ArcTool } from './create/ArcTool.js';
+import { SplineTool } from './curve/SplineTool.js';
+import { BezierTool } from './curve/BezierTool.js';
+import { PointTool } from './point/PointTool.js';
+import { DistanceTool } from './measure/DistanceTool.js';
+import { AngleTool } from './measure/AngleTool.js';
+import { PointCoordsTool } from './measure/PointCoordsTool.js';
+import { TrimTool } from './modify/TrimTool.js';
+import { ExtendTool } from './modify/ExtendTool.js';
+import { MoveTool } from './transform/MoveTool.js';
+import { CopyTool } from './transform/CopyTool.js';
+import { RotateTool } from './transform/RotateTool.js';
+import { VisibilityLockTool } from './utility/VisibilityLockTool.js';
+
+export function registerDefaultTools(toolManager, service, runtime) {
+  // Selección
+  toolManager.registerTool('select', new SelectTool(service, runtime));
+
+  // Geometría Básica y Líneas
+  toolManager.registerTool('line', new LineTool(service, runtime));
+  toolManager.registerTool('line_tangent', new TangentLineTool(service, runtime));
+  toolManager.registerTool('line_mediatrix', new PerpendicularBisectorTool(service, runtime));
+  toolManager.registerTool('line_bisector', new BisectorTool(service, runtime));
+  toolManager.registerTool('line_perp', new PerpendicularLineTool(service, runtime));
+  toolManager.registerTool('line_tan', new BitangentLineTool(service, runtime));
+  toolManager.registerTool('polyline', new PolylineTool(service, runtime));
+
+  const rectangleToolInstance = new RectangleTool(service, runtime);
+  toolManager.registerTool('rectangle', rectangleToolInstance);
+  toolManager.registerTool('rectangle_center', rectangleToolInstance);
+  toolManager.registerTool('rectangle_3pt', rectangleToolInstance);
+
+  const circleToolInstance = new CircleTool(service, runtime);
+  toolManager.registerTool('circle', circleToolInstance);
+  toolManager.registerTool('circle_2pt', circleToolInstance);
+  toolManager.registerTool('circle_3pt', circleToolInstance);
+  toolManager.registerTool('circle_3tan', new Circle3TanTool(service, runtime));
+  toolManager.registerTool('circle_ttr', new CircleTtrTool(service, runtime));
+
+  const arcToolInstance = new ArcTool(service, runtime);
+  toolManager.registerTool('arc', arcToolInstance);
+  toolManager.registerTool('arc_3pt', arcToolInstance);
+  toolManager.registerTool('arc_semicircle', arcToolInstance);
+  toolManager.registerTool('arc_tangent', arcToolInstance);
+
+  // Curvas Complejas
+  toolManager.registerTool('spline', new SplineTool(service, runtime));
+  toolManager.registerTool('bezier', new BezierTool(service, runtime));
+
+  // Puntos y Herramienta de División
+  const pointToolInstance = new PointTool(service, runtime);
+  toolManager.registerTool('point', pointToolInstance);
+  toolManager.registerTool('divide', pointToolInstance);
+
+  // Modificación y Edición
+  toolManager.registerTool('move', new MoveTool(service, runtime));
+  toolManager.registerTool('copy', new CopyTool(service, runtime));
+  toolManager.registerTool('rotate', new RotateTool(service, runtime));
+  toolManager.registerTool('trim', new TrimTool(service, runtime));
+  toolManager.registerTool('extend', new ExtendTool(service, runtime));
+  toolManager.registerTool('hide', new VisibilityLockTool(service, runtime, 'hide'));
+  toolManager.registerTool('lock', new VisibilityLockTool(service, runtime, 'lock'));
+
+  // Consulta y Medición
+  toolManager.registerTool('distance', new DistanceTool(service, runtime));
+  toolManager.registerTool('measure_angle', new AngleTool(service, runtime));
+  toolManager.registerTool('point_coords', new PointCoordsTool(service, runtime));
+}

@@ -2,28 +2,35 @@
  * services/commands/BatchTransformCommands.js - Comandos compuestos de clonado y transformación espacial por lote
  */
 
+function resolvePaperItem(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.paperItem || entityOrItem;
+}
+
+function resolveDomainEntity(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+}
+
+function refreshBatchViewport(service) {
+  const runtime = service?.runtime;
+  const renderEngine = service?.selectionRenderer || runtime?.selectionRenderer;
+  if (renderEngine) {
+    renderEngine.updateEntitiesStroke();
+    renderEngine.renderBezierHandles();
+  }
+  const paperInst = service?._getPaper ? service._getPaper() : runtime?.paper;
+  paperInst?.view?.update?.();
+}
+
 export class CopyEntitiesCommand {
   constructor(cadService, entities = [], { tag = 'COPIAR', label = null, skipExecuteLog = false } = {}) {
     this.service = cadService;
     const list = Array.isArray(entities) ? entities.filter(Boolean) : (entities ? [entities] : []);
-    this.entities = list.map((e) => this._resolveDomainEntity(e) || e);
+    this.entities = list.map((e) => resolveDomainEntity(e) || e);
     this.tag = tag;
     this.label = label;
     this.skipExecuteLog = Boolean(skipExecuteLog);
-  }
-
-  _getPaper() {
-    return this.service?._getPaper ? this.service._getPaper() : this.service?.runtime?.paper;
-  }
-
-  _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   getDescription() {
@@ -44,12 +51,8 @@ export class CopyEntitiesCommand {
   execute() {
     if (this.entities.length === 0) return;
 
-    const runtime = this.service?.runtime;
-    const layerManager = runtime?.layerManager;
-    const p = this._getPaper();
-
     this.entities.forEach((rawEnt) => {
-      const paperItem = this._resolvePaperItem(rawEnt);
+      const paperItem = resolvePaperItem(rawEnt);
       if (!paperItem) return;
 
       this.service.registerEntity(rawEnt);
@@ -64,32 +67,18 @@ export class CopyEntitiesCommand {
       }
     });
 
-    layerManager?.syncZOrder();
-
-    const renderEngine = this.service?.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine) {
-      renderEngine.updateEntitiesStroke();
-      renderEngine.renderBezierHandles();
-    }
-    p?.view?.update();
+    this.service?.runtime?.layerManager?.syncZOrder();
+    refreshBatchViewport(this.service);
   }
 
   undo() {
     if (this.entities.length === 0) return;
 
-    const runtime = this.service?.runtime;
-    const p = this._getPaper();
-
     this.entities.forEach((rawEnt) => {
       this.service.removeEntity(rawEnt, { dispose: false });
     });
 
-    const renderEngine = this.service?.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine) {
-      renderEngine.updateEntitiesStroke();
-      renderEngine.renderBezierHandles();
-    }
-    p?.view?.update();
+    refreshBatchViewport(this.service);
   }
 }
 
@@ -101,16 +90,6 @@ export class BatchTransformCommand {
     this.label = label;
     this.historyLabel = historyLabel;
     this.skipExecuteLog = Boolean(skipExecuteLog);
-  }
-
-  _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   getDescription() {
@@ -142,13 +121,13 @@ export class BatchTransformCommand {
       const state = useFinal ? finalState : initialState;
       if (!entity || !state) return;
 
-      const domain = this._resolveDomainEntity(entity);
+      const domain = resolveDomainEntity(entity);
       if (domain && typeof domain.applyTransformState === 'function') {
         domain.applyTransformState(state);
         return;
       }
 
-      const paperItem = this._resolvePaperItem(entity);
+      const paperItem = resolvePaperItem(entity);
       const snap = state._snapshotItem;
       if (snap && paperItem) {
         if (Array.isArray(snap.segments) && Array.isArray(paperItem.segments)) {
@@ -172,14 +151,6 @@ export class BatchTransformCommand {
       }
     });
 
-    const runtime = this.service?.runtime;
-    const renderEngine = this.service?.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine) {
-      renderEngine.updateEntitiesStroke();
-      renderEngine.renderBezierHandles();
-    }
-
-    const paperInst = this.service?._getPaper ? this.service._getPaper() : runtime?.paper;
-    paperInst?.view?.update?.();
+    refreshBatchViewport(this.service);
   }
 }

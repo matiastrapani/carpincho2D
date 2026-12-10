@@ -3,6 +3,7 @@
  */
 
 import { MoveCommand } from '../../services/commands/cadCommands.js';
+import { resolveRectEditSpec } from './RectEditHelper.js';
 
 export function isPointEntityItem(ent) {
   let current = ent;
@@ -32,6 +33,8 @@ export class MixedDragSnapshot {
     this.entitiesStart = null;
     this.segmentsStart = null;
     this.handlesStart = null;
+    this.parametricGripsStart = null;
+    this.rectanglesStart = null;
     this.extraIgnoreEntities = [];
     this.extraIgnoreSegments = [];
     this.extraIgnoreHandles = [];
@@ -67,10 +70,7 @@ export class MixedDragSnapshot {
         paperItem?.data?.entity ||
         (ent?.paperItem ? ent : null);
       const isPoint = isPointEntityItem(paperItem);
-      const isParametricCircular = Boolean(
-        domain?.type === 'circle' || domain?.type === 'arc' ||
-        paperItem?.data?.isCircleEntity || paperItem?.data?.isArcEntity
-      );
+      const isParametricCircular = Boolean(domain?.usesCenterTransform?.());
       const isPath = Boolean(paperInst && paperItem instanceof paperInst.Path && !isPoint && !isParametricCircular);
       return {
         entity: domain || ent,
@@ -91,8 +91,38 @@ export class MixedDragSnapshot {
 
     const selectedHandles = this.service.selectedHandles || [];
 
+    const rectSegmentsByEntity = new Map();
+    const handledRectPaths = new Set();
+
     this.segmentsStart = (this.service.selectedSegments || [])
-      .filter((s) => s && s.path && !selectedPaperSet.has(s.path) && !excludedSet.has(s.path))
+      .filter((s) => {
+        if (!s || !s.path || selectedPaperSet.has(s.path) || excludedSet.has(s.path)) {
+          return false;
+        }
+        const ownerEntity = s.path?.data?.entity;
+        const hasHandlesOnPath = selectedHandles.some((h) => h?.segment?.path === s.path);
+        if (
+          !hasHandlesOnPath &&
+          ownerEntity?.type === 'rectangle' &&
+          typeof ownerEntity.beginRectEdit === 'function' &&
+          ownerEntity.isOrthogonalRectangle?.()
+        ) {
+          if (!rectSegmentsByEntity.has(ownerEntity)) {
+            rectSegmentsByEntity.set(ownerEntity, {
+              entity: ownerEntity,
+              paperItem: s.path,
+              segments: []
+            });
+          }
+          const group = rectSegmentsByEntity.get(ownerEntity);
+          if (!group.segments.includes(s)) {
+            group.segments.push(s);
+          }
+          handledRectPaths.add(s.path);
+          return false;
+        }
+        return true;
+      })
       .map((s) => {
         const hasHandleIn = selectedHandles.some((h) => h?.segment === s && h.type === 'handleIn');
         const hasHandleOut = selectedHandles.some((h) => h?.segment === s && h.type === 'handleOut');
@@ -107,6 +137,22 @@ export class MixedDragSnapshot {
           hasHandleOut
         };
       });
+
+    this.rectanglesStart = [];
+    rectSegmentsByEntity.forEach(({ entity, paperItem, segments: selSegs }) => {
+      const spec = resolveRectEditSpec(this.service, paperItem, { segmentsOverride: selSegs });
+      const startPt = selSegs[0]?.point ? selSegs[0].point.clone() : null;
+      if (spec && startPt && entity.beginRectEdit(spec.mode, spec.target, startPt)) {
+        this.rectanglesStart.push({
+          entity,
+          paperItem,
+          mode: spec.mode,
+          startPt,
+          initialState: entity.getInitialRectTransformState?.() || entity.getRectTransformState?.() || null,
+          segments: selSegs
+        });
+      }
+    });
 
     this.handlesStart = (this.service.selectedHandles || [])
       .filter(
@@ -125,20 +171,70 @@ export class MixedDragSnapshot {
         handleType: h.type,
         initialVector: h.segment[h.type].clone()
       }));
+
+    const gripsByEntity = new Map();
+    (this.service.selectedParametricGrips || []).forEach((entry) => {
+      const domain =
+        this.service._resolveDomainEntity?.(entry?.entity) ||
+        (entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity);
+      const paperItem = domain?.paperItem || entry?.entity;
+      const gripId = entry?.gripId;
+      if (!domain || !paperItem || !gripId) return;
+      if (selectedPaperSet.has(paperItem) || excludedSet.has(paperItem)) return;
+
+      if (!gripsByEntity.has(domain)) {
+        gripsByEntity.set(domain, { entity: domain, paperItem, gripIds: [] });
+      }
+      const group = gripsByEntity.get(domain);
+      if (!group.gripIds.includes(gripId)) {
+        group.gripIds.push(gripId);
+      }
+    });
+
+    this.parametricGripsStart = Array.from(gripsByEntity.values()).map((group) => {
+      const { entity, paperItem, gripIds } = group;
+      if (typeof entity.startTransform === 'function') {
+        entity.startTransform();
+      }
+      const rawGrips = typeof entity.getGrips === 'function' ? entity.getGrips() : [];
+      const gripList = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+      const grips = gripIds.map((gripId) => {
+        const def = gripList.find((g) => g?.id === gripId);
+        return {
+          gripId,
+          initialPt: def?.point ? def.point.clone() : null
+        };
+      });
+      const isWholeMove = gripIds.includes('center') || gripIds.length >= 2;
+      return {
+        entity,
+        paperItem,
+        initialState: typeof entity.getInitialTransformState === 'function'
+          ? entity.getInitialTransformState()
+          : (typeof entity.getTransformState === 'function' ? entity.getTransformState() : null),
+        initialCenter: entity.center ? entity.center.clone() : null,
+        grips,
+        isWholeMove
+      };
+    });
   }
 
   getIgnoreContext() {
     const movedEntities = Array.from(
       new Set([
         ...(this.entitiesStart || []).map((i) => i.paperItem || i.entity?.paperItem || i.entity).filter(Boolean),
+        ...(this.parametricGripsStart || []).map((i) => i.paperItem || i.entity?.paperItem || i.entity).filter(Boolean),
+        ...(this.rectanglesStart || []).map((i) => i.paperItem || i.entity?.paperItem || i.entity).filter(Boolean),
         ...(this.extraIgnoreEntities || [])
       ])
     );
     const segmentPaths = (this.segmentsStart || []).map((i) => i.path).filter(Boolean);
     const handlePaths = (this.handlesStart || []).map((i) => i.path).filter(Boolean);
+    const rectSegments = (this.rectanglesStart || []).flatMap((i) => i.segments || []);
     const ignoreSegments = Array.from(
       new Set([
         ...(this.segmentsStart || []).map((i) => i.segment).filter(Boolean),
+        ...rectSegments.filter(Boolean),
         ...(this.extraIgnoreSegments || [])
       ])
     );
@@ -192,6 +288,25 @@ export class MixedDragSnapshot {
     (this.handlesStart || []).forEach((item) => {
       if (item.segment) item.segment[item.handleType] = item.initialVector.add(globalDelta);
     });
+
+    (this.parametricGripsStart || []).forEach((item) => {
+      const { entity, initialCenter, grips, isWholeMove } = item;
+      if (!entity) return;
+      if (isWholeMove && initialCenter) {
+        entity.center = initialCenter.add(globalDelta);
+      } else if (typeof entity.onGripDrag === 'function') {
+        grips.forEach((g) => {
+          if (!g.initialPt) return;
+          entity.onGripDrag(g.gripId, g.initialPt.add(globalDelta), g.initialPt, {});
+        });
+      }
+    });
+
+    (this.rectanglesStart || []).forEach((item) => {
+      const { entity, startPt } = item;
+      if (!entity || !startPt || typeof entity.updateRectEdit !== 'function') return;
+      entity.updateRectEdit(startPt.add(globalDelta), {});
+    });
   }
 
   restore() {
@@ -221,6 +336,28 @@ export class MixedDragSnapshot {
 
     (this.handlesStart || []).forEach((item) => {
       if (item.segment) item.segment[item.handleType] = item.initialVector.clone();
+    });
+
+    (this.parametricGripsStart || []).forEach((item) => {
+      const { entity, initialState } = item;
+      if (!entity) return;
+      if (typeof entity.cancelTransform === 'function') {
+        entity.cancelTransform();
+      } else if (initialState && typeof entity.applyTransformState === 'function') {
+        entity.applyTransformState(initialState);
+      }
+      if (typeof entity.endTransform === 'function') {
+        entity.endTransform();
+      }
+    });
+
+    (this.rectanglesStart || []).forEach((item) => {
+      const { entity, initialState } = item;
+      if (!entity) return;
+      entity.clearRectEdit?.();
+      if (initialState && typeof entity.applyTransformState === 'function') {
+        entity.applyTransformState(initialState);
+      }
     });
   }
 
@@ -304,6 +441,65 @@ export class MixedDragSnapshot {
         return { ...item, finalVector };
       });
 
+    const parametricGripsData = (this.parametricGripsStart || [])
+      .filter((i) => i.entity)
+      .map((item) => {
+        const { entity, initialState, initialCenter, grips, isWholeMove } = item;
+        const finalState = typeof entity.getTransformState === 'function'
+          ? entity.getTransformState()
+          : null;
+        if (typeof entity.endTransform === 'function') {
+          entity.endTransform();
+        }
+        const movedCenter = isWholeMove && initialCenter && entity.center && !entity.center.equals(initialCenter);
+        const movedGrip = !isWholeMove && grips.some((g) => {
+          if (!g.initialPt || typeof entity.getGrips !== 'function') return false;
+          const rawGrips = entity.getGrips();
+          const gripList = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+          const cur = gripList.find((gd) => gd?.id === g.gripId);
+          return Boolean(cur?.point && !cur.point.equals(g.initialPt));
+        });
+        if (movedCenter || movedGrip) {
+          hasMoved = true;
+          if (!appliedDelta && movedCenter) {
+            appliedDelta = entity.center.subtract(initialCenter);
+          }
+        }
+        return {
+          entity,
+          initialState,
+          finalState
+        };
+      });
+
+    (this.rectanglesStart || []).forEach((item) => {
+      const { entity, initialState } = item;
+      if (!entity) return;
+      const finalState = entity.getRectTransformState?.() || null;
+      const isValidSize = typeof entity.hasValidDimensions === 'function' ? entity.hasValidDimensions() : true;
+      entity.clearRectEdit?.();
+      if (!isValidSize && initialState && typeof entity.applyTransformState === 'function') {
+        entity.applyTransformState(initialState);
+        return;
+      }
+      const moved = Boolean(
+        initialState?.points &&
+        finalState?.points &&
+        initialState.points.some((pt, idx) => {
+          const fPt = finalState.points[idx];
+          return fPt && (Math.abs(fPt.x - pt.x) > 1e-6 || Math.abs(fPt.y - pt.y) > 1e-6);
+        })
+      );
+      if (moved) {
+        hasMoved = true;
+        parametricGripsData.push({
+          entity,
+          initialState,
+          finalState
+        });
+      }
+    });
+
     if (hasMoved) {
       this.service.executeCommand(
         new MoveCommand(this.service, {
@@ -311,6 +507,7 @@ export class MixedDragSnapshot {
           entities: entitiesData,
           segments: segmentsData,
           handles: handlesData,
+          parametricGrips: parametricGripsData,
           dragMeta,
           skipExecuteLog: Boolean(skipTargetLog)
         })

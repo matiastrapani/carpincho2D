@@ -12,6 +12,17 @@ function _resolveDomainEntity(entityOrItem) {
   return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
 }
 
+function refreshEditViewport(service, { updateStrokes = false } = {}) {
+  const runtime = service?.runtime || null;
+  const paperInst = service?._getPaper?.() || runtime?.paper || null;
+  const renderEngine = service?.selectionRenderer || runtime?.selectionRenderer;
+  if (updateStrokes) {
+    renderEngine?.updateEntitiesStroke?.();
+  }
+  renderEngine?.renderBezierHandles?.();
+  paperInst?.view?.update?.();
+}
+
 export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
   const pathItem = _resolvePaperItem(path);
   if (!pathItem || !Array.isArray(segmentsData)) return;
@@ -43,47 +54,21 @@ export class DivideCommand {
     return { tag: 'DIVIDIR', label: `${pts} puntos creados` };
   }
 
-  _getRuntime() {
-    const runtime = this.service?.runtime || null;
-    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
-    return { runtime, paperInst };
-  }
-
   execute() {
-    const { runtime, paperInst } = this._getRuntime();
-    const layerManager = runtime?.layerManager;
-
     this.pointsCreated.forEach((pt) => {
       this.service.restoreEntity(pt);
     });
 
-    if (layerManager) {
-      layerManager.syncZOrder();
-    }
-
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine?.renderBezierHandles) {
-      renderEngine.renderBezierHandles();
-    }
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    this.service?.runtime?.layerManager?.syncZOrder();
+    refreshEditViewport(this.service);
   }
 
   undo() {
-    const { runtime, paperInst } = this._getRuntime();
-
     this.pointsCreated.forEach((pt) => {
       this.service.removeEntity(pt, { dispose: false });
     });
 
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine?.renderBezierHandles) {
-      renderEngine.renderBezierHandles();
-    }
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    refreshEditViewport(this.service);
   }
 }
 
@@ -100,14 +85,8 @@ export class TrimCommand {
     return { tag: 'RECORTAR', label: `Recorte ${target}` };
   }
 
-  _getRuntime() {
-    const runtime = this.service?.runtime || null;
-    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
-    return { runtime, paperInst };
-  }
-
   cleanupEditState() {
-    const { runtime } = this._getRuntime();
+    const runtime = this.service?.runtime || null;
 
     this.service.editingEntities = [];
     this.service.deselectAllSegments();
@@ -126,29 +105,19 @@ export class TrimCommand {
   }
 
   execute() {
-    const { runtime, paperInst } = this._getRuntime();
-    const layerManager = runtime?.layerManager;
-
     this.service.removeEntity(this.originalPath, { dispose: false });
 
     this.remainingPaths.forEach((p) => {
       this.service.restoreEntity(p);
     });
 
-    layerManager?.syncZOrder();
+    this.service?.runtime?.layerManager?.syncZOrder();
     this.cleanupEditState();
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine?.renderBezierHandles) {
-      renderEngine.renderBezierHandles();
-    }
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    refreshEditViewport(this.service);
   }
 
   undo() {
-    const { runtime, paperInst } = this._getRuntime();
-    const layerManager = runtime?.layerManager;
+    const layerManager = this.service?.runtime?.layerManager;
     const origDomain = _resolveDomainEntity(this.originalPath) || this.originalPath;
 
     this.remainingPaths.forEach((p) => {
@@ -169,13 +138,7 @@ export class TrimCommand {
 
     layerManager?.syncZOrder();
     this.cleanupEditState();
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine?.renderBezierHandles) {
-      renderEngine.renderBezierHandles();
-    }
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    refreshEditViewport(this.service);
   }
 }
 
@@ -195,17 +158,15 @@ export class ExtendCommand {
 
   execute() {
     if (this.arcPayload?.mode === 'arcToCircle') {
-      const { runtime, paperInst } = this._getRuntime();
       this.service.removeEntity(this.path, { dispose: false });
       this.service.restoreEntity(this.arcPayload.circleEntity);
-      runtime?.layerManager?.syncZOrder?.();
-      this._refreshView(runtime, paperInst);
+      this.service?.runtime?.layerManager?.syncZOrder?.();
+      refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
     if (this.arcPayload?.mode === 'arc') {
-      const { runtime, paperInst } = this._getRuntime();
       this.path?.setArcParameters?.(this.arcPayload.finalArcState);
-      this._refreshView(runtime, paperInst);
+      refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
     this.applySegments(this.finalSegments);
@@ -213,33 +174,18 @@ export class ExtendCommand {
 
   undo() {
     if (this.arcPayload?.mode === 'arcToCircle') {
-      const { runtime, paperInst } = this._getRuntime();
       this.service.removeEntity(this.arcPayload.circleEntity, { dispose: false });
       this.service.restoreEntity(this.path);
-      runtime?.layerManager?.syncZOrder?.();
-      this._refreshView(runtime, paperInst);
+      this.service?.runtime?.layerManager?.syncZOrder?.();
+      refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
     if (this.arcPayload?.mode === 'arc') {
-      const { runtime, paperInst } = this._getRuntime();
       this.path?.setArcParameters?.(this.arcPayload.initialArcState);
-      this._refreshView(runtime, paperInst);
+      refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
     this.applySegments(this.initialSegments);
-  }
-
-  _getRuntime() {
-    const runtime = this.service?.runtime || null;
-    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
-    return { runtime, paperInst };
-  }
-
-  _refreshView(runtime, paperInst) {
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    renderEngine?.updateEntitiesStroke?.();
-    renderEngine?.renderBezierHandles?.();
-    paperInst?.view?.update?.();
   }
 
   applySegments(segmentsData) {
@@ -249,15 +195,7 @@ export class ExtendCommand {
     const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
 
     applyPathSegmentsSnapshot(paperInst, this.path, segmentsData);
-
-    const renderEngine = this.service.selectionRenderer || runtime?.selectionRenderer;
-    if (renderEngine) {
-      renderEngine.updateEntitiesStroke();
-      renderEngine.renderBezierHandles();
-    }
-    if (paperInst?.view) {
-      paperInst.view.update();
-    }
+    refreshEditViewport(this.service, { updateStrokes: true });
   }
 }
 

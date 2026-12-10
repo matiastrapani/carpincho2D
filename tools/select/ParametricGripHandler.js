@@ -16,6 +16,7 @@ export class ParametricGripHandler {
     this._wasAlreadySelectedOnDown = false;
     this._wasWholeEntitySelectedOnDown = false;
     this._isShiftOnDown = false;
+    this._isMultiSelectionDrag = false;
   }
 
   _getPaper() {
@@ -33,14 +34,16 @@ export class ParametricGripHandler {
     return Boolean(this.service.editingEntities?.includes(domainEntity));
   }
 
-  hitTest(point) {
+  hitTestAll(point) {
     const handlesGroup = this.runtime.controlHandlesGroup;
-    if (!handlesGroup) return null;
+    if (!handlesGroup) return [];
 
     const zoom = this._getPaper()?.view?.zoom || 1;
     const tolerance = 8 / zoom;
+    const results = [];
+    const seen = new Set();
 
-    const markerHit = handlesGroup.hitTest(point, {
+    const markerOptions = {
       fill: true,
       stroke: true,
       tolerance,
@@ -49,12 +52,22 @@ export class ParametricGripHandler {
         !res.item.data.isParametricEdge &&
         this._isEntityEditableByGrips(res.item.data.entity)
       )
-    });
-    if (markerHit) return markerHit;
+    };
 
-    let closestEdge = null;
-    let minDistance = tolerance;
+    const rawMarkerHits = typeof handlesGroup.hitTestAll === 'function'
+      ? handlesGroup.hitTestAll(point, markerOptions)
+      : [handlesGroup.hitTest(point, markerOptions)].filter(Boolean);
 
+    for (const res of rawMarkerHits) {
+      const data = res?.item?.data;
+      if (!data) continue;
+      const key = `${data.entity?.id || ''}:${data.gripId || ''}:marker`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(res);
+    }
+
+    const edgeHits = [];
     (handlesGroup.children || []).forEach((item) => {
       if (!item?.data?.isParametricEdge || typeof item.getNearestLocation !== 'function') return;
       if (!this._isEntityEditableByGrips(item.data.entity)) return;
@@ -62,14 +75,27 @@ export class ParametricGripHandler {
       const loc = item.getNearestLocation(point);
       if (loc?.point) {
         const dist = loc.point.getDistance(point);
-        if (dist <= minDistance) {
-          minDistance = dist;
-          closestEdge = item;
+        if (dist <= tolerance) {
+          edgeHits.push({ item, point: loc.point, distance: dist });
         }
       }
     });
 
-    return closestEdge ? { item: closestEdge } : null;
+    edgeHits.sort((a, b) => a.distance - b.distance);
+    for (const edge of edgeHits) {
+      const data = edge.item.data;
+      const key = `${data.entity?.id || ''}:${data.gripId || 'edge'}:edge`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ item: edge.item, point: edge.point });
+    }
+
+    return results;
+  }
+
+  hitTest(point) {
+    const hits = this.hitTestAll(point);
+    return hits.length > 0 ? hits[0] : null;
   }
 
   handleHover(point) {
@@ -129,6 +155,13 @@ export class ParametricGripHandler {
     return grips.length >= 2 || grips.some((g) => g.gripId === 'center');
   }
 
+  _hasMixedSubSelection() {
+    const hasSegs = (this.service?.selectedSegments?.length || 0) > 0;
+    const hasHandles = (this.service?.selectedHandles?.length || 0) > 0;
+    const hasMultiGrips = (this.service?.selectedParametricGrips?.length || 0) > 1;
+    return hasSegs || hasHandles || hasMultiGrips;
+  }
+
   onMouseDown(event, hitGrip) {
     const point = event.point || event;
     const itemData = hitGrip?.item?.data || hitGrip?.data;
@@ -160,7 +193,8 @@ export class ParametricGripHandler {
 
     let resolvedStartPt = point.clone();
     if (isCircular && typeof target.getGrips === 'function') {
-      const { grips } = target.getGrips();
+      const rawGrips = target.getGrips();
+      const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
       if (Array.isArray(grips) && grips.length > 0) {
         let closestGrip = grips.find((g) => g.id === itemData.gripId) || null;
         if (!closestGrip) {
@@ -183,6 +217,7 @@ export class ParametricGripHandler {
     this.activeGripEntity = itemData.entity;
     this.activeGripId = itemData.gripId;
     this.gripStartPoint = resolvedStartPt;
+    this._isMultiSelectionDrag = this._hasMixedSubSelection();
     this.session.begin(point, event.event || null);
 
     this.runtime.activeParametricGrip = { entity: itemData.entity, gripId: itemData.gripId };
@@ -190,10 +225,12 @@ export class ParametricGripHandler {
       this.runtime.selectionRenderer.renderBezierHandles();
     }
 
-    if (typeof target?.startTransform === 'function') {
-      target.startTransform();
-    } else if (typeof target?.data?.controller?.startTransform === 'function') {
-      target.data.controller.startTransform();
+    if (!this._isMultiSelectionDrag) {
+      if (typeof target?.startTransform === 'function') {
+        target.startTransform();
+      } else if (typeof target?.data?.controller?.startTransform === 'function') {
+        target.data.controller.startTransform();
+      }
     }
   }
 
@@ -203,6 +240,23 @@ export class ParametricGripHandler {
     }
 
     if (!this.session.hasExceededThreshold(event)) {
+      return true;
+    }
+
+    if (this._isMultiSelectionDrag) {
+      this.runtime.hud.clear();
+      const isShift = Boolean(event.event?.shiftKey);
+      const startPt = this.gripStartPoint;
+      const rawTargetPivot = startPt.add(event.point.subtract(this.session.mouseStartPt));
+      const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift);
+      const globalDelta = currentPivotPos.subtract(startPt);
+      this.runtime.renderPivotMarker?.(currentPivotPos);
+      this.session.applyDelta(globalDelta);
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      const paperInst = this._getPaper();
+      if (paperInst?.view) {
+        paperInst.view.update();
+      }
       return true;
     }
 
@@ -226,7 +280,7 @@ export class ParametricGripHandler {
 
     const ignoreList = [target, target?.paperItem].filter(Boolean);
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
-      fromPoint: isWholeCircularDrag ? this.gripStartPoint : null,
+      fromPoint: this.gripStartPoint,
       isShift: isWholeCircularDrag ? isShift : false,
       excludeEntity: target,
       ignoreEntities: ignoreList
@@ -256,7 +310,8 @@ export class ParametricGripHandler {
           force: true
         });
       } else if (target.type === 'circle') {
-        const { grips } = target.getGrips();
+        const rawGrips = target.getGrips();
+        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
         const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
         const gripPt = activeGripDef?.point || targetPt;
         const oppositeMap = { e: 'w', w: 'e', n: 's', s: 'n' };
@@ -273,7 +328,8 @@ export class ParametricGripHandler {
           force: true
         });
       } else if (target.type === 'arc') {
-        const { grips } = target.getGrips();
+        const rawGrips = target.getGrips();
+        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
         const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
         const gripPt = activeGripDef?.point || targetPt;
         this.runtime.hud.updateDragRubberBand(target.center, gripPt, { color: rbColor });
@@ -299,6 +355,19 @@ export class ParametricGripHandler {
 
   onMouseUp() {
     if (!this.activeGripEntity || !this.activeGripId) return false;
+
+    if (this._isMultiSelectionDrag) {
+      if (this.session.isConfirmed) {
+        this.session.commitMoveCommand();
+      } else if (!this._isShiftOnDown && this._wasAlreadySelectedOnDown && this.activeGripId && this.activeGripId !== 'edge') {
+        const target = this._resolveDomainTarget(this.activeGripEntity);
+        this.service.selectionManager?.selectParametricGrip?.(target, this.activeGripId, false);
+      }
+      this.reset();
+      this.runtime?.hud?.clearDragRubberBand?.();
+      this.runtime?.selectionRenderer?.renderBezierHandles?.();
+      return true;
+    }
 
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
@@ -340,6 +409,16 @@ export class ParametricGripHandler {
   cancelDrag() {
     if (!this.activeGripEntity) return false;
 
+    if (this._isMultiSelectionDrag) {
+      this.session.cancel();
+      this.reset();
+      this.runtime?.hud?.clearDragRubberBand?.();
+      this.runtime?.selectionRenderer?.renderBezierHandles?.();
+      const paperInst = this._getPaper();
+      if (paperInst?.view) paperInst.view.update();
+      return true;
+    }
+
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     if (this.session?.isConfirmed) {
@@ -365,10 +444,12 @@ export class ParametricGripHandler {
   reset() {
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
-    if (typeof target?.endTransform === 'function') {
-      target.endTransform();
-    } else if (controller && typeof controller.endTransform === 'function') {
-      controller.endTransform();
+    if (!this._isMultiSelectionDrag) {
+      if (typeof target?.endTransform === 'function') {
+        target.endTransform();
+      } else if (controller && typeof controller.endTransform === 'function') {
+        controller.endTransform();
+      }
     }
 
     this.session?.reset();
@@ -378,6 +459,7 @@ export class ParametricGripHandler {
     this._wasAlreadySelectedOnDown = false;
     this._wasWholeEntitySelectedOnDown = false;
     this._isShiftOnDown = false;
+    this._isMultiSelectionDrag = false;
     if (this.runtime) {
       this.runtime.activeParametricGrip = null;
       this.runtime.hoveredParametricGrip = null;

@@ -308,7 +308,7 @@ export class SelectionRenderer {
           (g) => g?.entity === domainEntity || this._resolvePaperItem(g?.entity) === entity
         );
         const isCircularWholeSelected =
-          (domainEntity?.type === 'circle' || domainEntity?.type === 'arc') &&
+          Boolean(domainEntity?.usesCenterTransform?.()) &&
           (entitySelectedGrips.length >= 2 || entitySelectedGrips.some((g) => g.gripId === 'center'));
         const isForceHighlighted = selectableSet.has(entity) || isCircularWholeSelected;
 

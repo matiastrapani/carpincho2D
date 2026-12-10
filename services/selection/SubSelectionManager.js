@@ -70,8 +70,10 @@ export class SubSelectionManager {
     const list = Array.isArray(handles) ? handles : [];
 
     if (!addToSelection) {
+      this.selectedSegments = [];
       this.deselectAllHandles();
       this.selectedParametricGrips = [];
+      this.deselectAllCurves();
     }
 
     let changed = !addToSelection;

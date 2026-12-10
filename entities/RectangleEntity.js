@@ -206,10 +206,12 @@ export class RectangleEntity extends BaseEntity {
     const segs = this.paperItem?.segments;
     if (!Array.isArray(segs) || segs.length < 4 || !Array.isArray(points) || points.length < 4) return;
 
+    const PointCtor = this.paper?.Point || segs[0].point.constructor;
     for (let i = 0; i < 4; i++) {
-      segs[i].point.set(points[i].x, points[i].y);
-      segs[i].handleIn = null;
-      segs[i].handleOut = null;
+      segs[i].point = new PointCtor(points[i].x, points[i].y);
+      if (segs[i].handleIn) segs[i].handleIn.set(0, 0);
+      if (segs[i].handleOut) segs[i].handleOut.set(0, 0);
+      segs[i]._changed?.();
     }
     this.paperItem.closed = true;
   }
@@ -402,10 +404,12 @@ export class RectangleEntity extends BaseEntity {
     this.bakeTransformMatrix();
     const segs = this.paperItem?.segments || [];
     const len = Math.min(segs.length, state.points.length);
+    const PointCtor = this.paper?.Point || segs[0]?.point?.constructor;
     for (let i = 0; i < len; i++) {
-      segs[i].point.set(state.points[i].x, state.points[i].y);
-      segs[i].handleIn = null;
-      segs[i].handleOut = null;
+      segs[i].point = PointCtor ? new PointCtor(state.points[i].x, state.points[i].y) : { x: state.points[i].x, y: state.points[i].y };
+      if (segs[i].handleIn) segs[i].handleIn.set(0, 0);
+      if (segs[i].handleOut) segs[i].handleOut.set(0, 0);
+      segs[i]._changed?.();
     }
     this.paperItem.closed = true;
     return true;

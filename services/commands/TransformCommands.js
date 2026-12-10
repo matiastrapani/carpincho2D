@@ -2,24 +2,24 @@
  * services/commands/TransformCommands.js - Comandos de transformación y edición espacial
  */
 
+function resolvePaperItem(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.paperItem || entityOrItem;
+}
+
+function resolveDomainEntity(entityOrItem) {
+  if (!entityOrItem) return null;
+  return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
+}
+
+function getPaperFromService(service) {
+  return service?.runtime?.paper || null;
+}
+
 export class MoveCommand {
   constructor(cadService, moveData) {
     this.service = cadService;
     this.moveData = moveData;
-  }
-
-  _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
-  }
-
-  _getPaper() {
-    return this.service?.runtime?.paper || null;
   }
 
   _formatEntityContext(items) {
@@ -39,6 +39,7 @@ export class MoveCommand {
     const names = items.map((it) => it?.entity?.name || it?.name).filter(Boolean);
     const segs = data.segments || [];
     const handles = data.handles || [];
+    const parametricGrips = data.parametricGrips || [];
     const meta = data.dragMeta || null;
     let target;
 
@@ -69,6 +70,13 @@ export class MoveCommand {
       } else {
         target = `${handles.length} tiradores${ctx}`;
       }
+    } else if (parametricGrips.length > 0) {
+      if (parametricGrips.length === 1) {
+        const gName = parametricGrips[0]?.entity?.name;
+        target = gName ? `tirador de ${gName}` : '1 tirador';
+      } else {
+        target = `${parametricGrips.length} entidades paramétricas`;
+      }
     } else {
       target = '1 entidad';
     }
@@ -89,88 +97,12 @@ export class MoveCommand {
     this.applyState(false);
   }
 
-  applyState(useFinal) {
-    if (!this.moveData) return;
-
-    if (this.moveData.type === 'mixed') {
-      this._applyMixedState(useFinal);
-    } else if (this.moveData.type === 'segments') {
-      this.moveData.items.forEach((item) => {
-        const pathItem = this._resolvePaperItem(item.path);
-        const seg = pathItem?.segments ? pathItem.segments[item.segmentIndex] : item.segment;
-        if (!seg) return;
-
-        const pt = useFinal ? item.finalPt : item.initialPt;
-        const hIn = useFinal ? item.finalHandleIn : item.initialHandleIn;
-        const hOut = useFinal ? item.finalHandleOut : item.initialHandleOut;
-
-        if (pt) seg.point = pt.clone();
-        if (hIn) seg.handleIn = hIn.clone();
-        if (hOut) seg.handleOut = hOut.clone();
-      });
-    } else if (this.moveData.type === 'handle') {
-      const { path, segmentIndex, handleType, initialPt, finalPt } = this.moveData;
-      const pathItem = this._resolvePaperItem(path);
-      const seg = pathItem?.segments ? pathItem.segments[segmentIndex] : this.moveData.segment;
-      if (!seg) return;
-
-      const targetPt = useFinal ? finalPt : initialPt;
-      if (!targetPt) return;
-
-      if (handleType === 'anchor') {
-        seg.point = targetPt.clone();
-      } else if (handleType === 'handleIn') {
-        seg.handleIn = targetPt.subtract(seg.point);
-      } else if (handleType === 'handleOut') {
-        seg.handleOut = targetPt.subtract(seg.point);
-      }
-    } else if (this.moveData.type === 'entities') {
-      this.moveData.items.forEach((item) => {
-        const paperItem = this._resolvePaperItem(item.entity);
-        if (!paperItem) return;
-        const domain = this._resolveDomainEntity(paperItem);
-        const isParametricCircular = Boolean(
-          domain?.type === 'circle' || domain?.type === 'arc' ||
-          paperItem.data?.isCircleEntity || paperItem.data?.isArcEntity
-        );
-
-        if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
-          const segments = useFinal ? item.finalSegments : item.initialSegments;
-          paperItem.segments.forEach((seg, idx) => {
-            if (segments[idx]) {
-              seg.point = segments[idx].point.clone();
-              seg.handleIn = segments[idx].handleIn.clone();
-              seg.handleOut = segments[idx].handleOut.clone();
-            }
-          });
-        } else {
-          const pos = useFinal ? item.finalPos : item.initialPos;
-          if (pos) {
-            if (domain) {
-              domain.position = pos;
-            } else {
-              paperItem.position = pos.clone();
-            }
-          }
-        }
-      });
-    }
-
-    if (this.service?.selectionRenderer?.renderBezierHandles) {
-      this.service.selectionRenderer.renderBezierHandles();
-    }
-    this._getPaper()?.view?.update?.();
-  }
-
-  _applyMixedState(useFinal) {
-    (this.moveData.entities || []).forEach((item) => {
-      const paperItem = this._resolvePaperItem(item.entity);
+  _applyEntityMoveItems(items, useFinal) {
+    (items || []).forEach((item) => {
+      const paperItem = resolvePaperItem(item.entity);
       if (!paperItem) return;
-      const domain = this._resolveDomainEntity(paperItem);
-      const isParametricCircular = Boolean(
-        domain?.type === 'circle' || domain?.type === 'arc' ||
-        paperItem.data?.isCircleEntity || paperItem.data?.isArcEntity
-      );
+      const domain = resolveDomainEntity(paperItem);
+      const isParametricCircular = Boolean(domain?.usesCenterTransform?.());
 
       if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
         const segments = useFinal ? item.finalSegments : item.initialSegments;
@@ -192,9 +124,11 @@ export class MoveCommand {
         }
       }
     });
+  }
 
-    (this.moveData.segments || []).forEach((item) => {
-      const pathItem = this._resolvePaperItem(item.path);
+  _applySegmentMoveItems(items, useFinal) {
+    (items || []).forEach((item) => {
+      const pathItem = resolvePaperItem(item.path);
       const seg = pathItem?.segments ? pathItem.segments[item.segmentIndex] : item.segment;
       if (!seg) return;
 
@@ -206,15 +140,65 @@ export class MoveCommand {
       if (hIn) seg.handleIn = hIn.clone();
       if (hOut) seg.handleOut = hOut.clone();
     });
+  }
+
+  applyState(useFinal) {
+    if (!this.moveData) return;
+
+    if (this.moveData.type === 'mixed') {
+      this._applyMixedState(useFinal);
+    } else if (this.moveData.type === 'segments') {
+      this._applySegmentMoveItems(this.moveData.items, useFinal);
+    } else if (this.moveData.type === 'handle') {
+      const { path, segmentIndex, handleType, initialPt, finalPt } = this.moveData;
+      const pathItem = resolvePaperItem(path);
+      const seg = pathItem?.segments ? pathItem.segments[segmentIndex] : this.moveData.segment;
+      if (!seg) return;
+
+      const targetPt = useFinal ? finalPt : initialPt;
+      if (!targetPt) return;
+
+      if (handleType === 'anchor') {
+        seg.point = targetPt.clone();
+      } else if (handleType === 'handleIn') {
+        seg.handleIn = targetPt.subtract(seg.point);
+      } else if (handleType === 'handleOut') {
+        seg.handleOut = targetPt.subtract(seg.point);
+      }
+    } else if (this.moveData.type === 'entities') {
+      this._applyEntityMoveItems(this.moveData.items, useFinal);
+    }
+
+    if (this.service?.selectionRenderer?.updateEntitiesStroke) {
+      this.service.selectionRenderer.updateEntitiesStroke();
+    }
+    if (this.service?.selectionRenderer?.renderBezierHandles) {
+      this.service.selectionRenderer.renderBezierHandles();
+    }
+    getPaperFromService(this.service)?.view?.update?.();
+  }
+
+  _applyMixedState(useFinal) {
+    this._applyEntityMoveItems(this.moveData.entities, useFinal);
+    this._applySegmentMoveItems(this.moveData.segments, useFinal);
 
     (this.moveData.handles || []).forEach((item) => {
-      const pathItem = this._resolvePaperItem(item.path);
+      const pathItem = resolvePaperItem(item.path);
       const seg = pathItem?.segments ? pathItem.segments[item.segmentIndex] : item.segment;
       if (!seg) return;
 
       const vec = useFinal ? item.finalVector : item.initialVector;
       if (vec && (item.handleType === 'handleIn' || item.handleType === 'handleOut')) {
         seg[item.handleType] = vec.clone();
+      }
+    });
+
+    (this.moveData.parametricGrips || []).forEach((item) => {
+      const domain = resolveDomainEntity(item.entity) || item.entity;
+      if (!domain) return;
+      const state = useFinal ? item.finalState : item.initialState;
+      if (state && typeof domain.applyTransformState === 'function') {
+        domain.applyTransformState(state);
       }
     });
   }
@@ -224,20 +208,6 @@ export class DeleteCommand {
   constructor(cadService, deleteData) {
     this.service = cadService;
     this.deleteData = deleteData;
-  }
-
-  _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
-  }
-
-  _getPaper() {
-    return this.service?.runtime?.paper || null;
   }
 
   getDescription() {
@@ -255,7 +225,7 @@ export class DeleteCommand {
   applyDelete() {
     if (!this.deleteData) return;
 
-    const paperInst = this._getPaper();
+    const paperInst = getPaperFromService(this.service);
 
     if (this.deleteData.type === 'handle') {
       const { segment, handleType } = this.deleteData;
@@ -265,7 +235,7 @@ export class DeleteCommand {
       }
     } else if (this.deleteData.type === 'segments') {
       this.deleteData.pathsAffected.forEach((item) => {
-        const pathItem = this._resolvePaperItem(item.path);
+        const pathItem = resolvePaperItem(item.path);
         if (!pathItem) return;
 
         item.indicesToDelete.forEach((idx) => {
@@ -288,10 +258,10 @@ export class DeleteCommand {
       });
     } else if (this.deleteData.type === 'entities') {
       this.deleteData.entities.forEach((ent) => {
-        const paperItem = this._resolvePaperItem(ent);
+        const paperItem = resolvePaperItem(ent);
         if (!paperItem) return;
 
-        const domain = this._resolveDomainEntity(ent) || ent;
+        const domain = resolveDomainEntity(ent) || ent;
         this.service.removeEntity(domain, { dispose: false });
       });
     }
@@ -306,7 +276,7 @@ export class DeleteCommand {
   restoreDelete() {
     if (!this.deleteData) return;
 
-    const paperInst = this._getPaper();
+    const paperInst = getPaperFromService(this.service);
     const runtime = this.service.runtime;
     const layerManager = runtime?.layerManager;
     const drawLayer = runtime?.drawLayer || paperInst?.project?.activeLayer;
@@ -319,7 +289,7 @@ export class DeleteCommand {
       }
     } else if (this.deleteData.type === 'segments') {
       this.deleteData.pathsAffected.forEach((item) => {
-        const pathItem = this._resolvePaperItem(item.path);
+        const pathItem = resolvePaperItem(item.path);
         if (!pathItem) return;
         this.service.restoreEntity(pathItem);
 
@@ -333,9 +303,9 @@ export class DeleteCommand {
       });
     } else if (this.deleteData.type === 'entities') {
       this.deleteData.entities.forEach((ent) => {
-        const paperItem = this._resolvePaperItem(ent);
+        const paperItem = resolvePaperItem(ent);
         if (!paperItem) return;
-        const domain = this._resolveDomainEntity(ent) || ent;
+        const domain = resolveDomainEntity(ent) || ent;
         this.service.restoreEntity(domain);
       });
     }
@@ -356,19 +326,9 @@ export class DeleteCommand {
 export class TransformEntityCommand {
   constructor(cadService, entity, initialState, finalState) {
     this.service = cadService;
-    this.entity = this._resolveDomainEntity(entity) || entity;
+    this.entity = resolveDomainEntity(entity) || entity;
     this.initialState = initialState;
     this.finalState = finalState;
-  }
-
-  _resolvePaperItem(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.paperItem || entityOrItem;
-  }
-
-  _resolveDomainEntity(entityOrItem) {
-    if (!entityOrItem) return null;
-    return entityOrItem.data?.entity || (entityOrItem.paperItem ? entityOrItem : null);
   }
 
   getDescription() {
@@ -391,11 +351,11 @@ export class TransformEntityCommand {
   applyState(state) {
     if (!this.entity || !state) return;
 
-    const domain = this._resolveDomainEntity(this.entity);
+    const domain = resolveDomainEntity(this.entity);
     if (domain && typeof domain.applyTransformState === 'function') {
       domain.applyTransformState(state);
     } else {
-      const paperItem = this._resolvePaperItem(this.entity);
+      const paperItem = resolvePaperItem(this.entity);
       const controller = paperItem?.data?.controller;
       if (controller && typeof controller.applyTransformState === 'function') {
         controller.applyTransformState(state);

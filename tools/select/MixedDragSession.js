@@ -80,34 +80,6 @@ export class MixedDragSession {
     return this.snapshot.getIgnoreContext();
   }
 
-  _resolveOsnapFromPoint(startPt) {
-    const hasEntities = (this.entitiesStart?.length || 0) > 0;
-    const segCount = this.segmentsStart?.length || 0;
-    const handleCount = this.handlesStart?.length || 0;
-
-    if (!hasEntities && handleCount === 0 && segCount === 1) {
-      const seg = this.segmentsStart[0]?.segment;
-      if (seg?.path && Array.isArray(seg.path.segments) && seg.path.segments.length >= 2) {
-        const neighbors = [];
-        if (seg.previous && seg.previous !== seg) neighbors.push(seg.previous);
-        if (seg.next && seg.next !== seg && seg.next !== seg.previous) neighbors.push(seg.next);
-
-        if (neighbors.length === 1 && neighbors[0].point) {
-          return neighbors[0].point.clone();
-        }
-      }
-    }
-
-    if (!hasEntities && segCount === 0 && handleCount === 1) {
-      const seg = this.handlesStart[0]?.segment;
-      if (seg?.point) {
-        return seg.point.clone();
-      }
-    }
-
-    return startPt;
-  }
-
   resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true } = {}) {
     if (!startPt || !rawTargetPt) return rawTargetPt;
 
@@ -125,13 +97,12 @@ export class MixedDragSession {
         : pt;
 
     const { movedEntities, ignoreSegments, ignoreHandles } = this.getIgnoreContext();
-    const osnapFromPoint = this._resolveOsnapFromPoint(startPt);
 
     const osnap = this.service.calculateOsnap(
       constrainedTarget,
       null,
       {
-        fromPoint: osnapFromPoint,
+        fromPoint: startPt,
         ignoreEntities: movedEntities,
         ignoreSegments,
         ignoreHandles

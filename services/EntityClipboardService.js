@@ -1,0 +1,221 @@
+/**
+ * services/EntityClipboardService.js
+ * Gestión de portapapeles interno, clonación desacoplada y resolución de nombres únicos de entidades.
+ */
+
+import { CopyEntitiesCommand } from './commands/BatchTransformCommands.js';
+import { ImageGripHelper } from '../entities/ImageGripHelper.js';
+
+export class EntityClipboardService {
+  constructor(cadService, cadRuntime) {
+    this.service = cadService;
+    this.runtime = cadRuntime;
+    this.items = [];
+  }
+
+  generateNextEntityName(basePrefix = 'Línea') {
+    const entities = this.service?.entities || [];
+    let maxNum = 0;
+    const regex = new RegExp(`^${basePrefix}\\s+(\\d+)$`, 'i');
+
+    entities.forEach((ent) => {
+      const name = ent.name || ent.data?.name || '';
+      const match = name.match(regex);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    });
+
+    return `${basePrefix} ${maxNum + 1}`;
+  }
+
+  isEntityNameTaken(candidateName, excludeEntity = null) {
+    const needle = String(candidateName || '').trim().toLowerCase();
+    if (!needle) return false;
+
+    const excludePaper = excludeEntity?.paperItem || excludeEntity || null;
+    const entities = this.service?.entities || [];
+
+    return entities.some((ent) => {
+      const entPaper = ent?.paperItem || ent;
+      if (excludeEntity && (ent === excludeEntity || (excludePaper && entPaper === excludePaper))) {
+        return false;
+      }
+      const existing = String(ent?.name || entPaper?.name || entPaper?.data?.name || '').trim().toLowerCase();
+      return existing === needle;
+    });
+  }
+
+  ensureUniqueEntityName(desiredName, excludeEntity = null) {
+    const clean = String(desiredName || '').trim() || 'Entidad';
+    if (!this.isEntityNameTaken(clean, excludeEntity)) {
+      return clean;
+    }
+
+    const match = clean.match(/^(.*?)(?:\s+(\d+))?$/);
+    const stem = (match?.[1] || clean).trim() || 'Entidad';
+    let counter = match?.[2] ? parseInt(match[2], 10) + 1 : 2;
+
+    let candidate = `${stem} ${counter}`;
+    while (this.isEntityNameTaken(candidate, excludeEntity)) {
+      counter += 1;
+      candidate = `${stem} ${counter}`;
+    }
+    return candidate;
+  }
+
+  generateCopyEntityName(sourceName) {
+    const clean = String(sourceName || '').trim() || 'Entidad';
+    const copyStemMatch = clean.match(/^(.*?)\s+copia(?:\s+\d+)?$/i);
+    const baseRoot = (copyStemMatch ? copyStemMatch[1] : clean).trim() || 'Entidad';
+
+    const firstCandidate = `${baseRoot} copia`;
+    if (!this.isEntityNameTaken(firstCandidate)) {
+      return firstCandidate;
+    }
+
+    let counter = 2;
+    let candidate = `${baseRoot} copia ${counter}`;
+    while (this.isEntityNameTaken(candidate)) {
+      counter += 1;
+      candidate = `${baseRoot} copia ${counter}`;
+    }
+    return candidate;
+  }
+
+  extractBaseEntityName(rawName) {
+    return String(rawName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
+  }
+
+  cloneEntityDetached(sourceEnt, newName = null) {
+    const domain = this.service?._resolveDomainEntity?.(sourceEnt);
+    const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
+    if (isDomainWrapper) {
+      const cloned = domain.clone();
+      cloned?.paperItem?.remove?.();
+      if (cloned && newName) {
+        cloned.name = newName;
+        if (cloned.paperItem) {
+          cloned.paperItem.name = newName;
+          if (!cloned.paperItem.data) cloned.paperItem.data = {};
+          cloned.paperItem.data.name = newName;
+        }
+      }
+      return cloned;
+    }
+
+    const paperItem = sourceEnt?.paperItem || sourceEnt;
+    if (!paperItem || typeof paperItem.clone !== 'function') return null;
+    const clonedItem = paperItem.clone(false);
+    clonedItem.remove();
+    if (clonedItem.data) {
+      delete clonedItem.data.entity;
+      if (
+        clonedItem.data.isImageEntity ||
+        clonedItem.data.controller instanceof ImageGripHelper ||
+        (this.runtime?.paper?.Raster && clonedItem instanceof this.runtime.paper.Raster)
+      ) {
+        clonedItem.data.controller = new ImageGripHelper(clonedItem, this.runtime?.layerManager);
+      }
+    }
+    if (newName) {
+      clonedItem.name = newName;
+      if (!clonedItem.data) clonedItem.data = {};
+      clonedItem.data.name = newName;
+    }
+    return clonedItem;
+  }
+
+  copySelectionToClipboard() {
+    const selected = this.service?.selectedEntities || [];
+    if (selected.length === 0) return false;
+
+    const entries = [];
+    selected.forEach((src) => {
+      const paperItem = src?.paperItem || src;
+      const rawName = src?.name || paperItem?.name || paperItem?.data?.name || 'Entidad';
+      const layerId = paperItem?.data?.layerId || null;
+      const template = this.cloneEntityDetached(src);
+      if (!template) return;
+      (template.paperItem || template)?.remove?.();
+
+      entries.push({
+        template,
+        sourceName: String(rawName).trim() || 'Entidad',
+        layerId
+      });
+    });
+
+    if (entries.length === 0) return false;
+    this.items = entries;
+
+    const count = entries.length;
+    const msg = count === 1
+      ? '[COPIAR] 1 entidad copiada al portapapeles.'
+      : `[COPIAR] ${count} entidades copiadas al portapapeles.`;
+    this.runtime?.consoleManager?.logSystem?.(msg, { grouped: false });
+    return true;
+  }
+
+  pasteFromClipboard() {
+    if (!Array.isArray(this.items) || this.items.length === 0) {
+      return false;
+    }
+
+    const layerManager = this.runtime?.layerManager;
+    const activeLayerId = layerManager?.getActiveLayer?.()?.id || null;
+    const hasLayer = (id) => {
+      if (!id || !layerManager) return false;
+      if (layerManager.layers instanceof Map) {
+        return layerManager.layers.has(String(id));
+      }
+      if (typeof layerManager.getLayerById === 'function') {
+        return Boolean(layerManager.getLayerById(id));
+      }
+      return Array.isArray(layerManager.layers)
+        ? layerManager.layers.some((l) => String(l.id) === String(id))
+        : false;
+    };
+
+    const pastedEntities = [];
+    this.items.forEach(({ template, sourceName, baseName, layerId }) => {
+      const originName = sourceName || baseName || 'Entidad';
+      const nextName = this.generateCopyEntityName(originName);
+      const cloned = this.cloneEntityDetached(template, nextName);
+      if (!cloned) return;
+
+      const clonedPaper = cloned.paperItem || cloned;
+      if (clonedPaper) {
+        if (!clonedPaper.data) clonedPaper.data = {};
+        clonedPaper.data.layerId = hasLayer(layerId) ? layerId : activeLayerId;
+      }
+      pastedEntities.push(cloned);
+    });
+
+    if (pastedEntities.length === 0) return false;
+
+    const cmd = new CopyEntitiesCommand(this.service, pastedEntities, {
+      tag: 'PEGAR',
+      skipExecuteLog: true
+    });
+    this.service.executeCommand(cmd);
+
+    this.service.deselectAllEntities();
+    pastedEntities.forEach((ent) => this.service.selectEntity(ent, true));
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime?.selectionRenderer?.renderBezierHandles?.();
+    this.runtime?.paper?.view?.update?.();
+
+    const count = pastedEntities.length;
+    const msg = count === 1
+      ? '[PEGAR] 1 entidad pegada.'
+      : `[PEGAR] ${count} entidades pegadas.`;
+    this.runtime?.consoleManager?.logSystem?.(msg, { grouped: false });
+    return true;
+  }
+
+  clear() {
+    this.items = [];
+  }
+}

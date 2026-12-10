@@ -47,6 +47,10 @@ export class BaseEntity {
     return Boolean(this.data?.controller);
   }
 
+  usesCenterTransform() {
+    return false;
+  }
+
   getEditModeSummary() {
     const label = this.name || 'Entidad';
     if (Array.isArray(this.paperItem?.segments) && !this.data?.controller) {
