@@ -2,15 +2,29 @@ TODO
 propiedades por herramienta
   [x] consola y opciones por herramientas
 exportacion/importacion de archivos (dxf? pdf?)
+Espacio Papel / Láminas de Impresión (Layouts & Viewports)
 agregar exportacion/importacion dxf
 guardado y apertura de documento propio de app
 restauracion de Sesion
-modo parametrico
+modo parametrico estilo grassghopper o solidworks? 
 cotas
 modo colaborativo en linea
+app offline
+arcos conicos: parabola, hiperbola, triangulo de control, cuadrilatero de control
+entidad bspline y entidad spline
+edicion de splines
+booleanas
+rellenos hatchs y lineas punteadas
+bloques
+
+
 
 FIXME
 herramienta de seleccion y edicion de objetos. mejorar funcionalidad de bezier
+agregar manejo de textos/tipografias
+
+redondeo de nodos en bezier estilo figma?
+poligonos estrellados?
 aumentar solo 1px el espesor de la seleccion
   [x] el export svg exporta los colores de la seleccion, y los puntos escalados por zoom
 
@@ -83,7 +97,7 @@ no permitir la seleccion de imagen como elemento en trim/extend
   [x] menu de superposicion de entidades en seleccion de herramientas trim/extend
 resolver que hacer con la opacidad en capa
   [x] cambiar la ventana de aviso al crear nuevo documento
-implementar clases para las entidades
+  [x] implementar clases para las entidades
 mejorar el nombre de las entidades agregando para separar el tag #
   [x] seleccion de handles con selection box
 

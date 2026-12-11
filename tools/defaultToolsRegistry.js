@@ -28,6 +28,7 @@ import { ExtendTool } from './modify/ExtendTool.js';
 import { MoveTool } from './transform/MoveTool.js';
 import { CopyTool } from './transform/CopyTool.js';
 import { RotateTool } from './transform/RotateTool.js';
+import { MirrorTool } from './transform/MirrorTool.js';
 import { VisibilityLockTool } from './utility/VisibilityLockTool.js';
 
 export function registerDefaultTools(toolManager, service, runtime) {
@@ -81,6 +82,11 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('move', new MoveTool(service, runtime));
   toolManager.registerTool('copy', new CopyTool(service, runtime));
   toolManager.registerTool('rotate', new RotateTool(service, runtime));
+
+  const mirrorToolInstance = new MirrorTool(service, runtime);
+  toolManager.registerTool('mirror', mirrorToolInstance);
+  toolManager.registerTool('mirror_central', mirrorToolInstance);
+
   toolManager.registerTool('trim', new TrimTool(service, runtime));
   toolManager.registerTool('split', new TrimTool(service, runtime, 'split'));
   toolManager.registerTool('extend', new ExtendTool(service, runtime));

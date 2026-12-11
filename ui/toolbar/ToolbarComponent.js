@@ -108,10 +108,10 @@ const TOOLBAR_ENTRIES = [
     ]
   },
   {
-    id: 'btnMirror', defaultTool: 'mirror', tooltip: 'Simetría', icon: 'custom:simetria', disabled: true,
+    id: 'btnMirror', defaultTool: 'mirror', tooltip: 'Simetría', icon: 'custom:simetria', iconId: 'currentMirrorIcon',
     items: [
-      { tool: 'mirror', icon: 'custom:simetria', title: 'Simetría axial', subtitle: 'Reflejar respecto a un eje', disabled: true },
-      { tool: 'mirror_central', icon: 'custom:simetriacentral', title: 'Simetría central', subtitle: 'Reflejar respecto a un punto', disabled: true }
+      { tool: 'mirror', icon: 'custom:simetria', title: 'Simetría axial', subtitle: 'Reflejar respecto a un eje' },
+      { tool: 'mirror_central', icon: 'custom:simetriacentral', title: 'Simetría central', subtitle: 'Reflejar respecto a un punto' }
     ]
   },
   { id: 'btnOffset', tooltip: 'Desfasar', icon: 'custom:offset', disabled: true },

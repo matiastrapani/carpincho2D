@@ -94,6 +94,62 @@ export const MODIFY_CATALOG = {
           : `${count} nodos o tiradores sueltos ignorados en la copia rotada.`
     }
   },
+  mirror: {
+    id: 'mirror',
+    displayName: 'Simetría',
+    aliases: ['SIMETRIA', 'MIRROR', 'MI', 'SIM'],
+    ui: { buttonId: 'btnMirror', iconId: 'currentMirrorIcon', iconName: 'custom:simetria' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      axisStart: 'Especifique primer punto del eje de simetría',
+      axisEnd: 'Especifique segundo punto del eje de simetría'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      mirrored: ({ count, copied, central = false }) =>
+        `${copied ? 'Copia simétrica' : 'Simetría aplicada'} ${central ? '(central)' : '(axial)'} (${count === 1 ? '1 entidad' : `${count} entidades`})`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en simetría: ${enabled ? 'Activado' : 'Desactivado'}`,
+      undoCopy: 'Deshacer: Última copia simétrica revertida.',
+      undoAxisStart: 'Deshacer: Primer punto del eje reiniciado.',
+      samePoint: 'El segundo punto coincide con el primer punto del eje.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needAxisStart: 'Especifique primero el inicio del eje de simetría (clic o coordenadas X,Y).',
+      needCenter: 'Especifique el punto de simetría central (clic o coordenadas X,Y).',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos en simetría; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia simétrica.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia simétrica.`
+    }
+  },
+  mirror_central: {
+    id: 'mirror_central',
+    displayName: 'Simetría central',
+    aliases: ['SIMETRIACENTRAL', 'MIRRORCENTRAL', 'SIMC', 'MC'],
+    ui: { buttonId: 'btnMirror', iconId: 'currentMirrorIcon', iconName: 'custom:simetriacentral' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      centerPoint: 'Especifique punto de simetría central'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      mirrored: ({ count, copied }) =>
+        `${copied ? 'Copia simétrica' : 'Simetría aplicada'} (central) (${count === 1 ? '1 entidad' : `${count} entidades`})`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en simetría: ${enabled ? 'Activado' : 'Desactivado'}`
+    }
+  },
   trim: {
     id: 'trim',
     displayName: 'Recortar',
