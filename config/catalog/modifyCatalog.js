@@ -150,6 +150,42 @@ export const MODIFY_CATALOG = {
         `Modo copiar en simetría: ${enabled ? 'Activado' : 'Desactivado'}`
     }
   },
+  scale: {
+    id: 'scale',
+    displayName: 'Escala uniforme',
+    aliases: ['ESCALAR', 'SCALE', 'SC', 'ESC'],
+    ui: { buttonId: 'btnScale', iconId: 'currentScaleIcon', iconName: 'custom:escalar' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique punto base de escala',
+      refPoint: 'Especifique punto de referencia o factor de escala',
+      destPoint: 'Especifique segundo punto de referencia o nueva longitud'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      scaled: ({ count, factor, copied }) =>
+        `${copied ? 'Copia escalada' : 'Escala aplicada'} (${count === 1 ? '1 entidad' : `${count} entidades`}): Factor = ${factor}x`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en escala: ${enabled ? 'Activado' : 'Desactivado'}`,
+      undoCopy: 'Deshacer: Última copia escalada revertida.',
+      undoBasePoint: 'Deshacer: Punto base reiniciado.',
+      undoRefPoint: 'Deshacer: Punto de referencia reiniciado.',
+      samePoint: 'El punto coincide con el punto base.',
+      zeroFactor: 'El factor de escala debe ser distinto de cero.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el punto base de escala (clic o coordenadas X,Y).',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos en escala; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia escalada.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia escalada.`
+    }
+  },
   trim: {
     id: 'trim',
     displayName: 'Recortar',

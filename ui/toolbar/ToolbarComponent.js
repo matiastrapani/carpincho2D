@@ -100,9 +100,9 @@ const TOOLBAR_ENTRIES = [
   { id: 'btnCopy', tooltip: 'Copiar', icon: 'custom:copiar' },
   { id: 'btnRotate', tooltip: 'Rotar', icon: 'custom:rotar' },
   {
-    id: 'btnScale', defaultTool: 'scale', tooltip: 'Escalar', icon: 'custom:escalar', disabled: true,
+    id: 'btnScale', defaultTool: 'scale', tooltip: 'Escalar', icon: 'custom:escalar', iconId: 'currentScaleIcon',
     items: [
-      { tool: 'scale', icon: 'custom:escalar', title: 'Escala uniforme', subtitle: 'Escala proporcional', disabled: true },
+      { tool: 'scale', icon: 'custom:escalar', title: 'Escala uniforme', subtitle: 'Escala proporcional' },
       { tool: 'scale_1d', icon: 'custom:escalar1D', title: 'Escala 1D', subtitle: 'Escala en una dirección', disabled: true },
       { tool: 'scale_nu', icon: 'custom:escalarNu', title: 'Escala no uniforme', subtitle: 'Factores independientes X / Y', disabled: true }
     ]
