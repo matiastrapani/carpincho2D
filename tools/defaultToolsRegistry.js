@@ -30,6 +30,8 @@ import { CopyTool } from './transform/CopyTool.js';
 import { RotateTool } from './transform/RotateTool.js';
 import { MirrorTool } from './transform/MirrorTool.js';
 import { ScaleTool } from './transform/ScaleTool.js';
+import { Scale1DTool } from './transform/Scale1DTool.js';
+import { ScaleNUTool } from './transform/ScaleNUTool.js';
 import { VisibilityLockTool } from './utility/VisibilityLockTool.js';
 
 export function registerDefaultTools(toolManager, service, runtime) {
@@ -85,6 +87,8 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('rotate', new RotateTool(service, runtime));
 
   toolManager.registerTool('scale', new ScaleTool(service, runtime));
+  toolManager.registerTool('scale_1d', new Scale1DTool(service, runtime));
+  toolManager.registerTool('scale_nu', new ScaleNUTool(service, runtime));
 
   const mirrorToolInstance = new MirrorTool(service, runtime);
   toolManager.registerTool('mirror', mirrorToolInstance);

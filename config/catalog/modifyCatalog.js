@@ -186,6 +186,85 @@ export const MODIFY_CATALOG = {
           : `${count} nodos o tiradores sueltos ignorados en la copia escalada.`
     }
   },
+  scale_1d: {
+    id: 'scale_1d',
+    displayName: 'Escala 1D',
+    aliases: ['ESCALA1D', 'SCALE1D', 'SC1', 'ESC1'],
+    ui: { buttonId: 'btnScale', iconId: 'currentScaleIcon', iconName: 'custom:escalar1D' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique punto base de escala 1D',
+      refPoint: 'Especifique punto de referencia o factor de escala 1D',
+      directionPoint: 'Especifique dirección para aplicar escala 1D',
+      destPoint: 'Especifique segundo punto de referencia o nueva longitud'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      scaled: ({ count, factor, copied }) =>
+        `${copied ? 'Copia escalada 1D' : 'Escala 1D aplicada'} (${count === 1 ? '1 entidad' : `${count} entidades`}): Factor = ${factor}x`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en escala 1D: ${enabled ? 'Activado' : 'Desactivado'}`,
+      undoCopy: 'Deshacer: Última copia escalada 1D revertida.',
+      undoBasePoint: 'Deshacer: Punto base reiniciado.',
+      undoRefPoint: 'Deshacer: Eje de referencia reiniciado.',
+      samePoint: 'El punto coincide con el punto base.',
+      zeroFactor: 'El factor de escala 1D debe ser distinto de cero.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el punto base de escala 1D (clic o coordenadas X,Y).',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos en escala 1D; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia escalada 1D.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia escalada 1D.`
+    }
+  },
+  scale_nu: {
+    id: 'scale_nu',
+    displayName: 'Escala no uniforme',
+    aliases: ['ESCALANU', 'SCALENU', 'SCNU', 'ESCNU'],
+    ui: { buttonId: 'btnScale', iconId: 'currentScaleIcon', iconName: 'custom:escalarNu' },
+    prompts: {
+      select: 'Seleccione objetos y presione Enter o clic derecho',
+      basePoint: 'Especifique punto base de escala no uniforme',
+      ref1: 'Especifique primer punto de referencia o factor de escala 1',
+      direction1: 'Especifique dirección del primer eje de escala',
+      dest1: 'Especifique segundo punto de referencia 1 o nueva longitud',
+      ref2: 'Especifique primer punto de referencia perpendicular o factor de escala 2',
+      dest2: 'Especifique segundo punto de referencia 2 o nueva longitud perpendicular'
+    },
+    options: {
+      copyOn: { key: 'C', label: 'Copiar=Sí' },
+      copyOff: { key: 'C', label: 'Copiar=No' },
+      undo: { key: 'D', label: 'Deshacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      scaled: ({ count, factor1, factor2, copied }) =>
+        `${copied ? 'Copia escalada NU' : 'Escala no uniforme aplicada'} (${count === 1 ? '1 entidad' : `${count} entidades`}): X = ${factor1}x, Y = ${factor2}x`,
+      copyModeChanged: ({ enabled }) =>
+        `Modo copiar en escala no uniforme: ${enabled ? 'Activado' : 'Desactivado'}`,
+      undoCopy: 'Deshacer: Última copia escalada no uniforme revertida.',
+      undoBasePoint: 'Deshacer: Punto base reiniciado.',
+      undoRef1: 'Deshacer: Primer eje de referencia reiniciado.',
+      undoAxis1: 'Deshacer: Factor del primer eje reiniciado.',
+      undoRef2: 'Deshacer: Segundo punto de referencia perpendicular reiniciado.',
+      samePoint: 'El punto coincide con el punto base.',
+      zeroPerpRef: 'El punto de referencia debe tener distancia perpendicular distinta de cero.',
+      zeroFactor: 'Los factores de escala deben ser distintos de cero.',
+      needSelection: 'Seleccione al menos un objeto antes de continuar.',
+      needBasePoint: 'Especifique primero el punto base de escala no uniforme (clic o coordenadas X,Y).',
+      onlyLooseSubElements: 'No es posible copiar nodos o tiradores sueltos en escala no uniforme; seleccione entidades o segmentos.',
+      ignoredLooseSubElements: ({ count }) =>
+        count === 1
+          ? '1 nodo o tirador suelto ignorado en la copia escalada no uniforme.'
+          : `${count} nodos o tiradores sueltos ignorados en la copia escalada no uniforme.`
+    }
+  },
   trim: {
     id: 'trim',
     displayName: 'Recortar',

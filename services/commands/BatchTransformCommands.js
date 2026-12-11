@@ -146,3 +146,58 @@ export class BatchTransformCommand {
     refreshBatchViewport(this.service);
   }
 }
+
+export class ReplaceEntitiesTransformCommand {
+  constructor(cadService, replacements = [], transformEntries = [], { tag = 'TRANSFORMAR', label = null, historyLabel = null, skipExecuteLog = false } = {}) {
+    this.service = cadService;
+    this.replacements = Array.isArray(replacements) ? replacements : [];
+    this.transformEntries = Array.isArray(transformEntries) ? transformEntries : [];
+    this.tag = tag;
+    this.label = label;
+    this.historyLabel = historyLabel;
+    this.skipExecuteLog = Boolean(skipExecuteLog);
+    this._batchDelegate = this.transformEntries.length > 0
+      ? new BatchTransformCommand(cadService, this.transformEntries, { tag, label, historyLabel, skipExecuteLog: true })
+      : null;
+  }
+
+  getDescription() {
+    const count = this.replacements.length + this.transformEntries.length;
+    const target = this.label || (count === 1 ? '1 entidad' : `${count} entidades`);
+    return {
+      tag: this.tag,
+      label: target,
+      historyLabel: this.historyLabel || `Transformación ${target}`,
+      skipExecuteLog: this.skipExecuteLog
+    };
+  }
+
+  execute() {
+    this._batchDelegate?.execute();
+    this.replacements.forEach(({ oldEntity, newEntity, layerId, wasSelected }) => {
+      if (!oldEntity || !newEntity) return;
+      if (wasSelected) this.service.deselectEntity(oldEntity);
+      this.service.removeEntity(oldEntity, { dispose: false });
+      this.service.registerEntity(newEntity);
+      this.service.restoreEntity(newEntity, layerId);
+      if (wasSelected) this.service.selectEntity(newEntity, true);
+    });
+    this.service?.runtime?.layerManager?.syncZOrder();
+    refreshBatchViewport(this.service);
+  }
+
+  undo() {
+    for (let i = this.replacements.length - 1; i >= 0; i -= 1) {
+      const { oldEntity, newEntity, layerId, wasSelected } = this.replacements[i];
+      if (!oldEntity || !newEntity) continue;
+      if (wasSelected) this.service.deselectEntity(newEntity);
+      this.service.removeEntity(newEntity, { dispose: false });
+      this.service.registerEntity(oldEntity);
+      this.service.restoreEntity(oldEntity, layerId);
+      if (wasSelected) this.service.selectEntity(oldEntity, true);
+    }
+    this._batchDelegate?.undo();
+    this.service?.runtime?.layerManager?.syncZOrder();
+    refreshBatchViewport(this.service);
+  }
+}

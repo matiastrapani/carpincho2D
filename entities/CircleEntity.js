@@ -90,11 +90,12 @@ export class CircleEntity extends BaseEntity {
   applyTransformState(state) {
     if (!this.paperItem || !state) return;
     if (state.center && Number.isFinite(state.radius)) {
-      this.center = state.center;
-      this.radius = state.radius;
+      this.paperItem.data.centerPt = state.center.clone();
+      this.paperItem.data.radius = Math.max(CircleEntity.MIN_RADIUS, state.radius);
       if (Number.isFinite(state.rotationAngle)) {
         this.rotationAngle = state.rotationAngle;
       }
+      this._rebuildGeometry();
       return;
     }
     super.applyTransformState(state);
@@ -104,6 +105,20 @@ export class CircleEntity extends BaseEntity {
     if (this.paperItem.bounds) {
       this.paperItem.data.radius = Math.max(CircleEntity.MIN_RADIUS, this.paperItem.bounds.width / 2);
     }
+    this._rebuildGeometry();
+  }
+
+  _rebuildGeometry() {
+    if (!this.paperItem || !this.paper || !this.center) return;
+    const tempCircle = new this.paper.Path.Circle({
+      center: this.center,
+      radius: this.radius,
+      insert: false
+    });
+    this.paperItem.segments = tempCircle.segments;
+    this.paperItem.closed = true;
+    this.paperItem.position = this.center.clone();
+    tempCircle.remove();
   }
 
   static create(centerPt, radius, options = {}) {
