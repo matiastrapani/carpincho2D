@@ -7,7 +7,8 @@ import {
   buildRasterContourPath,
   getCircleRadius,
   resolveEllipseSpec,
-  getNearestPointOnEllipseAnalytic
+  getNearestPointOnEllipseAnalytic,
+  isAngleOnEllipticalArc
 } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 
@@ -37,7 +38,7 @@ export function getNearestCandidate(paperInst, target, mousePoint, snapRadius, i
   if (!target) return null;
   const p = requirePaper(paperInst, 'getNearestCandidate');
 
-  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse' || target.data?.isEllipticalArcEntity || target.data?.entity?.type === 'elliptical_arc') {
     const spec = resolveEllipseSpec(p, target);
     if (!spec) return null;
     const pt = getNearestPointOnEllipseAnalytic(p, spec, mousePoint);
@@ -118,7 +119,7 @@ export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePo
   const p = requirePaper(paperInst, 'getPerpendicularCandidates');
   const results = [];
 
-  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse' || target.data?.isEllipticalArcEntity || target.data?.entity?.type === 'elliptical_arc') {
     const spec = resolveEllipseSpec(p, target);
     if (!spec) return results;
     const { center, rx, ry, cos, sin } = spec;
@@ -159,6 +160,7 @@ export function getPerpendicularCandidates(paperInst, target, fromPoint, mousePo
     }
 
     roots.forEach((t) => {
+      if (!isAngleOnEllipticalArc(spec, t)) return;
       const ex = rx * Math.cos(t);
       const ey = ry * Math.sin(t);
       const pt = new p.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos);
@@ -240,7 +242,7 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
   const p = requirePaper(paperInst, 'getTangentCandidates');
   const results = [];
 
-  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse') {
+  if (target.data?.isEllipseEntity || target.data?.entity?.type === 'ellipse' || target.data?.isEllipticalArcEntity || target.data?.entity?.type === 'elliptical_arc') {
     const spec = resolveEllipseSpec(p, target);
     if (!spec) return results;
     const { center, rx, ry, cos, sin } = spec;
@@ -259,6 +261,7 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
     const alpha = Math.acos(1 / norm);
 
     [baseAngle + alpha, baseAngle - alpha].forEach((t) => {
+      if (!isAngleOnEllipticalArc(spec, t)) return;
       const ex = rx * Math.cos(t);
       const ey = ry * Math.sin(t);
       const tanPt = new p.Point(

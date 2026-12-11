@@ -8,6 +8,7 @@ import {
   intersectCircleCircle,
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
+import { resolveEllipseSpec, isPointOnEllipticalArc } from './OsnapPrimitiveSolvers.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 function requirePaper(paperInst, caller) {
@@ -182,6 +183,17 @@ export function collectIntersectionCandidates({
   const intersectionTargets = Array.from(new Set([...snapTargets, ...circleTargets]))
     .filter((ent) => ent !== activePath);
 
+  const isPointValidOnEllipticalArc = (ent, pt) => {
+    if (!ent?.data?.isEllipticalArcEntity && ent?.data?.entity?.type !== 'elliptical_arc') return true;
+    const spec = resolveEllipseSpec(p, ent);
+    return spec ? isPointOnEllipticalArc(spec, pt) : true;
+  };
+
+  const pushIfValidOnArcs = (entA, entB, pt, owner) => {
+    if (!isPointValidOnEllipticalArc(entA, pt) || !isPointValidOnEllipticalArc(entB, pt)) return;
+    pushUniqueCandidate(pt, owner);
+  };
+
   for (let i = 0; i < intersectionTargets.length; i++) {
     for (let j = i + 1; j < intersectionTargets.length; j++) {
       const entA = intersectionTargets[i];
@@ -196,14 +208,14 @@ export function collectIntersectionCandidates({
       if (isCircleA && isCircleB) {
         intersectCircleCircle(p, entA, entB).forEach((pt) => pushUniqueCandidate(pt, entA));
       } else if (isCircleA) {
-        intersectCircleWithPath(p, entA, entB, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entA));
+        intersectCircleWithPath(p, entA, entB, isDynamicCurve).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entA));
       } else if (isCircleB) {
-        intersectCircleWithPath(p, entB, entA, isDynamicCurve).forEach((pt) => pushUniqueCandidate(pt, entB));
+        intersectCircleWithPath(p, entB, entA, isDynamicCurve).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entB));
       } else {
         entA.getIntersections(entB).forEach((cross) => {
           if (!cross?.point) return;
           if (isDynamicCurve(cross.curve) || isDynamicCurve(cross.intersection?.curve)) return;
-          pushUniqueCandidate(cross.point, entA);
+          pushIfValidOnArcs(entA, entB, cross.point, entA);
         });
       }
     }

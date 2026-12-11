@@ -426,9 +426,9 @@ export const CREATE_CATALOG = {
       center: 'Especifique el centro del arco',
       centerStart: 'Especifique punto inicial del arco',
       centerEnd: 'Especifique punto final del arco',
-      threePtFirst: 'Especifique primer punto del arco',
-      threePtSecond: 'Especifique segundo punto sobre el arco',
-      threePtThird: 'Especifique punto final del arco',
+      threePtFirst: 'Especifique punto inicial del arco',
+      threePtSecond: 'Especifique punto final del arco',
+      threePtThird: 'Especifique punto sobre el arco',
       semiStart: 'Especifique primer extremo de la semicircunferencia',
       semiEnd: 'Especifique segundo extremo de la semicircunferencia',
       tanStart: 'Especifique punto inicial del arco',
@@ -460,9 +460,9 @@ export const CREATE_CATALOG = {
     aliases: ['ARCO3P', 'ARC3P', 'A3P'],
     ui: { buttonId: 'btnArcGroup', iconId: 'currentArcIcon', iconName: 'custom:arco3p' },
     prompts: {
-      threePtFirst: 'Especifique primer punto del arco',
-      threePtSecond: 'Especifique segundo punto sobre el arco',
-      threePtThird: 'Especifique punto final del arco'
+      threePtFirst: 'Especifique punto inicial del arco',
+      threePtSecond: 'Especifique punto final del arco',
+      threePtThird: 'Especifique punto sobre el arco'
     }
   },
   arc_semicircle: {

@@ -143,7 +143,7 @@ export class ParametricGripHandler {
 
   _isParametricDomainEntity(target) {
     if (typeof target?.hasParametricGrips === 'function') return target.hasParametricGrips();
-    return target?.type === 'circle' || target?.type === 'arc' || target?.type === 'ellipse';
+    return target?.type === 'circle' || target?.type === 'arc' || target?.type === 'ellipse' || target?.type === 'elliptical_arc';
   }
 
   _isWholeParametricSelected(target) {
@@ -314,10 +314,12 @@ export class ParametricGripHandler {
       : null;
     const targetPaper = target?.paperItem || (target?.segments ? target : null);
     const ignoreList = [target, targetPaper].filter(Boolean);
+    const isArcAngleGrip = (target?.type === 'elliptical_arc' || target?.type === 'arc') &&
+      (this.activeGripId === 'start' || this.activeGripId === 'end');
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.gripStartPoint,
       isShift: isWholeParametricDrag ? isShift : false,
-      path: targetPaper,
+      path: isArcAngleGrip ? null : targetPaper,
       excludeEntity: target,
       ignoreEntities: ignoreList,
       customSnapPoints
@@ -412,10 +414,25 @@ export class ParametricGripHandler {
           color: rbColor,
           force: true
         });
-      } else if (target.type === 'ellipse') {
+      } else if (target.type === 'ellipse' || target.type === 'elliptical_arc') {
         const rawGrips = target.getGrips();
         const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
         const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
+
+        if (target.type === 'elliptical_arc' && (this.activeGripId === 'start' || this.activeGripId === 'end')) {
+          const gripPt = activeGripDef?.point || target.pointAtParametricAngle(this.activeGripId === 'start' ? target.startAngle : target.endAngle) || targetPt;
+          const currentAng = this.activeGripId === 'start' ? target.startAngle : target.endAngle;
+          renderDestGripMarker(gripPt, true, 'square');
+          this.runtime.hud.updateDragRubberBand(target.center, gripPt, { color: rbColor });
+          this.runtime.hud.updateFeedbackLabels(target.center, gripPt, {
+            primaryLabel: 'Áng',
+            primaryValue: currentAng,
+            secondaryText: `Barrido: ${target.sweepAngle.toFixed(1)}°`,
+            color: rbColor,
+            hideAngle: false,
+            force: true
+          });
+        } else {
         
         const isFocalGrip = this.activeGripId === 'f1' || this.activeGripId === 'f2';
         const isSolutionValid = target._isGripSolutionValid !== false;
@@ -460,6 +477,7 @@ export class ParametricGripHandler {
             hideAngle: true,
             force: true
           });
+        }
         }
       }
     }

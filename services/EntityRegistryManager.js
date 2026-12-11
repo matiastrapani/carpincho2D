@@ -30,7 +30,9 @@ export class EntityRegistryManager {
         ? 'image'
         : (entityOrItem.data?.isArcEntity
           ? 'arc'
-          : (entityOrItem.data?.isPointEntity ? 'point' : 'path'));
+          : (entityOrItem.data?.isEllipticalArcEntity
+            ? 'elliptical_arc'
+            : (entityOrItem.data?.isPointEntity ? 'point' : 'path')));
       return new BaseEntity(entityOrItem, {
         paper: p,
         layerManager,

@@ -4,6 +4,7 @@
  */
 
 import { ArcEntity } from '../../entities/ArcEntity.js';
+import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -452,6 +453,143 @@ export function extractBoxCircularTrimArcs(paperInst, targetPath, cuts, boxBound
   const runs = mergeContiguousArcRuns(marked, !spec.isArc);
   return runs
     .map((r) => ArcEntity.create(spec.center, spec.radius, r.startAngle, r.endAngle, {
+      paper: paperInst,
+      anticlockwise: r.anticlockwise
+    }))
+    .filter(Boolean);
+}
+
+function resolveEllipticalSpec(targetPath) {
+  const data = targetPath?.data || {};
+  const center = data.centerPt || targetPath?.position || null;
+  const radiusX = Number.isFinite(data.radiusX) ? data.radiusX : ((targetPath?.bounds?.width || 0) / 2);
+  const radiusY = Number.isFinite(data.radiusY) ? data.radiusY : ((targetPath?.bounds?.height || 0) / 2);
+  if (!center || radiusX <= EllipticalArcEntity.MIN_RADIUS || radiusY <= EllipticalArcEntity.MIN_RADIUS) return null;
+  const isArc = Boolean(data.isEllipticalArcEntity);
+  return {
+    center,
+    radiusX,
+    radiusY,
+    rotationAngle: EllipticalArcEntity.normalizeAngle(data.rotationAngle ?? 0),
+    isArc,
+    startAngle: isArc ? EllipticalArcEntity.normalizeAngle(data.startAngle ?? 0) : 0,
+    endAngle: isArc ? EllipticalArcEntity.normalizeAngle(data.endAngle ?? 90) : 360,
+    anticlockwise: isArc ? Boolean(data.anticlockwise) : false
+  };
+}
+
+function buildEllipticalSubIntervals(spec, cuts) {
+  const toParam = (pt) => EllipticalArcEntity.parametricAngleOfPoint(
+    spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, pt
+  );
+  if (!spec.isArc) {
+    const sorted = cuts
+      .map((c) => {
+        const ang = toParam(c.point);
+        return { angle: ang, order: (ang + 360) % 360 };
+      })
+      .sort((a, b) => a.order - b.order);
+    if (sorted.length < 2) return [];
+    return sorted.map((curr, i) => {
+      const next = sorted[(i + 1) % sorted.length];
+      return {
+        startAngle: curr.angle,
+        endAngle: next.angle,
+        anticlockwise: false,
+        sweep: EllipticalArcEntity.computeSweep(curr.angle, next.angle, false)
+      };
+    });
+  }
+
+  const totalSweep = EllipticalArcEntity.computeSweep(spec.startAngle, spec.endAngle, spec.anticlockwise);
+  const sorted = cuts
+    .map((c) => {
+      const ang = toParam(c.point);
+      const offsetDeg = EllipticalArcEntity.computeSweep(spec.startAngle, ang, spec.anticlockwise);
+      return { angle: ang, offsetDeg };
+    })
+    .filter((item) => item.offsetDeg > 1e-4 && item.offsetDeg < totalSweep - 1e-4)
+    .sort((a, b) => a.offsetDeg - b.offsetDeg);
+
+  if (sorted.length === 0) return [];
+
+  const boundaries = [spec.startAngle, ...sorted.map((s) => s.angle), spec.endAngle];
+  const intervals = [];
+  for (let i = 0; i < boundaries.length - 1; i++) {
+    intervals.push({
+      startAngle: boundaries[i],
+      endAngle: boundaries[i + 1],
+      anticlockwise: spec.anticlockwise,
+      sweep: EllipticalArcEntity.computeSweep(boundaries[i], boundaries[i + 1], spec.anticlockwise)
+    });
+  }
+  return intervals;
+}
+
+function isEllipticalIntervalInBox(paperInst, spec, iv, boxBounds, isWindowSelection) {
+  const steps = Math.max(8, Math.min(32, Math.ceil(iv.sweep / 10)));
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const delta = (iv.sweep * i) / steps;
+    const ang = EllipticalArcEntity.normalizeAngle(iv.anticlockwise ? (iv.startAngle - delta) : (iv.startAngle + delta));
+    pts.push(EllipticalArcEntity.pointOnEllipse(spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, ang, paperInst.Point));
+  }
+  if (isWindowSelection) {
+    const padded = boxBounds.expand(1e-3);
+    return pts.every((pt) => padded.contains(pt));
+  }
+  return pts.some((pt) => boxBounds.contains(pt));
+}
+
+export function extractEllipticalTrimArcs(paperInst, targetPath, cuts, clickPt) {
+  const spec = resolveEllipticalSpec(targetPath);
+  if (!spec || !clickPt) return [];
+  const intervals = buildEllipticalSubIntervals(spec, cuts);
+  if (intervals.length === 0) return [];
+
+  const clickAngle = EllipticalArcEntity.parametricAngleOfPoint(
+    spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, clickPt
+  );
+  let bestIdx = -1;
+  let bestSlack = Infinity;
+  intervals.forEach((iv, idx) => {
+    const off = EllipticalArcEntity.computeSweep(iv.startAngle, clickAngle, iv.anticlockwise);
+    if (off <= iv.sweep + 0.5) {
+      const slack = Math.abs(off - iv.sweep * 0.5);
+      if (slack < bestSlack) {
+        bestSlack = slack;
+        bestIdx = idx;
+      }
+    }
+  });
+  if (bestIdx === -1) return [];
+
+  const marked = intervals.map((iv, idx) => ({ ...iv, discard: idx === bestIdx }));
+  const runs = mergeContiguousArcRuns(marked, !spec.isArc);
+  return runs
+    .map((r) => EllipticalArcEntity.create(spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, r.startAngle, r.endAngle, {
+      paper: paperInst,
+      anticlockwise: r.anticlockwise
+    }))
+    .filter(Boolean);
+}
+
+export function extractBoxEllipticalTrimArcs(paperInst, targetPath, cuts, boxBounds, isWindowSelection) {
+  const spec = resolveEllipticalSpec(targetPath);
+  if (!spec) return null;
+  const intervals = buildEllipticalSubIntervals(spec, cuts);
+  if (intervals.length === 0) return null;
+
+  const marked = intervals.map((iv) => ({
+    ...iv,
+    discard: iv.sweep > 1e-4 ? isEllipticalIntervalInBox(paperInst, spec, iv, boxBounds, isWindowSelection) : false
+  }));
+  if (!marked.some((iv) => iv.discard)) return null;
+  if (marked.every((iv) => iv.discard)) return [];
+
+  const runs = mergeContiguousArcRuns(marked, !spec.isArc);
+  return runs
+    .map((r) => EllipticalArcEntity.create(spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, r.startAngle, r.endAngle, {
       paper: paperInst,
       anticlockwise: r.anticlockwise
     }))

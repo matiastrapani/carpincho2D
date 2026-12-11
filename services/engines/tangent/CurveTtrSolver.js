@@ -12,8 +12,21 @@ import {
   projectClosestOnEllipseAnalytic,
   projectFarthestOnEllipseAnalytic
 } from './TangentPrimitives.js';
+import { isAngleOnEllipticalArc } from '../OsnapPrimitiveSolvers.js';
 
 const TWO_PI = Math.PI * 2;
+
+function getEllipseAngleSpan(spec) {
+  if (!spec || spec.isClosed !== false) {
+    return { start: 0, sweep: TWO_PI, dirSign: 1, isClosed: true };
+  }
+  const s0 = ((spec.startRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const s1 = ((spec.endRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const sweep = spec.anticlockwise
+    ? (((s0 - s1) % TWO_PI) + TWO_PI) % TWO_PI
+    : (((s1 - s0) % TWO_PI) + TWO_PI) % TWO_PI;
+  return { start: s0, sweep, dirSign: spec.anticlockwise ? -1 : 1, isClosed: false };
+}
 
 function clampCurveOffset(prim, offset) {
   const totalLen = prim.path?.length || 0;
@@ -218,6 +231,8 @@ export class CurveTtrSolver {
       const r2 = center.getDistance(f2.point);
       const R = (r1 + r2) * 0.5;
       if (!Number.isFinite(R) || R <= 1e-4 || R > 1e7) return null;
+      if (primA.kind === 'ellipse' && primA.spec?.isClosed === false && !isAngleOnEllipticalArc(primA.spec, f1.angle)) return null;
+      if (primB.kind === 'ellipse' && primB.spec?.isClosed === false && !isAngleOnEllipticalArc(primB.spec, f2.angle)) return null;
       if (Math.abs(r1 - r2) > Math.max(1e-2, R * 1e-3)) return null;
       if (!isOrthogonalTangency(center, f1) || !isOrthogonalTangency(center, f2)) return null;
 
@@ -340,7 +355,7 @@ export class CurveTtrSolver {
           }
         ];
 
-        if (isEllipseTarget || closedGrid) {
+        if ((isEllipseTarget && targetPrim.spec?.isClosed !== false) || closedGrid) {
           evaluators.push((R) => {
             testPt.x = P.x + nx * R;
             testPt.y = P.y + ny * R;
@@ -419,8 +434,8 @@ export class CurveTtrSolver {
     };
 
     // 1. Semillas directas desde el puntero
-    const encloseOptsA = (primA.kind === 'circle' || primA.kind === 'ellipse') ? [false, true] : [false];
-    const encloseOptsB = (primB.kind === 'circle' || primB.kind === 'ellipse') ? [false, true] : [false];
+    const encloseOptsA = (primA.kind === 'circle' || (primA.kind === 'ellipse' && primA.isClosed)) ? [false, true] : [false];
+    const encloseOptsB = (primB.kind === 'circle' || (primB.kind === 'ellipse' && primB.isClosed)) ? [false, true] : [false];
     for (const eA of encloseOptsA) {
       for (const eB of encloseOptsB) {
         pushCandidate(hintCenter, { encloseA: eA, encloseB: eB });
@@ -431,10 +446,11 @@ export class CurveTtrSolver {
     const sweepSourceCurve = (sourceCurve, targetPrim, sourceIsA) => {
       const isEllipseSrc = sourceCurve?.kind === 'ellipse' && sourceCurve.spec;
       if (!isEllipseSrc && (sourceCurve?.kind !== 'curve' || !sourceCurve.path)) return;
-      const totalLen = isEllipseSrc ? TWO_PI : (sourceCurve.path.length || 0);
+      const ellipseSpan = isEllipseSrc ? getEllipseAngleSpan(sourceCurve.spec) : null;
+      const totalLen = isEllipseSrc ? ellipseSpan.sweep : (sourceCurve.path.length || 0);
       if (totalLen <= EPS) return;
 
-      const maxOff = isEllipseSrc ? TWO_PI : Math.max(0, totalLen - 1e-6);
+      const maxOff = isEllipseSrc ? ellipseSpan.sweep : Math.max(0, totalLen - 1e-6);
       const samples = (targetPrim.kind === 'curve' || targetPrim.kind === 'ellipse') ? 24 : 32;
       const raySeeds = [];
 
@@ -442,7 +458,8 @@ export class CurveTtrSolver {
         const off = i === 0 ? 0 : (i === samples ? maxOff : (i / samples) * totalLen);
         let pt, n;
         if (isEllipseSrc) {
-          const ev = evalEllipseAtAngle(sourceCurve.spec, off, paperLib);
+          const theta = ellipseSpan.start + ellipseSpan.dirSign * off;
+          const ev = evalEllipseAtAngle(sourceCurve.spec, theta, paperLib);
           pt = ev.point;
           n = ev.normal;
         } else {
@@ -561,6 +578,8 @@ export class CurveTtrSolver {
       if (!finalSrc?.point || !finalTgt?.point) return;
       if (Math.abs(center.getDistance(finalSrc.point) - R) > distTol) return;
       if (Math.abs(center.getDistance(finalTgt.point) - R) > distTol) return;
+      if (sourcePrim.kind === 'ellipse' && sourcePrim.spec?.isClosed === false && !isAngleOnEllipticalArc(sourcePrim.spec, finalSrc.angle)) return;
+      if (targetPrim.kind === 'ellipse' && targetPrim.spec?.isClosed === false && !isAngleOnEllipticalArc(targetPrim.spec, finalTgt.angle)) return;
 
       if (!isOrthogonalTangency(center, finalSrc) || !isOrthogonalTangency(center, finalTgt)) return;
 
@@ -602,7 +621,7 @@ export class CurveTtrSolver {
       }
 
       if (targetPrim.kind === 'ellipse' && targetPrim.spec) {
-        return [
+        const modes = [
           {
             encloseCircle: false,
             evalGap: (pt) => {
@@ -610,14 +629,17 @@ export class CurveTtrSolver {
               return near ? { gap: near.point.getDistance(pt) - R, offset: near.angle } : null;
             }
           },
-          {
+        ];
+        if (targetPrim.spec.isClosed !== false) {
+          modes.push({
             encloseCircle: true,
             evalGap: (pt) => {
               const far = projectFarthestOnEllipseAnalytic(targetPrim.spec, pt, paperLib);
               return far ? { gap: far.point.getDistance(pt) - R, offset: far.angle } : null;
             }
-          }
-        ];
+          });
+        }
+        return modes;
       }
 
       if (targetPrim.kind === 'curve' && targetPrim.path) {
@@ -764,15 +786,16 @@ export class CurveTtrSolver {
     const solveFromSourceCurve = (sourceCurve, targetPrim, swapped) => {
       const isEllipseSrc = sourceCurve?.kind === 'ellipse' && sourceCurve.spec;
       if (!isEllipseSrc && (sourceCurve?.kind !== 'curve' || !sourceCurve.path)) return;
-      const totalLen = isEllipseSrc ? TWO_PI : (sourceCurve.path.length || 0);
+      const ellipseSpan = isEllipseSrc ? getEllipseAngleSpan(sourceCurve.spec) : null;
+      const totalLen = isEllipseSrc ? ellipseSpan.sweep : (sourceCurve.path.length || 0);
       if (totalLen <= EPS) return;
 
-      const maxOff = isEllipseSrc ? TWO_PI : Math.max(0, totalLen - 1e-6);
+      const maxOff = isEllipseSrc ? ellipseSpan.sweep : Math.max(0, totalLen - 1e-6);
       const targetModes = buildTargetEvaluators(targetPrim);
       if (!targetModes.length) return;
 
       const approxPerimeter = isEllipseSrc
-        ? Math.PI * (sourceCurve.spec.rx + sourceCurve.spec.ry)
+        ? Math.PI * (sourceCurve.spec.rx + sourceCurve.spec.ry) * (ellipseSpan.sweep / TWO_PI)
         : totalLen;
       const curveSamples = Math.min(200, Math.max(96, Math.ceil(approxPerimeter / Math.max(R * 0.08, 1.5))));
 
@@ -780,11 +803,12 @@ export class CurveTtrSolver {
         for (const side of [1, -1]) {
           const evalOffset = (off) => {
             if (isEllipseSrc) {
-              const clamped = ((off % TWO_PI) + TWO_PI) % TWO_PI;
-              const ev = evalEllipseAtAngle(sourceCurve.spec, clamped, paperLib);
+              const clamped = Math.max(0, Math.min(ellipseSpan.sweep, off));
+              const theta = ((ellipseSpan.start + ellipseSpan.dirSign * clamped) % TWO_PI + TWO_PI) % TWO_PI;
+              const ev = evalEllipseAtAngle(sourceCurve.spec, theta, paperLib);
               const center = ev.point.add(ev.normal.multiply(side * R));
               const res = mode.evalGap(center);
-              return res ? { gap: res.gap, center, sourceOffset: clamped, targetOffset: res.offset } : null;
+              return res ? { gap: res.gap, center, sourceOffset: theta, targetOffset: res.offset } : null;
             }
             const clamped = clampCurveOffset(sourceCurve, off);
             const pt = sourceCurve.path.getPointAt(clamped);

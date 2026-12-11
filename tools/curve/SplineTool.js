@@ -64,7 +64,7 @@ export class SplineTool extends BaseTool {
       seg.handleOut.set(0, 0);
     });
     if (path.segments.length >= 2) {
-      path.smooth({ type: 'catmull-rom' });
+      path.smooth({ type: 'continuous' });
     }
   }
 

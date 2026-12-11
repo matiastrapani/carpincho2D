@@ -6,7 +6,8 @@
 import {
   getCircleRadius,
   resolveEllipseSpec,
-  getNearestPointOnEllipseAnalytic
+  getNearestPointOnEllipseAnalytic,
+  isPointOnEllipticalArc
 } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
 import {
@@ -72,7 +73,7 @@ export class CircleTangentSolver {
         continue;
       }
 
-      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse') {
+      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse' || ent.data?.isEllipticalArcEntity || ent.data?.entity?.type === 'elliptical_arc') {
         const spec = resolveEllipseSpec(paperLib, ent);
         if (!spec) continue;
         const snapPt = getNearestPointOnEllipseAnalytic(paperLib, spec, point);
@@ -182,6 +183,16 @@ export class CircleTangentSolver {
     const rawSolutions = [];
     const sameEntity = ent1 === ent2;
 
+    const spec1 = (ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent1)
+      : null;
+    const spec2 = (ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent2)
+      : null;
+    const isSolutionOnArcs = (tan1, tan2) =>
+      (!spec1 || isPointOnEllipticalArc(spec1, tan1)) &&
+      (!spec2 || isPointOnEllipticalArc(spec2, tan2));
+
     for (const a of prims1) {
       for (const b of prims2) {
         if (sameEntity && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
@@ -189,6 +200,7 @@ export class CircleTangentSolver {
         for (const sol of candidates) {
           if (!sol?.center || !sol?.tan1 || !sol?.tan2) continue;
           if (sol.tan1.getDistance(sol.tan2) < 1e-4) continue;
+          if (!isSolutionOnArcs(sol.tan1, sol.tan2)) continue;
           const dup = rawSolutions.some(
             (s) =>
               s.center.getDistance(sol.center) < 1e-2 &&
@@ -246,6 +258,16 @@ export class CircleTangentSolver {
     let bestSolution = null;
     let bestCenterDist = Infinity;
 
+    const spec1 = (ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent1)
+      : null;
+    const spec2 = (ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent2)
+      : null;
+    const isSolutionOnArcs = (tan1, tan2) =>
+      (!spec1 || isPointOnEllipticalArc(spec1, tan1)) &&
+      (!spec2 || isPointOnEllipticalArc(spec2, tan2));
+
     for (const a of prims1) {
       for (const b of prims2) {
         if (sameEntity && a.index === b.index && a.kind !== 'curve' && a.kind !== 'ellipse') continue;
@@ -254,6 +276,7 @@ export class CircleTangentSolver {
           if (!sol?.center || !sol?.tan1 || !sol?.tan2) continue;
           if (!Number.isFinite(sol.radius) || sol.radius <= 1e-4 || sol.radius > 1e7) continue;
           if (sol.tan1.getDistance(sol.tan2) < 1e-4) continue;
+          if (!isSolutionOnArcs(sol.tan1, sol.tan2)) continue;
 
           const dist = sol.center.getDistance(hintCenter);
           if (dist < bestCenterDist) {
@@ -384,10 +407,19 @@ export class CircleTangentSolver {
         return pts;
       }
       if (prim.kind === 'ellipse' && prim.spec) {
-        const { center, rx, ry, cos, sin } = prim.spec;
+        const { center, rx, ry, cos, sin, isClosed, startRad, endRad, anticlockwise } = prim.spec;
+        const TWO_PI = Math.PI * 2;
+        const s0 = ((startRad % TWO_PI) + TWO_PI) % TWO_PI;
+        const s1 = ((endRad % TWO_PI) + TWO_PI) % TWO_PI;
+        const sweep = isClosed === false
+          ? (anticlockwise ? (((s0 - s1) % TWO_PI) + TWO_PI) % TWO_PI : (((s1 - s0) % TWO_PI) + TWO_PI) % TWO_PI)
+          : TWO_PI;
+        const dirSign = (isClosed === false && anticlockwise) ? -1 : 1;
         const pts = [];
-        for (let i = 0; i < count; i++) {
-          const ang = (i / count) * Math.PI * 2;
+        const limit = isClosed === false ? count : count - 1;
+        for (let i = 0; i <= limit; i++) {
+          const u = i / count;
+          const ang = isClosed === false ? (s0 + dirSign * u * sweep) : (u * TWO_PI);
           const ex = rx * Math.cos(ang);
           const ey = ry * Math.sin(ang);
           pts.push({
@@ -424,6 +456,9 @@ export class CircleTangentSolver {
         return prim.center.add(v.normalize(prim.radius));
       }
       if (prim.kind === 'ellipse' && prim.spec) {
+        if (prim.spec.isClosed === false) {
+          return getNearestPointOnEllipseAnalytic(paperLib, prim.spec, targetPt);
+        }
         const proj = projectClosestOnEllipseAnalytic(prim.spec, targetPt, paperLib, seedOff);
         return proj?.point || null;
       }
@@ -604,6 +639,13 @@ export class CircleTangentSolver {
       radius: 0
     };
 
+    const spec1 = (ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent1)
+      : null;
+    const spec2 = (ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent2)
+      : null;
+
     const rawSolutions = [];
     for (const a of prims1) {
       for (const b of prims2) {
@@ -619,6 +661,8 @@ export class CircleTangentSolver {
           ) {
             continue;
           }
+          if (spec1 && !isPointOnEllipticalArc(spec1, sol.tan1)) continue;
+          if (spec2 && !isPointOnEllipticalArc(spec2, sol.tan2)) continue;
 
           const dup = rawSolutions.some((s) => this._isDuplicateTripleSolution(s, sol));
           if (!dup) {
@@ -666,6 +710,16 @@ export class CircleTangentSolver {
     const prims3 = this._resolvePrimitivesForHit(hit3, ent3, { restrictCurveSegment: ent3 === ent1 || ent3 === ent2 });
     if (!prims1.length || !prims2.length || !prims3.length) return null;
 
+    const spec1 = (ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent1)
+      : null;
+    const spec2 = (ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent2)
+      : null;
+    const spec3 = (ent3.data?.isEllipticalArcEntity || ent3.data?.entity?.type === 'elliptical_arc')
+      ? resolveEllipseSpec(paperLib, ent3)
+      : null;
+
     const rawSolutions = [];
 
     for (const a of prims1) {
@@ -686,6 +740,9 @@ export class CircleTangentSolver {
             ) {
               continue;
             }
+            if (spec1 && !isPointOnEllipticalArc(spec1, sol.tan1)) continue;
+            if (spec2 && !isPointOnEllipticalArc(spec2, sol.tan2)) continue;
+            if (spec3 && !isPointOnEllipticalArc(spec3, sol.tan3)) continue;
 
             const dup = rawSolutions.some((s) => this._isDuplicateTripleSolution(s, sol));
             if (!dup) {

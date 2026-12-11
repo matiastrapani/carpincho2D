@@ -27,7 +27,7 @@ export class ParametricGripRenderer {
     if (!paperInst || !gripProvider || !controlHandlesGroup) return;
 
     const paperItem = entity?.paperItem || entity;
-    const { grips, outlineSegments } = gripProvider.getGrips();
+    const { grips, outlineSegments, complementSegments } = gripProvider.getGrips();
 
     const rawColor = propertyManager
       ? propertyManager.getResolvedColor(entity)
@@ -111,6 +111,25 @@ export class ParametricGripRenderer {
       controlHandlesGroup.addChild(boundingOutline);
     }
 
+    if (showCornerGrips && Array.isArray(complementSegments) && complementSegments.length > 1) {
+      const rbCfg = CAD_THEME.rubberBand || {};
+      const rbStrokeColor = propertyManager
+        ? propertyManager.getResolvedColor(entity)
+        : (rbCfg.strokeColor || entityColor);
+      const dashArray = (rbCfg.dashArrayPx || [2, 2]).map((v) => v / zoom);
+      const complementPath = new paperInst.Path({
+        segments: complementSegments,
+        closed: false,
+        strokeColor: forceActiveHighlight ? activeColor : rbStrokeColor,
+        strokeWidth: (rbCfg.strokeWidthPx ?? 1) / zoom,
+        dashArray,
+        opacity: 0.5,
+        insert: false
+      });
+      complementPath.guide = true;
+      controlHandlesGroup.addChild(complementPath);
+    }
+
     const visibleGrips = showCornerGrips
       ? grips
       : grips.filter((grip) => grip.id === 'center');
@@ -176,6 +195,7 @@ export class ParametricGripRenderer {
       const fillColor = isActiveGrip
         ? (cfg.anchorFillSelected || cfg.anchorFillNormal || '#10141D')
         : (cfg.anchorFillNormal || '#10141D');
+      const gripOpacity = Number.isFinite(grip.opacity) ? grip.opacity : 1;
 
       if (isActiveGrip) {
         sizePx = isBezierStyle ? (handleBaseSize + 0.5) : selectedSide;
@@ -192,7 +212,8 @@ export class ParametricGripRenderer {
         size: [size, size],
         fillColor,
         strokeColor,
-        strokeWidth: strokeW / zoom
+        strokeWidth: strokeW / zoom,
+        opacity: gripOpacity
       });
 
       gripMarker.data = {

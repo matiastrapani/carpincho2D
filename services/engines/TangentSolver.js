@@ -4,7 +4,12 @@
  */
 
 import { ConstraintSolverBase, TWO_PI, GEOM_EPS } from './ConstraintSolverBase.js';
-import { getCircleRadius, resolveEllipseSpec, getNearestPointOnEllipseAnalytic } from './OsnapPrimitiveSolvers.js';
+import {
+  getCircleRadius,
+  resolveEllipseSpec,
+  getNearestPointOnEllipseAnalytic,
+  isAngleOnEllipticalArc
+} from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 import { getCurveOffsetAtTime } from './TangentMath.js';
 
@@ -39,7 +44,7 @@ export class TangentSolver extends ConstraintSolverBase {
       };
     }
 
-    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse' || entity.data?.isEllipticalArcEntity || entity.data?.entity?.type === 'elliptical_arc') {
       const spec = resolveEllipseSpec(paperLib, entity);
       if (!spec) return null;
       const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, rawPoint);
@@ -141,7 +146,7 @@ export class TangentSolver extends ConstraintSolverBase {
       return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
 
-    if (tracker.kind === 'ellipse' || tracker.entity.data?.isEllipseEntity || tracker.entity.data?.entity?.type === 'ellipse') {
+    if (tracker.kind === 'ellipse' || tracker.entity.data?.isEllipseEntity || tracker.entity.data?.entity?.type === 'ellipse' || tracker.entity.data?.isEllipticalArcEntity || tracker.entity.data?.entity?.type === 'elliptical_arc') {
       return this._solveEllipseAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
 
@@ -202,6 +207,7 @@ export class TangentSolver extends ConstraintSolverBase {
     const ordered = [baseAngle - alpha, baseAngle + alpha]
       .map((ang) => ((ang % TWO_PI) + TWO_PI) % TWO_PI)
       .sort((u, v) => u - v)
+      .filter((angle) => isAngleOnEllipticalArc(spec, angle))
       .map((angle) => {
         const ex = rx * Math.cos(angle);
         const ey = ry * Math.sin(angle);

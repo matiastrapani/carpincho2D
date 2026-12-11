@@ -96,7 +96,9 @@ export class ToolManager {
     const selectionMode = isPanMode
       ? 'all'
       : (nextTool?.getSelectionPreserveMode?.(name) ?? nextTool?.preservesSelection ?? false);
+    const isCreation = Boolean(nextTool?.isCreationTool?.(name));
     const preservesEditMode = isPanMode ||
+      name === 'select' ||
       Boolean(nextTool?.shouldPreserveEditMode?.(name) ?? nextTool?.preservesEditMode);
 
     const preservedSelection = (selectionMode && this.service.selectedEntities)
@@ -108,10 +110,10 @@ export class ToolManager {
     const preservedEditState = preservesEditMode
       ? {
           editingEntities: [...(this.service.editingEntities || [])],
-          selectedSegments: [...(this.service.selectedSegments || [])],
-          selectedHandles: [...(this.service.selectedHandles || [])],
-          selectedCurves: [...(this.service.selectedCurves || [])],
-          selectedParametricGrips: [...(this.service.selectedParametricGrips || [])]
+          selectedSegments: isCreation ? [] : [...(this.service.selectedSegments || [])],
+          selectedHandles: isCreation ? [] : [...(this.service.selectedHandles || [])],
+          selectedCurves: isCreation ? [] : [...(this.service.selectedCurves || [])],
+          selectedParametricGrips: isCreation ? [] : [...(this.service.selectedParametricGrips || [])]
         }
       : null;
 

@@ -21,7 +21,13 @@ import {
   applyArcExtensionGeometry,
   buildArcExtensionPreviewGeometry,
   applyPathExtensionByDistance,
-  createClosedCircleFromArc
+  createClosedCircleFromArc,
+  computeEllipticalArcExtendInfo,
+  computeEllipticalArcExtensionFromCursor,
+  computeEllipticalArcExtensionByDistance,
+  applyEllipticalArcExtensionGeometry,
+  buildEllipticalArcExtensionPreviewGeometry,
+  createClosedEllipseFromArc
 } from '../../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
@@ -216,7 +222,9 @@ export class ExtendTool extends BaseTool {
   _activatePickedEntity(entity, pickPoint) {
     const pathItem = this._resolvePaperItem(entity);
     if (!pathItem || !pickPoint) return false;
-    const extendInfo = pathItem.data?.isArcEntity
+    const extendInfo = pathItem.data?.isEllipticalArcEntity
+      ? computeEllipticalArcExtendInfo(this.paper, pathItem, pickPoint)
+      : pathItem.data?.isArcEntity
       ? computeArcExtendInfo(this.paper, pathItem, pickPoint)
       : computeExtendInfo(this.paper, pathItem, pickPoint);
     if (!extendInfo) return false;
@@ -265,6 +273,14 @@ export class ExtendTool extends BaseTool {
   _applyExtensionDistance(projDist, { exactArcLength = false } = {}) {
     if (!this.extendData) return;
     const dist = Math.max(0, projDist);
+    if (this.extendData.isEllipticalArc) {
+      const nextState = computeEllipticalArcExtensionByDistance(this.extendData, dist);
+      this.extendData.pendingArcState = nextState;
+      applyEllipticalArcExtensionGeometry(this.paper, this.extendData.path, nextState);
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      return;
+    }
     if (this.extendData.isArc) {
       const nextState = computeArcExtensionByDistance(this.extendData, dist);
       this.extendData.pendingArcState = nextState;
@@ -282,6 +298,48 @@ export class ExtendTool extends BaseTool {
 
   _previewExtendTo(rawPoint) {
     if (!this.extendData || !rawPoint) return;
+
+    if (this.extendData.isEllipticalArc) {
+      const { isStart, path, startPt, endPt, initialArcState } = this.extendData;
+      const nextState = computeEllipticalArcExtensionFromCursor(this.extendData, rawPoint);
+      this.extendData.pendingArcState = nextState;
+      applyEllipticalArcExtensionGeometry(this.paper, path, initialArcState);
+
+      const anchorPt = isStart ? startPt : endPt;
+      if (nextState.deltaDeg <= 1e-4) {
+        this.pendingExtendDistance = 0;
+        this.clearPreviews();
+        this.runtime.hud.clear();
+        this.runtime.hud.updateHUD(anchorPt);
+        this.paper.view.update();
+        return;
+      }
+
+      const { tipPt, segSweep, segments } = buildEllipticalArcExtensionPreviewGeometry(this.paper, this.extendData, nextState);
+      const style = this._resolveEntityPreviewStyle(path);
+      this._syncExtensionPreview(anchorPt, tipPt);
+      this.previewLine.closed = false;
+      this.previewLine.segments = segments;
+      this.previewLine.strokeCap = path.strokeCap || 'butt';
+      this.previewLine.strokeColor = style.color;
+      this.previewLine.strokeWidth = style.strokeWidth;
+      this.previewLine.dashArray = style.dashArray;
+      this.previewLine.opacity = style.opacity;
+
+      this.pendingExtendDistance = nextState.arcDeltaLength;
+      this.runtime.hud.clear();
+      this.runtime.hud.updateHUD(tipPt);
+      this.runtime.hud.updateFeedbackLabels(anchorPt, tipPt, {
+        force: true,
+        primaryLabel: 'L',
+        primaryValue: nextState.arcDeltaLength,
+        secondaryLabel: 'Áng',
+        secondaryValue: `${segSweep.toFixed(1)}°`,
+        color: style.color
+      });
+      this.paper.view.update();
+      return;
+    }
 
     if (this.extendData.isArc) {
       const { isStart, path, startPt, endPt, initialArcState } = this.extendData;
@@ -521,6 +579,63 @@ export class ExtendTool extends BaseTool {
   confirm() {
     if (!this.extendData) return;
 
+    if (this.extendData.isEllipticalArc) {
+      const { path, initialArcState, pendingArcState } = this.extendData;
+      if (!pendingArcState || pendingArcState.deltaDeg <= 1e-4) {
+        this.cancel();
+        this._announceStep();
+        return;
+      }
+
+      applyEllipticalArcExtensionGeometry(this.paper, path, initialArcState);
+      const targetDomain = this._resolveDomainEntity(path) || path;
+
+      if (pendingArcState.closesToEllipse) {
+        const ellipseDomain = createClosedEllipseFromArc(this.paper, path, initialArcState, {
+          layerManager: this.runtime.layerManager,
+          generateNextEntityName: (base) => this.runtime.generateNextEntityName(base)
+        });
+
+        const extendCmd = new ExtendCommand(this.service, targetDomain, null, null, {
+          mode: 'ellipticalArcToEllipse',
+          ellipseEntity: ellipseDomain
+        });
+        this.service.executeCommand(extendCmd);
+      } else {
+        const extendCmd = new ExtendCommand(this.service, targetDomain, null, null, {
+          mode: 'ellipticalArc',
+          initialArcState,
+          finalArcState: {
+            center: pendingArcState.center,
+            radiusX: pendingArcState.radiusX,
+            radiusY: pendingArcState.radiusY,
+            rotationAngle: pendingArcState.rotationAngle,
+            startAngle: pendingArcState.startAngle,
+            endAngle: pendingArcState.endAngle,
+            anticlockwise: pendingArcState.anticlockwise
+          }
+        });
+        this.service.executeCommand(extendCmd);
+      }
+
+      this.extensionCount += 1;
+      this.redoCount = 0;
+      this.clearPreviews();
+      this.extendData = null;
+      this.pendingExtendDistance = null;
+      this.lastCursorPoint = null;
+      this.service.deselectAllEntities();
+      this.runtime.hud.clear();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.paper.view.update();
+      this.refreshUndoRedoUI();
+      this.refreshCursorMode();
+      this.logTagged(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Arco de elipse' }));
+      this._announceStep();
+      return;
+    }
+
     if (this.extendData.isArc) {
       const { path, initialArcState, pendingArcState } = this.extendData;
       if (!pendingArcState || pendingArcState.deltaDeg <= 1e-4) {
@@ -674,7 +789,9 @@ export class ExtendTool extends BaseTool {
     if (!this.extendData) return;
     const { path, initialControls } = this.extendData;
 
-    if (this.extendData.isArc) {
+    if (this.extendData.isEllipticalArc) {
+      applyEllipticalArcExtensionGeometry(this.paper, path, this.extendData.initialArcState);
+    } else if (this.extendData.isArc) {
       applyArcExtensionGeometry(this.paper, path, this.extendData.initialArcState);
     } else {
       applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);

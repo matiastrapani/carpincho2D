@@ -167,7 +167,7 @@ export class ArcTool extends BaseTool {
     }
 
     if (this.creationMode === '3pt' && this.points.length === 2) {
-      const solved = ArcEntity.circleFromThreePoints(this.points[0], this.points[1], targetPt, this.paper.Point);
+      const solved = ArcEntity.circleFromThreePoints(this.points[0], targetPt, this.points[1], this.paper.Point);
       if (!solved) return null;
       const sweep = ArcEntity.computeSweep(solved.startAngle, solved.endAngle, solved.anticlockwise);
       if (sweep < 0.01 || sweep > 359.99) return null;
@@ -326,10 +326,14 @@ export class ArcTool extends BaseTool {
     const cm = this.runtime.consoleManager;
     const logs = CAD_CATALOG.tools.arc.logs;
 
-    const refCheckPt = (this.creationMode === 'tangent' && this.points.length === 2)
+    const refCheckPt = ((this.creationMode === 'tangent' || this.creationMode === '3pt') && this.points.length === 2)
       ? this.points[0]
       : this.points[this.points.length - 1];
     if (this.points.length > 0 && refCheckPt.getDistance(pt) < ArcEntity.MIN_RADIUS) {
+      this.logTagged(logs.samePoint);
+      return;
+    }
+    if (this.creationMode === '3pt' && this.points.length === 2 && this.points[1].getDistance(pt) < ArcEntity.MIN_RADIUS) {
       this.logTagged(logs.samePoint);
       return;
     }
@@ -404,7 +408,7 @@ export class ArcTool extends BaseTool {
 
   onCommandInput(rawInput) {
     const { options, logs } = CAD_CATALOG.tools.arc;
-    const refPt = (this.creationMode === 'tangent' && this.points.length === 2)
+    const refPt = ((this.creationMode === 'tangent' || this.creationMode === '3pt') && this.points.length === 2)
       ? this.points[0]
       : (this.points.length > 0 ? this.points[this.points.length - 1] : null);
 

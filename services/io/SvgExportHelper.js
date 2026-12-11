@@ -96,6 +96,49 @@ export class SvgExportHelper {
       };
     }
 
+    if (data?.isEllipseEntity || data?.entity?.type === 'ellipse') {
+      const center = data.centerPt || ent.position;
+      const rx = Number(data.rx ?? data.radiusX);
+      const ry = Number(data.ry ?? data.radiusY);
+      const rot = Number(data.rotationAngle ?? 0);
+      if (!center || !Number.isFinite(rx) || !Number.isFinite(ry) || rx <= 0 || ry <= 0) return null;
+      const attrs = {
+        cx: String(fmt(center.x)),
+        cy: String(fmt(center.y)),
+        rx: String(fmt(rx)),
+        ry: String(fmt(ry))
+      };
+      if (Math.abs(rot) > 1e-6) {
+        attrs.transform = `rotate(${fmt(rot)} ${fmt(center.x)} ${fmt(center.y)})`;
+      }
+      return { tagName: 'ellipse', attrs };
+    }
+
+    if (data?.isEllipticalArcEntity || data?.entity?.type === 'elliptical_arc') {
+      const center = data.centerPt;
+      const rx = Number(data.rx ?? data.radiusX);
+      const ry = Number(data.ry ?? data.radiusY);
+      const rot = Number(data.rotationAngle ?? 0);
+      if (!center || !Number.isFinite(rx) || !Number.isFinite(ry) || rx <= 0 || ry <= 0) return null;
+
+      const startAngle = Number(data.startAngle ?? 0);
+      const endAngle = Number(data.endAngle ?? 90);
+      const anticlockwise = Boolean(data.anticlockwise);
+      const sweep = ((anticlockwise ? (startAngle - endAngle) : (endAngle - startAngle)) % 360 + 360) % 360;
+      if (sweep <= 1e-6 || sweep >= 360 - 1e-6) return null;
+
+      const startPt = ent.firstSegment?.point;
+      const endPt = ent.lastSegment?.point;
+      if (!startPt || !endPt) return null;
+
+      const largeArcFlag = sweep > 180 ? 1 : 0;
+      const sweepFlag = anticlockwise ? 0 : 1;
+      return {
+        tagName: 'path',
+        d: `M${fmt(startPt.x)},${fmt(startPt.y)}A${fmt(rx)},${fmt(ry)},${fmt(rot)},${largeArcFlag},${sweepFlag},${fmt(endPt.x)},${fmt(endPt.y)}`
+      };
+    }
+
     if (!data?.isArcEntity) return null;
 
     const center = data.centerPt;
@@ -141,18 +184,19 @@ export class SvgExportHelper {
       const el = doc.getElementById(markerId);
       if (!el) return;
 
-      if (spec.tagName === 'circle') {
-        const circleEl = doc.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      if (spec.tagName === 'circle' || spec.tagName === 'ellipse') {
+        const shapeEl = doc.createElementNS('http://www.w3.org/2000/svg', spec.tagName);
+        const excludedAttrs = new Set(['d', 'id', 'cx', 'cy', 'r', 'rx', 'ry']);
         Array.from(el.attributes).forEach((attr) => {
-          if (attr.name !== 'd' && attr.name !== 'id' && attr.name !== 'cx' && attr.name !== 'cy' && attr.name !== 'r') {
-            circleEl.setAttribute(attr.name, attr.value);
+          if (!excludedAttrs.has(attr.name)) {
+            shapeEl.setAttribute(attr.name, attr.value);
           }
         });
-        Object.entries(spec.attrs).forEach(([k, v]) => circleEl.setAttribute(k, v));
+        Object.entries(spec.attrs).forEach(([k, v]) => shapeEl.setAttribute(k, v));
         if (originalName) {
-          circleEl.setAttribute('id', originalName);
+          shapeEl.setAttribute('id', originalName);
         }
-        el.parentNode?.replaceChild(circleEl, el);
+        el.parentNode?.replaceChild(shapeEl, el);
       } else {
         el.setAttribute('d', spec.d);
         if (originalName) {

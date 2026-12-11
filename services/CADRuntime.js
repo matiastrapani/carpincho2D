@@ -219,11 +219,14 @@ export class CADRuntime {
       ? 'all'
       : (targetTool?.getSelectionPreserveMode?.(toolName) ?? targetTool?.preservesSelection ?? false);
     const preservesEditMode = isPanMode ||
+      toolName === 'select' ||
       Boolean(targetTool?.shouldPreserveEditMode?.(toolName) ?? targetTool?.preservesEditMode);
     const clearsHud = Boolean(targetTool?.shouldClearHudOnActivate?.(toolName) ?? targetTool?.clearsHudOnActivate);
 
     if (!preservesEditMode) {
       this.service.editingEntities = [];
+    }
+    if (!isPanMode && !Boolean(targetTool?.shouldPreserveEditMode?.(toolName) ?? targetTool?.preservesEditMode)) {
       this.service.deselectAllSegments();
       if (!selectionMode) {
         this.service.deselectAllEntities();
@@ -271,6 +274,10 @@ export class CADRuntime {
     this.uiManager?.syncActiveToolUI?.(toolName);
 
     this.syncToolCursor(toolName);
+
+    if (this.service.editingEntities?.length > 0) {
+      this.selectionRenderer?.renderBezierHandles?.();
+    }
 
     if (clearsHud && this.hud) {
       this.hud.clear();

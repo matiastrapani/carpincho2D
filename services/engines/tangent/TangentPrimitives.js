@@ -6,7 +6,8 @@
 import {
   getCircleRadius,
   resolveEllipseSpec,
-  getNearestPointOnEllipseAnalytic
+  getNearestPointOnEllipseAnalytic,
+  isAngleOnEllipticalArc
 } from '../OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter } from '../CircleIntersectionMath.js';
 import { isTrulyCurved } from '../TangentMath.js';
@@ -83,14 +84,14 @@ export function collectPrimitives(entity) {
     }];
   }
 
-  if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+  if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse' || entity.data?.isEllipticalArcEntity || entity.data?.entity?.type === 'elliptical_arc') {
     const paperLib = resolvePaperScope(entity);
     const spec = resolveEllipseSpec(paperLib, entity);
     if (!spec) return [];
     return [{
       index: 0,
       kind: 'ellipse',
-      isClosed: true,
+      isClosed: spec.isClosed !== false,
       spec
     }];
   }
@@ -260,6 +261,15 @@ export function projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle = null
 }
 
 export function projectClosestOnEllipseAnalytic(spec, queryPoint, paperLib, seedAngle = null) {
+  if (spec.isClosed === false) {
+    const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, queryPoint);
+    const dx = pt.x - spec.center.x;
+    const dy = pt.y - spec.center.y;
+    const lx = dx * spec.cos + dy * spec.sin;
+    const ly = -dx * spec.sin + dy * spec.cos;
+    const angle = Math.atan2(ly / spec.ry, lx / spec.rx);
+    return evalEllipseAtAngle(spec, angle, paperLib);
+  }
   if (seedAngle === null) {
     const pt = getNearestPointOnEllipseAnalytic(paperLib, spec, queryPoint);
     const dx = pt.x - spec.center.x;
@@ -274,7 +284,7 @@ export function projectClosestOnEllipseAnalytic(spec, queryPoint, paperLib, seed
 }
 
 export function projectFarthestOnEllipseAnalytic(spec, queryPoint, paperLib, seedAngle = null) {
-  if (seedAngle !== null && Number.isFinite(seedAngle)) {
+  if (spec.isClosed !== false && seedAngle !== null && Number.isFinite(seedAngle)) {
     const angle = projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle, true);
     return evalEllipseAtAngle(spec, angle, paperLib);
   }
@@ -288,6 +298,49 @@ export function projectFarthestOnEllipseAnalytic(spec, queryPoint, paperLib, see
   const diffSq = rx * rx - ry * ry;
   const f = (t) => diffSq * Math.cos(t) * Math.sin(t) - rx * lx * Math.sin(t) + ry * ly * Math.cos(t);
   const df = (t) => diffSq * (Math.cos(t) * Math.cos(t) - Math.sin(t) * Math.sin(t)) - rx * lx * Math.cos(t) - ry * ly * Math.sin(t);
+
+  if (spec.isClosed === false) {
+    const candidates = [spec.startRad, spec.endRad];
+    let bestArcAngle = spec.startRad;
+    let maxArcDistSq = -1;
+    for (const cand of candidates) {
+      const ex = rx * Math.cos(cand);
+      const ey = ry * Math.sin(cand);
+      const dSq = (ex - lx) * (ex - lx) + (ey - ly) * (ey - ly);
+      if (dSq > maxArcDistSq) {
+        maxArcDistSq = dSq;
+        bestArcAngle = cand;
+      }
+    }
+    let prevT = 0;
+    let prevVal = f(0);
+    for (let i = 1; i <= 32; i++) {
+      const currT = (i / 32) * TWO_PI;
+      const currVal = f(currT);
+      if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+        let t = (prevT + currT) * 0.5;
+        for (let iter = 0; iter < 10; iter++) {
+          const dVal = df(t);
+          if (Math.abs(dVal) < 1e-12) break;
+          const step = f(t) / dVal;
+          t -= step;
+          if (Math.abs(step) < 1e-9) break;
+        }
+        if (isAngleOnEllipticalArc(spec, t)) {
+          const ex = rx * Math.cos(t);
+          const ey = ry * Math.sin(t);
+          const dSq = (ex - lx) * (ex - lx) + (ey - ly) * (ey - ly);
+          if (dSq > maxArcDistSq) {
+            maxArcDistSq = dSq;
+            bestArcAngle = t;
+          }
+        }
+      }
+      prevT = currT;
+      prevVal = currVal;
+    }
+    return evalEllipseAtAngle(spec, bestArcAngle, paperLib);
+  }
 
   let bestAngle = Math.atan2(-ly * rx, -lx * ry);
   let maxDistSq = -1;

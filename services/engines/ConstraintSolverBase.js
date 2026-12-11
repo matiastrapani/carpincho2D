@@ -78,7 +78,7 @@ export class ConstraintSolverBase {
         continue;
       }
 
-      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse') {
+      if (ent.data?.isEllipseEntity || ent.data?.entity?.type === 'ellipse' || ent.data?.isEllipticalArcEntity || ent.data?.entity?.type === 'elliptical_arc') {
         const spec = resolveEllipseSpec(paperLib, ent);
         if (!spec) continue;
         const snapPt = getNearestPointOnEllipseAnalytic(paperLib, spec, point);

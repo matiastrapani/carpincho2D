@@ -11,6 +11,7 @@ import {
   projectClosestOnEllipseAnalytic,
   projectFarthestOnEllipseAnalytic
 } from './TangentPrimitives.js';
+import { isAngleOnEllipticalArc } from '../OsnapPrimitiveSolvers.js';
 
 export class ApolloniusTttSolver {
   static solveTriple(a, b, c, paperLib) {
@@ -300,6 +301,7 @@ export class ApolloniusTttSolver {
 
     const isValidCurveTangency = (prim, centerPt, proj) => {
       if ((prim.kind !== 'curve' && prim.kind !== 'ellipse') || !proj?.tangent || proj.tangent.length <= EPS) return true;
+      if (prim.kind === 'ellipse' && prim.spec?.isClosed === false && !isAngleOnEllipticalArc(prim.spec, proj.angle)) return false;
       const v = centerPt.subtract(proj.point);
       if (v.length <= EPS) return false;
       return Math.abs(v.normalize().dot(proj.tangent.normalize())) <= 0.035;
@@ -330,11 +332,22 @@ export class ApolloniusTttSolver {
         return pts;
       }
       if (prim.kind === 'ellipse' && prim.spec) {
+        const TWO_PI = Math.PI * 2;
+        const { center, rx, ry, isClosed, startRad, endRad, anticlockwise } = prim.spec;
         const maxR = Math.max(prim.spec.rx, prim.spec.ry);
-        expandBounds(prim.spec.center.x - maxR, prim.spec.center.y - maxR);
-        expandBounds(prim.spec.center.x + maxR, prim.spec.center.y + maxR);
-        for (let i = 0; i < count; i++) {
-          const ev = evalEllipseAtAngle(prim.spec, (i / count) * Math.PI * 2, paperLib);
+        expandBounds(center.x - maxR, center.y - maxR);
+        expandBounds(center.x + maxR, center.y + maxR);
+        const s0 = ((startRad % TWO_PI) + TWO_PI) % TWO_PI;
+        const s1 = ((endRad % TWO_PI) + TWO_PI) % TWO_PI;
+        const sweep = isClosed === false
+          ? (anticlockwise ? (((s0 - s1) % TWO_PI) + TWO_PI) % TWO_PI : (((s1 - s0) % TWO_PI) + TWO_PI) % TWO_PI)
+          : TWO_PI;
+        const dirSign = (isClosed === false && anticlockwise) ? -1 : 1;
+        const limit = isClosed === false ? count : count - 1;
+        for (let i = 0; i <= limit; i++) {
+          const u = i / count;
+          const ang = isClosed === false ? (s0 + dirSign * u * sweep) : (u * TWO_PI);
+          const ev = evalEllipseAtAngle(prim.spec, ang, paperLib);
           pts.push({ x: ev.point.x, y: ev.point.y });
         }
         return pts;
@@ -353,7 +366,7 @@ export class ApolloniusTttSolver {
     const s2 = sampleSeeds(prim2, 1, 16);
     const s3 = sampleSeeds(prim3, 2, 16);
     const maxSpan = Math.max(1000, Math.hypot(maxX - minX, maxY - minY) * 8);
-    const altOpts = prims.map((p) => (p.kind === 'circle' || p.kind === 'ellipse' || p.isClosed ? [false, true] : [false]));
+    const altOpts = prims.map((p) => (p.kind === 'circle' || (p.kind === 'ellipse' && p.isClosed) || p.isClosed ? [false, true] : [false]));
     const results = [];
 
     const trySolveFromSeed = (initCx, initCy, initR, modes) => {

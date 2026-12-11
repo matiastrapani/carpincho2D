@@ -181,7 +181,7 @@ export class Circle3TanTool extends BaseTool {
     const entA = this._resolvePaperItem(hitA.entity);
     const entB = this._resolvePaperItem(hitB.entity);
     if (!entA || entA !== entB) return false;
-    if (entA.data?.isCircleEntity || entA.data?.isArcEntity || entA.data?.isEllipseEntity || entA.data?.entity?.type === 'ellipse') return true;
+    if (entA.data?.isCircleEntity || entA.data?.isArcEntity || entA.data?.isEllipseEntity || entA.data?.entity?.type === 'ellipse' || entA.data?.isEllipticalArcEntity || entA.data?.entity?.type === 'elliptical_arc') return true;
     if (hitA.kind === 'line' && hitB.kind === 'line' && hitA.curveIndex === hitB.curveIndex) {
       return true;
     }

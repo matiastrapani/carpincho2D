@@ -7,6 +7,7 @@ import { CAD_THEME } from '../config/cadTheme.js';
 import { PointEntity } from '../entities/PointEntity.js';
 import { CircleEntity } from '../entities/CircleEntity.js';
 import { EllipseEntity } from '../entities/EllipseEntity.js';
+import { EllipticalArcEntity } from '../entities/EllipticalArcEntity.js';
 import { ArcEntity } from '../entities/ArcEntity.js';
 import { LineEntity } from '../entities/LineEntity.js';
 import { RectangleEntity } from '../entities/RectangleEntity.js';
@@ -69,6 +70,14 @@ export class EntityFactory {
       return null;
     }
     const entity = ArcEntity.create(centerPt, radius, startAngle, endAngle, this._buildBaseOptions(options));
+    return entity ? entity.paperItem : null;
+  }
+
+  createEllipticalArcEntity(centerPt, radiusX, radiusY, rotationAngle, startAngle, endAngle, options = {}) {
+    if (!centerPt || isNaN(radiusX) || isNaN(radiusY) || radiusX < EPSILON || radiusY < EPSILON) {
+      return null;
+    }
+    const entity = EllipticalArcEntity.create(centerPt, radiusX, radiusY, rotationAngle, startAngle, endAngle, this._buildBaseOptions(options));
     return entity ? entity.paperItem : null;
   }
 

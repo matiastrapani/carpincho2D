@@ -5,6 +5,7 @@ import { CommandInputParser } from '../services/input/CommandInputParser.js';
 import { AddEntityCommand } from '../services/commands/cadCommands.js';
 import { CAD_THEME } from '../config/cadTheme.js';
 import { CAD_CATALOG, getToolCatalogEntry, normalizeCommandKey } from '../config/cadCatalog.js';
+import { CREATE_CATALOG } from '../config/catalog/createCatalog.js';
 
 export class BaseTool {
   constructor(cadService, cadRuntime) {
@@ -19,6 +20,7 @@ export class BaseTool {
     this.promptText = 'Comando:';
     this.preservesSelection = false; // false | 'curves' | 'all'
     this.preservesEditMode = false;
+    this.isCreation = false;
     this.clearsHudOnActivate = false;
     this.cursorMode = 'draw';
     this.highlightGripsOnSelect = false;
@@ -351,8 +353,14 @@ export class BaseTool {
     return this.preservesSelection;
   }
 
+  isCreationTool(toolName = null) {
+    if (this.isCreation) return true;
+    const id = toolName || this.catalogId;
+    return Boolean(id && id !== 'divide' && Object.prototype.hasOwnProperty.call(CREATE_CATALOG, id));
+  }
+
   shouldPreserveEditMode(toolName) {
-    return Boolean(this.preservesEditMode);
+    return Boolean(this.preservesEditMode || this.isCreationTool(toolName));
   }
 
   shouldClearHudOnActivate(toolName) {
@@ -464,6 +472,7 @@ export class BaseTool {
       throw new Error('cadRuntime.selectionRenderer no está disponible.');
     }
     this.runtime.selectionRenderer.updateEntitiesStroke();
+    this.runtime.selectionRenderer.renderBezierHandles();
 
     return entity;
   }

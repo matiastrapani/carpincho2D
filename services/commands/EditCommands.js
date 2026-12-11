@@ -161,6 +161,18 @@ export class ExtendCommand {
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
+    if (this.arcPayload?.mode === 'ellipticalArcToEllipse') {
+      this.service.removeEntity(this.path, { dispose: false });
+      this.service.restoreEntity(this.arcPayload.ellipseEntity);
+      this.service?.runtime?.layerManager?.syncZOrder?.();
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
+    if (this.arcPayload?.mode === 'ellipticalArc') {
+      this.path?.setEllipticalArcParameters?.(this.arcPayload.finalArcState);
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
     this.applySegments(this.finalSegments);
   }
 
@@ -174,6 +186,18 @@ export class ExtendCommand {
     }
     if (this.arcPayload?.mode === 'arc') {
       this.path?.setArcParameters?.(this.arcPayload.initialArcState);
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
+    if (this.arcPayload?.mode === 'ellipticalArcToEllipse') {
+      this.service.removeEntity(this.arcPayload.ellipseEntity, { dispose: false });
+      this.service.restoreEntity(this.path);
+      this.service?.runtime?.layerManager?.syncZOrder?.();
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
+    if (this.arcPayload?.mode === 'ellipticalArc') {
+      this.path?.setEllipticalArcParameters?.(this.arcPayload.initialArcState);
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }

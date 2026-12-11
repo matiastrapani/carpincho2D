@@ -114,7 +114,12 @@ export class OsnapEngine {
           ...collectEditingHandleCandidates({
             paperInst: p,
             snapFilters,
-            editingEntities: this.service.editingEntities || [],
+            editingEntities: (this.service.editingEntities || []).filter((ed) => {
+              const edItem = this._resolvePaperItem(ed);
+              if (draggedPath && edItem === draggedPath) return false;
+              if (ignoreContext?.excludeEntity && edItem === this._resolvePaperItem(ignoreContext.excludeEntity)) return false;
+              return !ignoreEntities.some((ig) => this._resolvePaperItem(ig) === edItem);
+            }),
             layerManager: this.service.runtime?.layerManager || null,
             draggedPath,
             draggedSegment,
@@ -370,7 +375,7 @@ export class OsnapEngine {
       const domainType = ent.data?.entity?.type;
       if (domainType === 'circle' || ent.data?.isCircleEntity || domainType === 'arc' || ent.data?.isArcEntity) {
         circleTargets.push(ent);
-      } else if (domainType === 'ellipse' || ent.data?.isEllipseEntity) {
+      } else if (domainType === 'ellipse' || ent.data?.isEllipseEntity || domainType === 'elliptical_arc' || ent.data?.isEllipticalArcEntity) {
         ellipseTargets.push(ent);
       } else if (domainType === 'point' || ent.data?.isPointEntity) {
         pointTargets.push(ent);
@@ -385,13 +390,17 @@ export class OsnapEngine {
     if (
       !restrictToEntities &&
       activePaperItem instanceof p.Path &&
+      (!excludedPaper || activePaperItem !== excludedPaper) &&
+      (!ignoredSet || !ignoredSet.has(activePaperItem)) &&
       activePaperItem.segments?.length > 0 &&
       activePaperItem.data?.entity?.type !== 'circle' &&
       !activePaperItem.data?.isCircleEntity &&
       activePaperItem.data?.entity?.type !== 'arc' &&
       !activePaperItem.data?.isArcEntity &&
       activePaperItem.data?.entity?.type !== 'ellipse' &&
-      !activePaperItem.data?.isEllipseEntity
+      !activePaperItem.data?.isEllipseEntity &&
+      activePaperItem.data?.entity?.type !== 'elliptical_arc' &&
+      !activePaperItem.data?.isEllipticalArcEntity
     ) {
       if (!activePaperItem.clipMask && !snapTargets.includes(activePaperItem)) {
         snapTargets.push(activePaperItem);

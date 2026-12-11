@@ -123,10 +123,55 @@ export function projectAngleOnEllipseAnalytic(spec, queryPoint, seedAngle = null
   return ((t % TWO_PI) + TWO_PI) % TWO_PI;
 }
 
+export function isAngleOnEllipticalArc(spec, thetaRad, tolRad = 1e-4) {
+  if (!spec || spec.isClosed !== false) return true;
+  const normTheta = ((thetaRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const start = ((spec.startRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const end = ((spec.endRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const sweep = spec.anticlockwise
+    ? (((start - end) % TWO_PI) + TWO_PI) % TWO_PI
+    : (((end - start) % TWO_PI) + TWO_PI) % TWO_PI;
+  if (sweep <= 1e-7 || sweep >= TWO_PI - 1e-7) return true;
+  const offset = spec.anticlockwise
+    ? (((start - normTheta) % TWO_PI) + TWO_PI) % TWO_PI
+    : (((normTheta - start) % TWO_PI) + TWO_PI) % TWO_PI;
+  return offset <= sweep + tolRad || offset >= TWO_PI - tolRad;
+}
+
+export function isPointOnEllipticalArc(spec, pt, tolRad = 1e-3) {
+  if (!spec || spec.isClosed !== false || !pt) return true;
+  const dx = pt.x - spec.center.x;
+  const dy = pt.y - spec.center.y;
+  const lx = dx * spec.cos + dy * spec.sin;
+  const ly = -dx * spec.sin + dy * spec.cos;
+  const theta = Math.atan2(ly / spec.ry, lx / spec.rx);
+  return isAngleOnEllipticalArc(spec, theta, tolRad);
+}
+
+export function getEllipticalArcKeyPoints(paperInst, spec) {
+  const p = requirePaper(paperInst, 'getEllipticalArcKeyPoints');
+  const startPt = evalPointOnEllipseSpec(p, spec, spec.startRad);
+  const endPt = evalPointOnEllipseSpec(p, spec, spec.endRad);
+  const start = ((spec.startRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const end = ((spec.endRad % TWO_PI) + TWO_PI) % TWO_PI;
+  const sweep = spec.anticlockwise
+    ? (((start - end) % TWO_PI) + TWO_PI) % TWO_PI
+    : (((end - start) % TWO_PI) + TWO_PI) % TWO_PI;
+  const midRad = spec.anticlockwise ? (start - sweep * 0.5) : (start + sweep * 0.5);
+  const midPt = evalPointOnEllipseSpec(p, spec, midRad);
+  return { startPoint: startPt, endPoint: endPt, midPoint: midPt };
+}
+
 export function getNearestPointOnEllipseAnalytic(paperInst, spec, queryPoint) {
   const p = requirePaper(paperInst, 'getNearestPointOnEllipseAnalytic');
   const angle = projectAngleOnEllipseAnalytic(spec, queryPoint, null, false);
-  return evalPointOnEllipseSpec(p, spec, angle);
+  const cand = evalPointOnEllipseSpec(p, spec, angle);
+  if (spec.isClosed !== false || isAngleOnEllipticalArc(spec, angle)) {
+    return cand;
+  }
+  const startPt = evalPointOnEllipseSpec(p, spec, spec.startRad);
+  const endPt = evalPointOnEllipseSpec(p, spec, spec.endRad);
+  return startPt.getDistance(queryPoint) <= endPt.getDistance(queryPoint) ? startPt : endPt;
 }
 
 export function integrateEllipticArcLength(rx, ry, theta0, theta1) {
@@ -291,14 +336,34 @@ export function collectPrimitiveOsnapCandidates({
     const spec = resolveEllipseSpec(p, ellipse);
     if (!spec) return;
     const { center, rx, ry, cos, sin } = spec;
+    const isArc = spec.isClosed === false;
+
+    if (isArc) {
+      const keys = getEllipticalArcKeyPoints(p, spec);
+      if (snapFilters.endpoint) {
+        [keys.startPoint, keys.endPoint].forEach((ep) => {
+          const dist = ep.getDistance(mousePoint);
+          if (!isSelfPoint(ep) && dist <= snapRadius) {
+            candidates.push({ point: ep, type: 'endpoint', entity: ellipse, dist, priority: 1 });
+          }
+        });
+      }
+      if (snapFilters.midpoint) {
+        const dist = keys.midPoint.getDistance(mousePoint);
+        if (!isSelfPoint(keys.midPoint) && dist <= snapRadius) {
+          candidates.push({ point: keys.midPoint, type: 'midpoint', entity: ellipse, dist, priority: 2 });
+        }
+      }
+    }
 
     if (snapFilters.quadrant) {
       [
-        new p.Point(center.x + rx * cos, center.y + rx * sin),
-        new p.Point(center.x - rx * cos, center.y - rx * sin),
-        new p.Point(center.x - ry * sin, center.y + ry * cos),
-        new p.Point(center.x + ry * sin, center.y - ry * cos)
-      ].forEach((qPt) => {
+        { pt: new p.Point(center.x + rx * cos, center.y + rx * sin), theta: 0 },
+        { pt: new p.Point(center.x - rx * cos, center.y - rx * sin), theta: Math.PI },
+        { pt: new p.Point(center.x - ry * sin, center.y + ry * cos), theta: Math.PI * 0.5 },
+        { pt: new p.Point(center.x + ry * sin, center.y - ry * cos), theta: Math.PI * 1.5 }
+      ].forEach(({ pt: qPt, theta }) => {
+        if (isArc && !isAngleOnEllipticalArc(spec, theta)) return;
         const dist = qPt.getDistance(mousePoint);
         if (!isSelfPoint(qPt) && dist <= snapRadius) {
           candidates.push({ point: qPt, type: 'quadrant', entity: ellipse, dist, priority: 0 });

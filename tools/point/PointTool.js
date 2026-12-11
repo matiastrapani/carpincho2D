@@ -166,7 +166,6 @@ export class PointTool extends BaseTool {
     this.commitNewEntity(pointEntity, 'Punto', AddPointCommand);
     this.lastInsertedPoint = pt.clone();
 
-    this.service.deselectAllEditingEntities();
     this.service.deselectAllSegments();
     this.runtime.selectionRenderer.renderBezierHandles();
     this.runtime.selectionRenderer.updateEntitiesStroke();
@@ -377,8 +376,11 @@ export class PointTool extends BaseTool {
     this.divisionSelector.reset();
     this.lastInsertedPoint = null;
 
+    const isDivideMode = this._resolvePointMode() === 'divide';
     this.service.deselectAllEntities();
-    this.service.deselectAllEditingEntities();
+    if (isDivideMode) {
+      this.service.deselectAllEditingEntities();
+    }
     this.service.deselectAllSegments();
     this.runtime.selectionRenderer.renderBezierHandles();
     this.runtime.selectionRenderer.updateEntitiesStroke();

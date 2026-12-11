@@ -15,7 +15,9 @@ import {
   extractTrimRemainingPaths,
   extractBoxTrimRemainingPaths,
   extractCircularTrimArcs,
-  extractBoxCircularTrimArcs
+  extractBoxCircularTrimArcs,
+  extractEllipticalTrimArcs,
+  extractBoxEllipticalTrimArcs
 } from './TrimSliceHelper.js';
 
 export class TrimEngine {
@@ -66,9 +68,13 @@ export class TrimEngine {
 
     const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
       Boolean(targetItem.data?.isCircleEntity || targetItem.data?.isArcEntity);
+    const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+      Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
     const remainingPaths = isCircularTarget
       ? extractCircularTrimArcs(p, targetItem, cuts, clickLoc.point)
-      : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
+      : isEllipticalTarget
+        ? extractEllipticalTrimArcs(p, targetItem, cuts, clickLoc.point)
+        : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
     if (remainingPaths.length === 0) return;
 
     const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
@@ -121,9 +127,13 @@ export class TrimEngine {
       const targetDomain = this._resolveDomainEntity(targetPath);
       const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
         Boolean(targetPath.data?.isCircleEntity || targetPath.data?.isArcEntity);
+      const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+        Boolean(targetPath.data?.isEllipseEntity || targetPath.data?.isEllipticalArcEntity);
       const remainingPaths = isCircularTarget
         ? extractBoxCircularTrimArcs(p, targetPath, cuts, boxBounds, isWindowSelection)
-        : extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
+        : isEllipticalTarget
+          ? extractBoxEllipticalTrimArcs(p, targetPath, cuts, boxBounds, isWindowSelection)
+          : extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
       if (remainingPaths === null) return;
 
       const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);
@@ -195,6 +205,13 @@ export class TrimEngine {
     delete origData.startAngle;
     delete origData.endAngle;
     delete origData.anticlockwise;
+    delete origData.isEllipseEntity;
+    delete origData.isEllipticalArcEntity;
+    delete origData.radiusX;
+    delete origData.radiusY;
+    delete origData.rotationAngle;
+    delete origData.focus1;
+    delete origData.focus2;
 
     const fallbackColor = CAD_THEME.properties.customFallbackColor;
     const resolvedOrigColor = this.service.runtime?.propertyManager
@@ -203,10 +220,11 @@ export class TrimEngine {
     const origStrokeWidth = origData.origStrokeWidth || targetPath.strokeWidth || 2;
     const layerId = String(origData.layerId || DEFAULT_LAYER_ID);
     const rawBaseName = String(targetPath.name || origData.name || 'Entidad').trim() || 'Entidad';
-    const baseName = targetPath.data?.isCircleEntity ? 'Arco' : rawBaseName;
+    const baseName = targetPath.data?.isCircleEntity ? 'Arco' : (targetPath.data?.isEllipseEntity ? 'Arco de elipse' : rawBaseName);
 
     return remainingPaths.map((segEntry) => {
       const isArcDomain = Boolean(segEntry?.paperItem && segEntry.type === 'arc');
+      const isEllipticalArcDomain = Boolean(segEntry?.paperItem && segEntry.type === 'elliptical_arc');
       const segPath = segEntry?.paperItem || segEntry;
       const nextName = this._resolveUniqueTrimName(baseName, targetPath, reservedNames);
       const arcData = isArcDomain
@@ -219,7 +237,19 @@ export class TrimEngine {
             endAngle: segPath.data.endAngle,
             anticlockwise: segPath.data.anticlockwise
           }
-        : {};
+        : isEllipticalArcDomain
+          ? {
+              entity: segEntry,
+              isEllipticalArcEntity: true,
+              centerPt: segPath.data.centerPt,
+              radiusX: segPath.data.radiusX,
+              radiusY: segPath.data.radiusY,
+              rotationAngle: segPath.data.rotationAngle,
+              startAngle: segPath.data.startAngle,
+              endAngle: segPath.data.endAngle,
+              anticlockwise: segPath.data.anticlockwise
+            }
+          : {};
       segPath.data = { ...origData, ...arcData };
       segPath.name = nextName;
       segPath.data.name = nextName;
@@ -228,7 +258,7 @@ export class TrimEngine {
       segPath.closed = false;
       segPath.data.layerId = layerId;
 
-      return isArcDomain ? segEntry : (this.service._resolveDomainEntity?.(segPath) || segPath);
+      return (isArcDomain || isEllipticalArcDomain) ? segEntry : (this.service._resolveDomainEntity?.(segPath) || segPath);
     });
   }
 

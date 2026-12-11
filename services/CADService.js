@@ -414,6 +414,10 @@ export class CADService {
     return this.entityFactory.createArcEntity(centerPt, radius, startAngle, endAngle, options);
   }
 
+  createEllipticalArcEntity(centerPt, radiusX, radiusY, rotationAngle, startAngle, endAngle, options = {}) {
+    return this.entityFactory.createEllipticalArcEntity(centerPt, radiusX, radiusY, rotationAngle, startAngle, endAngle, options);
+  }
+
   createRectangleEntity(fromPt, toPt, options = {}) {
     return this.entityFactory.createRectangleEntity(fromPt, toPt, options);
   }

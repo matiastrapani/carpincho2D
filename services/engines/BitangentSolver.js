@@ -3,7 +3,7 @@
  * Soporta pares círculo-círculo (hasta 4 tangentes: 2 exteriores y 2 interiores), círculo-curva y curva-curva.
  */
 
-import { getCircleRadius, resolveEllipseSpec } from './OsnapPrimitiveSolvers.js';
+import { getCircleRadius, resolveEllipseSpec, isAngleOnEllipticalArc } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
 import { isTrulyCurved } from './TangentMath.js';
 
@@ -32,8 +32,8 @@ export class BitangentSolver {
 
     const isCircle1 = Boolean(ent1.data?.isCircleEntity || ent1.data?.isArcEntity);
     const isCircle2 = Boolean(ent2.data?.isCircleEntity || ent2.data?.isArcEntity);
-    const isEllipse1 = Boolean(ent1.data?.isEllipseEntity || ent1.data?.entity?.type === 'ellipse');
-    const isEllipse2 = Boolean(ent2.data?.isEllipseEntity || ent2.data?.entity?.type === 'ellipse');
+    const isEllipse1 = Boolean(ent1.data?.isEllipseEntity || ent1.data?.entity?.type === 'ellipse' || ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc');
+    const isEllipse2 = Boolean(ent2.data?.isEllipseEntity || ent2.data?.entity?.type === 'ellipse' || ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc');
 
     let rawPairs = [];
     if (isCircle1 && isCircle2) {
@@ -136,18 +136,32 @@ export class BitangentSolver {
   static _createEllipseEvaluator(spec) {
     const { center, rx, ry, cos, sin } = spec;
     const TWO_PI = Math.PI * 2;
+    const isClosed = spec.isClosed !== false;
+    const startRad = ((spec.startRad % TWO_PI) + TWO_PI) % TWO_PI;
+    const endRad = ((spec.endRad % TWO_PI) + TWO_PI) % TWO_PI;
+    const sweepRad = isClosed
+      ? TWO_PI
+      : (spec.anticlockwise
+          ? (((startRad - endRad) % TWO_PI) + TWO_PI) % TWO_PI
+          : (((endRad - startRad) % TWO_PI) + TWO_PI) % TWO_PI);
+    const spanScale = isClosed ? TWO_PI : (spec.anticlockwise ? -sweepRad : sweepRad);
+
     return {
-      periodic: true,
+      periodic: isClosed,
+      spec,
+      toTheta(u) {
+        return isClosed ? (u * TWO_PI) : (startRad + u * spanScale);
+      },
       evalAt(u) {
-        const theta = u * TWO_PI;
+        const theta = isClosed ? (u * TWO_PI) : (startRad + u * spanScale);
         const ct = Math.cos(theta);
         const st = Math.sin(theta);
         const ex = rx * ct;
         const ey = ry * st;
-        const dxLocal = -rx * st * TWO_PI;
-        const dyLocal = ry * ct * TWO_PI;
-        const ddxLocal = -rx * ct * TWO_PI * TWO_PI;
-        const ddyLocal = -ry * st * TWO_PI * TWO_PI;
+        const dxLocal = -rx * st * spanScale;
+        const dyLocal = ry * ct * spanScale;
+        const ddxLocal = -rx * ct * spanScale * spanScale;
+        const ddyLocal = -ry * st * spanScale * spanScale;
 
         return {
           x: center.x + ex * cos - ey * sin,
@@ -162,7 +176,7 @@ export class BitangentSolver {
   }
 
   static _collectCurvedSegments(entity) {
-    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse') {
+    if (entity.data?.isEllipseEntity || entity.data?.entity?.type === 'ellipse' || entity.data?.isEllipticalArcEntity || entity.data?.entity?.type === 'elliptical_arc') {
       const paperLib = this._resolvePaper(entity);
       const spec = resolveEllipseSpec(paperLib, entity);
       return spec ? [this._createEllipseEvaluator(spec)] : [];
@@ -282,6 +296,8 @@ export class BitangentSolver {
             }
 
             const rootT = 0.5 * (a + b);
+            if (ev.spec && !ev.periodic && (rootT < -1e-4 || rootT > 1 + 1e-4)) continue;
+            if (ev.spec && !isAngleOnEllipticalArc(ev.spec, ev.toTheta(rootT))) continue;
             const st = ev.evalAt(rootT);
             const tLen = Math.hypot(st.dx, st.dy);
             if (tLen > EPS) {
@@ -440,6 +456,9 @@ export class BitangentSolver {
 
             const root = this._refineNewton2D(evals1[c1], evals2[c2], g1[i].t, g2[j].t, Boolean(evals1[c1].periodic), Boolean(evals2[c2].periodic));
             if (!root) continue;
+
+            if (evals1[c1].spec && !isAngleOnEllipticalArc(evals1[c1].spec, evals1[c1].toTheta(root.t1))) continue;
+            if (evals2[c2].spec && !isAngleOnEllipticalArc(evals2[c2].spec, evals2[c2].toTheta(root.t2))) continue;
 
             const s1 = evals1[c1].evalAt(root.t1);
             const s2 = evals2[c2].evalAt(root.t2);

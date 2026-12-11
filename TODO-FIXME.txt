@@ -97,7 +97,7 @@ unidades de medida mm, cm, m, etc.
   [x] copia de imagenes
   [x] nombre de entidades al hacer trim
 en seleccion de subelementos segmentos o curvas marcar el hover
-al construir rectangulos por tres puntos permitir distancias, altura perpendicular falla
-cuadrados, permitir construir por distancia de lado
+  [x] al construir rectangulos por tres puntos permitir distancias, altura perpendicular falla
+  [x] cuadrados, permitir construir por distancia de lado
 
-al mover elementos en modo edicion los grips fijos de elipse deben funcionar con osnap
+  [x] al mover elementos en modo edicion los grips fijos de elipse deben funcionar con osnap
