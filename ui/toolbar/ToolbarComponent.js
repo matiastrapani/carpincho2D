@@ -117,7 +117,7 @@ const TOOLBAR_ENTRIES = [
   { id: 'btnOffset', tooltip: 'Desfasar', icon: 'custom:offset', disabled: true },
   { type: 'divider' },
   { id: 'btnTrim', tooltip: 'Recortar', icon: 'custom:recortar' },
-  { id: 'btnSplit', tooltip: 'Partir', icon: 'custom:partir', disabled: true },
+  { id: 'btnSplit', tooltip: 'Partir', icon: 'custom:partir' },
   { id: 'btnExtend', tooltip: 'Extender', icon: 'custom:extender' },
   { id: 'btnJoin', tooltip: 'Unir', icon: 'custom:unir', disabled: true },
   { id: 'btnExplode', tooltip: 'Explotar', icon: 'custom:explotar', disabled: true },

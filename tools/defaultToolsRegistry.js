@@ -82,6 +82,7 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('copy', new CopyTool(service, runtime));
   toolManager.registerTool('rotate', new RotateTool(service, runtime));
   toolManager.registerTool('trim', new TrimTool(service, runtime));
+  toolManager.registerTool('split', new TrimTool(service, runtime, 'split'));
   toolManager.registerTool('extend', new ExtendTool(service, runtime));
   toolManager.registerTool('hide', new VisibilityLockTool(service, runtime, 'hide'));
   toolManager.registerTool('lock', new VisibilityLockTool(service, runtime, 'lock'));

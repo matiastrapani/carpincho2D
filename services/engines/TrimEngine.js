@@ -17,7 +17,10 @@ import {
   extractCircularTrimArcs,
   extractBoxCircularTrimArcs,
   extractEllipticalTrimArcs,
-  extractBoxEllipticalTrimArcs
+  extractBoxEllipticalTrimArcs,
+  extractSplitAllPaths,
+  extractCircularSplitArcs,
+  extractEllipticalSplitArcs
 } from './TrimSliceHelper.js';
 
 export class TrimEngine {
@@ -164,6 +167,139 @@ export class TrimEngine {
 
     this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
     if (renderBezierFn) renderBezierFn();
+  }
+
+  performSplit(targetPath, clickPt, renderBezierFn) {
+    const p = this._getPaper();
+    const targetItem = this._resolvePaperItem(targetPath);
+    if (!this.service.trimCuttingBoundaries.length || !(targetItem instanceof p.Path)) return false;
+
+    const layerId = String(targetItem.data?.layerId || DEFAULT_LAYER_ID);
+    const layer = this._getLayerManager()?.layers?.get(layerId);
+    if (layer && (layer.locked || layer.visible === false)) return false;
+
+    const clickLoc = targetItem.getNearestLocation(clickPt);
+    if (!clickLoc) return false;
+    const clickTolerance = 15 / (p.view?.zoom || 1);
+    if (clickLoc.point.getDistance(clickPt) > clickTolerance) return false;
+
+    const cuts = this._collectTrimCuts(targetItem);
+    if (cuts.length === 0) return false;
+    if (targetItem.closed && cuts.length < 2) return false;
+
+    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const targetDomain = this._resolveDomainEntity(targetItem);
+    const origIdx = this.service.entities.findIndex(
+      (entry) => this._resolvePaperItem(entry) === targetItem || (targetDomain && entry === targetDomain)
+    );
+
+    const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+      Boolean(targetItem.data?.isCircleEntity || targetItem.data?.isArcEntity);
+    const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+      Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
+    const splitPaths = isCircularTarget
+      ? extractCircularSplitArcs(p, targetItem, cuts)
+      : isEllipticalTarget
+        ? extractEllipticalSplitArcs(p, targetItem, cuts)
+        : extractSplitAllPaths(targetItem, cuts);
+    if (splitPaths.length < 2) return false;
+
+    const splitDomains = this._applyTrimMetadata(targetItem, splitPaths, new Set());
+    const cmdOpts = { tag: 'PARTIR', labelPrefix: 'Partir' };
+    this.service.executeCommand(new TrimCommand(this.service, targetDomain || targetItem, splitDomains, origIdx, cmdOpts));
+
+    if (wasBoundary) {
+      this._replaceBoundary(targetItem, splitDomains);
+    }
+    if (wasSelected) {
+      this._replaceSelection(splitDomains);
+    }
+
+    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    if (renderBezierFn) renderBezierFn();
+    return true;
+  }
+
+  performBoxSplit(boxBounds, isWindowSelection, renderBezierFn) {
+    const p = this._getPaper();
+    if (!this.service.trimCuttingBoundaries.length || !boxBounds) return false;
+
+    const boundariesSnapshot = [...this.service.trimCuttingBoundaries];
+    const layerManager = this._getLayerManager();
+    const paddedBox = boxBounds.expand(1e-3);
+
+    const candidates = (this.service.entities || [])
+      .map((rawEnt) => this._resolvePaperItem(rawEnt))
+      .filter((ent) => {
+        const domain = this._resolveDomainEntity(ent);
+        const isPoint = domain?.type === 'point' || Boolean(ent?.data?.isPointEntity);
+        if (!(ent instanceof p.Path) || isPoint || ent.visible === false) return false;
+        if (!ent.bounds) return false;
+        const matchesBox = isWindowSelection
+          ? paddedBox.contains(ent.bounds)
+          : (paddedBox.intersects(ent.bounds) || paddedBox.contains(ent.bounds));
+        if (!matchesBox) return false;
+
+        const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
+        const layer = layerManager?.layers?.get(layerId);
+        return !(layer && (layer.locked || layer.visible === false));
+      });
+
+    if (candidates.length === 0) return false;
+
+    const batchCommands = [];
+    const boundaryReplacements = [];
+    const selectionReplacements = [];
+    const batchReservedNames = new Set();
+    const cmdOpts = { tag: 'PARTIR', labelPrefix: 'Partir' };
+
+    candidates.forEach((targetPath) => {
+      const cuts = this._collectTrimCuts(targetPath, boundariesSnapshot);
+      if (cuts.length === 0) return;
+      if (targetPath.closed && cuts.length < 2) return;
+
+      const targetDomain = this._resolveDomainEntity(targetPath);
+      const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+        Boolean(targetPath.data?.isCircleEntity || targetPath.data?.isArcEntity);
+      const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+        Boolean(targetPath.data?.isEllipseEntity || targetPath.data?.isEllipticalArcEntity);
+      const splitPaths = isCircularTarget
+        ? extractCircularSplitArcs(p, targetPath, cuts)
+        : isEllipticalTarget
+          ? extractEllipticalSplitArcs(p, targetPath, cuts)
+          : extractSplitAllPaths(targetPath, cuts);
+      if (splitPaths.length < 2) return;
+
+      const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);
+      const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetPath);
+      const origIdx = this.service.entities.findIndex(
+        (entry) => this._resolvePaperItem(entry) === targetPath || (targetDomain && entry === targetDomain)
+      );
+
+      const splitDomains = this._applyTrimMetadata(targetPath, splitPaths, batchReservedNames);
+      batchCommands.push(new TrimCommand(this.service, targetDomain || targetPath, splitDomains, origIdx, cmdOpts));
+
+      if (wasBoundary) {
+        boundaryReplacements.push({ oldPath: targetPath, newPaths: splitDomains });
+      }
+      if (wasSelected) {
+        selectionReplacements.push(...splitDomains);
+      }
+    });
+
+    if (batchCommands.length === 0) return false;
+
+    this.service.executeCommand(new BatchTrimCommand(batchCommands, cmdOpts));
+    boundaryReplacements.forEach(({ oldPath, newPaths }) => this._replaceBoundary(oldPath, newPaths));
+
+    if (selectionReplacements.length > 0) {
+      this._replaceSelection(selectionReplacements);
+    }
+
+    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    if (renderBezierFn) renderBezierFn();
+    return true;
   }
 
   _resolveUniqueTrimName(desiredName, excludePath, reservedNames) {

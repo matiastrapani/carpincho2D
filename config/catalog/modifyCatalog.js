@@ -118,6 +118,30 @@ export const MODIFY_CATALOG = {
       redone: 'Recorte rehecho.'
     }
   },
+  split: {
+    id: 'split',
+    displayName: 'Partir',
+    aliases: ['PARTIR', 'SPLIT', 'PT'],
+    ui: { buttonId: 'btnSplit', iconId: 'currentModifyIcon', iconName: 'custom:partir' },
+    prompts: {
+      select: 'Seleccione entidades límite de corte y presione Enter o clic derecho',
+      selectedCount: (count) => `Límites seleccionados: ${count}. Presione Enter o clic derecho para partir`,
+      selectedSummary: (count) => count === 1
+        ? '1 entidad límite seleccionada.'
+        : `${count} entidades límite seleccionadas.`,
+      cut: 'Seleccione o encuadre las entidades a partir'
+    },
+    options: {
+      undo: { key: 'D', label: 'Deshacer' },
+      redo: { key: 'R', label: 'Rehacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
+      undone: 'Deshacer: Última partición revertida.',
+      redone: 'Partición rehecha.'
+    }
+  },
   extend: {
     id: 'extend',
     displayName: 'Extender',

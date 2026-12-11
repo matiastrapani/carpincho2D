@@ -1,5 +1,5 @@
 /**
- * tools/modify/TrimTool.js - Herramienta de Recorte (Trim) aislada
+ * tools/modify/TrimTool.js - Herramienta de Recorte (Trim) y Partición (Split) aislada
  */
 
 import { BaseTool } from '../BaseTool.js';
@@ -9,9 +9,10 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class TrimTool extends BaseTool {
-  constructor(cadService, cadRuntime) {
+  constructor(cadService, cadRuntime, mode = 'trim') {
     super(cadService, cadRuntime);
-    this.initFromCatalog('trim', { defaultPromptKey: 'select' });
+    this.toolMode = mode === 'split' ? 'split' : 'trim';
+    this.initFromCatalog(this.toolMode, { defaultPromptKey: 'select' });
 
     this.preservesSelection = 'curves';
     this.clearsHudOnActivate = true;
@@ -21,12 +22,16 @@ export class TrimTool extends BaseTool {
     this._cutSnapshots = [];
 
     this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
-      commandLabel: CAD_CATALOG.tools.trim.displayName,
+      commandLabel: CAD_CATALOG.tools[this.toolMode].displayName,
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntitySelectable(ent),
       setPrompt: () => this._syncAndAnnounceBoundaries(),
       onRefresh: () => this._refreshView()
     });
+  }
+
+  _getCatalogEntry() {
+    return CAD_CATALOG.tools[this.toolMode] || CAD_CATALOG.tools.trim;
   }
 
   _resolvePaperItem(entityOrItem) {
@@ -77,7 +82,7 @@ export class TrimTool extends BaseTool {
   _getCurrentOptions() {
     if (!this.service.isTrimCuttingPhase) return [];
 
-    const { undo, redo, finish } = CAD_CATALOG.tools.trim.options;
+    const { undo, redo, finish } = this._getCatalogEntry().options;
     const options = [];
     if (this.sessionCutCount > 0) {
       options.push({ ...undo, active: false });
@@ -90,7 +95,7 @@ export class TrimTool extends BaseTool {
   }
 
   _announceStep() {
-    const prompts = CAD_CATALOG.tools.trim.prompts;
+    const prompts = this._getCatalogEntry().prompts;
     const options = this._getCurrentOptions();
 
     if (!this.service.isTrimCuttingPhase) {
@@ -104,7 +109,7 @@ export class TrimTool extends BaseTool {
   }
 
   _logBoundariesSummary(count) {
-    const summaryMsg = CAD_CATALOG.tools.trim.prompts?.selectedSummary?.(count)
+    const summaryMsg = this._getCatalogEntry().prompts?.selectedSummary?.(count)
       || (count === 1 ? '1 entidad límite seleccionada.' : `${count} entidades límite seleccionadas.`);
     this.logTagged(summaryMsg);
   }
@@ -131,7 +136,7 @@ export class TrimTool extends BaseTool {
   confirmTrimBoundaries() {
     const boundaries = this._syncBoundariesFromSelection();
     if (boundaries.length === 0) {
-      this.logTagged(CAD_CATALOG.tools.trim.logs.needBoundaries);
+      this.logTagged(this._getCatalogEntry().logs.needBoundaries);
       return false;
     }
 
@@ -222,7 +227,7 @@ export class TrimTool extends BaseTool {
     this._resetEditOverlays();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
-    this.logTagged(CAD_CATALOG.tools.trim.logs.undone);
+    this.logTagged(this._getCatalogEntry().logs.undone);
     this._announceStep();
     this.refreshUndoRedoUI();
     return true;
@@ -241,14 +246,14 @@ export class TrimTool extends BaseTool {
     this._resetEditOverlays();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.paper?.view?.update?.();
-    this.logTagged(CAD_CATALOG.tools.trim.logs.redone);
+    this.logTagged(this._getCatalogEntry().logs.redone);
     this._announceStep();
     this.refreshUndoRedoUI();
     return true;
   }
 
   onCommandInput(rawInput) {
-    const { undo, redo, finish } = CAD_CATALOG.tools.trim.options;
+    const { undo, redo, finish } = this._getCatalogEntry().options;
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
       numberAsDistance: false,
@@ -305,7 +310,10 @@ export class TrimTool extends BaseTool {
   _executeCutOnEntity(entity, clickPoint) {
     if (!entity || !clickPoint) return;
     const beforeSnapshot = this._captureTrimStateSnapshot();
-    const didCut = this.service.performTrim(entity, clickPoint, () => this._resetEditOverlays());
+    const renderFn = () => this._resetEditOverlays();
+    const didCut = this.toolMode === 'split'
+      ? this.service.performSplit(entity, clickPoint, renderFn)
+      : this.service.performTrim(entity, clickPoint, renderFn);
     if (didCut !== false) {
       this.sessionCutCount += 1;
       this.redoCount = 0;
@@ -358,7 +366,9 @@ export class TrimTool extends BaseTool {
       if (boxResult) {
         const renderFn = () => this._resetEditOverlays();
         const beforeSnapshot = this._captureTrimStateSnapshot();
-        const didCut = this.service.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn) !== false;
+        const didCut = (this.toolMode === 'split'
+          ? this.service.performBoxSplit(boxResult.boxBounds, boxResult.isWindowSelection, renderFn)
+          : this.service.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn)) !== false;
 
         if (didCut) {
           this.sessionCutCount += 1;

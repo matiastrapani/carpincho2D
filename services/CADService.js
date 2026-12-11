@@ -310,6 +310,14 @@ export class CADService {
     return this.geometryEngine.performBoxTrim(boxBounds, isWindowSelection, renderBezierFn);
   }
 
+  performSplit(targetPath, clickPt, renderBezierFn) {
+    return this.geometryEngine.performSplit(targetPath, clickPt, renderBezierFn);
+  }
+
+  performBoxSplit(boxBounds, isWindowSelection, renderBezierFn) {
+    return this.geometryEngine.performBoxSplit(boxBounds, isWindowSelection, renderBezierFn);
+  }
+
   divideEntityByCount(entity, count, renderBezierFn, options = {}) {
     return this.geometryEngine.divideEntityByCount(entity, count, renderBezierFn, options);
   }

@@ -126,6 +126,42 @@ export function extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWind
     .filter(Boolean);
 }
 
+export function extractSplitAllPaths(targetPath, cuts) {
+  const totalLen = targetPath.length;
+  const MIN_SEG = 1e-5;
+
+  if (!targetPath.closed) {
+    const pieces = [];
+    for (let i = 0; i <= cuts.length; i++) {
+      const startOffset = i === 0 ? 0 : cuts[i - 1].offset;
+      const endOffset = i === cuts.length ? totalLen : cuts[i].offset;
+      if (endOffset - startOffset <= MIN_SEG) continue;
+
+      const startCut = i === 0 ? null : cuts[i - 1];
+      const endCut = i === cuts.length ? null : cuts[i];
+      const slice = extractOpenSlice(targetPath, startOffset, endOffset, startCut, endCut);
+      if (slice) pieces.push(slice);
+    }
+    return pieces.length >= 2 ? pieces : [];
+  }
+
+  const k = cuts.length;
+  if (k < 2) return [];
+
+  const pieces = [];
+  for (let i = 0; i < k; i++) {
+    const startCut = cuts[i];
+    const endCut = cuts[(i + 1) % k];
+    const startOffset = startCut.offset;
+    const endOffset = (i + 1 < k) ? endCut.offset : (endCut.offset + totalLen);
+    if (endOffset - startOffset <= MIN_SEG) continue;
+
+    const arc = extractClosedArc(targetPath, startCut, endCut);
+    if (arc) pieces.push(arc);
+  }
+  return pieces.length >= 2 ? pieces : [];
+}
+
 function extractOpenSlice(targetPath, startOffset, endOffset, startCut, endCut) {
   const slice = targetPath.clone({ insert: false });
 
@@ -459,6 +495,20 @@ export function extractBoxCircularTrimArcs(paperInst, targetPath, cuts, boxBound
     .filter(Boolean);
 }
 
+export function extractCircularSplitArcs(paperInst, targetPath, cuts) {
+  const spec = resolveCircularSpec(targetPath);
+  if (!spec) return [];
+  const intervals = buildArcSubIntervals(spec, cuts).filter((iv) => iv.sweep > 1e-4);
+  if (intervals.length < 2) return [];
+
+  return intervals
+    .map((r) => ArcEntity.create(spec.center, spec.radius, r.startAngle, r.endAngle, {
+      paper: paperInst,
+      anticlockwise: r.anticlockwise
+    }))
+    .filter(Boolean);
+}
+
 function resolveEllipticalSpec(targetPath) {
   const data = targetPath?.data || {};
   const center = data.centerPt || targetPath?.position || null;
@@ -589,6 +639,20 @@ export function extractBoxEllipticalTrimArcs(paperInst, targetPath, cuts, boxBou
 
   const runs = mergeContiguousArcRuns(marked, !spec.isArc);
   return runs
+    .map((r) => EllipticalArcEntity.create(spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, r.startAngle, r.endAngle, {
+      paper: paperInst,
+      anticlockwise: r.anticlockwise
+    }))
+    .filter(Boolean);
+}
+
+export function extractEllipticalSplitArcs(paperInst, targetPath, cuts) {
+  const spec = resolveEllipticalSpec(targetPath);
+  if (!spec) return [];
+  const intervals = buildEllipticalSubIntervals(spec, cuts).filter((iv) => iv.sweep > 1e-4);
+  if (intervals.length < 2) return [];
+
+  return intervals
     .map((r) => EllipticalArcEntity.create(spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, r.startAngle, r.endAngle, {
       paper: paperInst,
       anticlockwise: r.anticlockwise

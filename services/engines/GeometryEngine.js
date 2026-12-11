@@ -214,6 +214,14 @@ export class GeometryEngine {
     return this.trimEngine.performBoxTrim(boxBounds, isWindowSelection, renderBezierFn);
   }
 
+  performSplit(targetPath, clickPt, renderBezierFn) {
+    return this.trimEngine.performSplit(targetPath, clickPt, renderBezierFn);
+  }
+
+  performBoxSplit(boxBounds, isWindowSelection, renderBezierFn) {
+    return this.trimEngine.performBoxSplit(boxBounds, isWindowSelection, renderBezierFn);
+  }
+
   divideEntityByCount(entity, count, renderBezierFn, options = {}) {
     const paperItem = entity?.paperItem || entity || null;
     const domainEntity = this.service._resolveDomainEntity?.(entity) || entity?.data?.entity || (entity?.paperItem ? entity : null);

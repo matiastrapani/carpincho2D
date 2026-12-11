@@ -65,16 +65,18 @@ export class DivideCommand {
 }
 
 export class TrimCommand {
-  constructor(cadService, originalPath, remainingPaths, originalIndex) {
+  constructor(cadService, originalPath, remainingPaths, originalIndex, options = {}) {
     this.service = cadService;
     this.originalPath = BaseEntity.fromItem(originalPath) || originalPath;
     this.remainingPaths = (remainingPaths || []).map((p) => BaseEntity.fromItem(p) || p);
     this.originalIndex = originalIndex;
+    this.tag = options.tag || 'RECORTAR';
+    this.labelPrefix = options.labelPrefix || 'Recorte';
   }
 
   getDescription() {
     const target = this.originalPath?.name || 'Entidad';
-    return { tag: 'RECORTAR', label: `Recorte ${target}` };
+    return { tag: this.tag, label: `${this.labelPrefix} ${target}` };
   }
 
   cleanupEditState() {
@@ -216,14 +218,16 @@ export class ExtendCommand {
 }
 
 export class BatchTrimCommand {
-  constructor(commands = []) {
+  constructor(commands = [], options = {}) {
     this.commands = commands;
+    this.tag = options.tag || 'RECORTAR';
+    this.labelPrefix = options.labelPrefix || 'Recorte';
   }
 
   getDescription() {
     const names = (this.commands || []).map((c) => c.originalPath?.name).filter(Boolean);
     const target = names.length === 1 ? names[0] : `${names.length} entidades`;
-    return { tag: 'RECORTAR', label: `Recorte ${target}` };
+    return { tag: this.tag, label: `${this.labelPrefix} ${target}` };
   }
 
   execute() {
