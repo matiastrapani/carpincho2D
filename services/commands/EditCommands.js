@@ -243,3 +243,40 @@ export class BatchTrimCommand {
   }
 }
 
+export class OffsetCommand {
+  constructor(cadService, sourceEntity, createdEntity, options = {}) {
+    this.service = cadService;
+    this.sourceEntity = BaseEntity.fromItem(sourceEntity) || sourceEntity;
+    this.createdEntity = BaseEntity.fromItem(createdEntity) || createdEntity;
+    this.eraseSource = Boolean(options.eraseSource);
+    this.distance = options.distance ?? 0;
+  }
+
+  getDescription() {
+    const target = this.createdEntity?.name || this.sourceEntity?.name || 'Entidad';
+    return { tag: 'DESFASAR', label: `Desfase ${target}`, skipExecuteLog: true };
+  }
+
+  execute() {
+    if (this.eraseSource && this.sourceEntity) {
+      this.service.removeEntity(this.sourceEntity, { dispose: false });
+    }
+    if (this.createdEntity) {
+      this.service.restoreEntity(this.createdEntity);
+    }
+    this.service?.runtime?.layerManager?.syncZOrder?.();
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+
+  undo() {
+    if (this.createdEntity) {
+      this.service.removeEntity(this.createdEntity, { dispose: false });
+    }
+    if (this.eraseSource && this.sourceEntity) {
+      this.service.restoreEntity(this.sourceEntity);
+    }
+    this.service?.runtime?.layerManager?.syncZOrder?.();
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+}
+

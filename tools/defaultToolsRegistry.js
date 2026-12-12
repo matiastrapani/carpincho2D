@@ -25,6 +25,7 @@ import { AngleTool } from './measure/AngleTool.js';
 import { PointCoordsTool } from './measure/PointCoordsTool.js';
 import { TrimTool } from './modify/TrimTool.js';
 import { ExtendTool } from './modify/ExtendTool.js';
+import { OffsetTool } from './modify/OffsetTool.js';
 import { MoveTool } from './transform/MoveTool.js';
 import { CopyTool } from './transform/CopyTool.js';
 import { RotateTool } from './transform/RotateTool.js';
@@ -97,6 +98,7 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('trim', new TrimTool(service, runtime));
   toolManager.registerTool('split', new TrimTool(service, runtime, 'split'));
   toolManager.registerTool('extend', new ExtendTool(service, runtime));
+  toolManager.registerTool('offset', new OffsetTool(service, runtime));
   toolManager.registerTool('hide', new VisibilityLockTool(service, runtime, 'hide'));
   toolManager.registerTool('lock', new VisibilityLockTool(service, runtime, 'lock'));
 

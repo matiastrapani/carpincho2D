@@ -338,5 +338,52 @@ export const MODIFY_CATALOG = {
       needTarget: 'Seleccione primero el extremo de una entidad abierta.',
       invalidDistance: 'La distancia debe ser mayor a cero.'
     }
+  },
+  offset: {
+    id: 'offset',
+    displayName: 'Desfasar',
+    aliases: ['DESFASAR', 'OFFSET', 'DF', 'O'],
+    ui: { buttonId: 'btnOffset', iconId: 'currentModifyIcon', iconName: 'custom:offset' },
+    prompts: {
+      select: (dist) => dist
+        ? `Seleccione entidad a desfasar <${dist}>`
+        : 'Seleccione entidad a desfasar',
+      throughOrDistance: (dist) => dist
+        ? `Especifique punto a través o distancia <${dist}> (clic der. repite)`
+        : 'Especifique punto a través o distancia',
+      distanceInput: (dist) => dist
+        ? `Especifique distancia de desfase <${dist}>`
+        : 'Especifique distancia de desfase',
+      side: (dist) => `Especifique lado a desfasar (D = ${dist}) o ingrese nueva distancia`
+    },
+    options: {
+      modeThrough: { key: 'M', label: 'Modo=PuntoATravés' },
+      modeDistance: { key: 'M', label: 'Modo=Distancia' },
+      eraseOn: { key: 'B', label: 'BorrarOriginal=Sí' },
+      eraseOff: { key: 'B', label: 'BorrarOriginal=No' },
+      joinMiter: { key: 'A', label: 'Unión=Aguda' },
+      joinRound: { key: 'A', label: 'Unión=Redonda' },
+      undo: { key: 'D', label: 'Deshacer' },
+      redo: { key: 'R', label: 'Rehacer' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      created: ({ name, distance }) =>
+        `Desfase creado (${name}): Distancia = ${distance}`,
+      modeChanged: ({ label }) => `Modo de desfase: ${label}`,
+      distanceSet: ({ distance }) =>
+        `Distancia de desfase: ${distance}`,
+      throughMode: 'Modo de desfase: Punto a través.',
+      eraseModeChanged: ({ enabled }) =>
+        `Borrar entidad original en desfase: ${enabled ? 'Sí' : 'No'}`,
+      joinModeChanged: ({ label }) =>
+        `Tipo de unión en esquinas: ${label}`,
+      undone: 'Deshacer: Último desfase revertido.',
+      redone: 'Desfase rehecho.',
+      cancelled: 'Desfase cancelado.',
+      invalidDistance: 'La distancia de desfase debe ser mayor a cero.',
+      invalidOffset: 'No es posible desfasar la entidad a esa distancia (geometría colapsada).',
+      unsupportedEntity: 'La entidad seleccionada no soporta desfase.'
+    }
   }
 };

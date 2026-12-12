@@ -243,6 +243,10 @@ export class ExtendTool extends BaseTool {
     if (event?.event && event.event.button !== 0) return;
 
     if (event?.point) {
+      if (this.extendData) {
+        const targetPt = this._resolveExtendTargetPoint(event.point);
+        this._previewExtendTo(targetPt);
+      }
       this.lastCursorPoint = event.point.clone();
       this.runtime.lastMousePoint = event.point.clone();
     }
@@ -430,6 +434,24 @@ export class ExtendTool extends BaseTool {
     this.paper.view.update();
   }
 
+  _resolveExtendTargetPoint(rawPoint) {
+    if (!rawPoint) return null;
+    if (!this.extendData || typeof this.runtime?.resolveConstrainedPoint !== 'function') {
+      return rawPoint.clone();
+    }
+    const { isStart, path, startPt, endPt } = this.extendData;
+    const anchorPt = isStart ? endPt : startPt;
+    const selfPt = isStart ? startPt : endPt;
+    return this.runtime.resolveConstrainedPoint(rawPoint, {
+      fromPoint: anchorPt,
+      disableOrtho: true,
+      ignoreContext: {
+        ignorePath: path,
+        ignorePoint: selfPt
+      }
+    });
+  }
+
   onMouseMove(event) {
     if (!event?.point) return;
     this.lastCursorPoint = event.point.clone();
@@ -444,7 +466,8 @@ export class ExtendTool extends BaseTool {
       return;
     }
 
-    this._previewExtendTo(event.point);
+    const targetPt = this._resolveExtendTargetPoint(event.point);
+    this._previewExtendTo(targetPt);
   }
 
   _applyDefaultOrConfirm() {

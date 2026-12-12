@@ -1,0 +1,615 @@
+/**
+ * tools/modify/OffsetTool.js - Herramienta interactiva CAD para desfase (Offset) de entidades.
+ */
+
+import { BaseTool } from '../BaseTool.js';
+import { OffsetCommand } from '../../services/commands/cadCommands.js';
+import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { resolveExtendPreviewStyle } from '../../services/engines/ExtendMath.js';
+import {
+  isOffsetSupportedEntity,
+  computeOffsetGeometry,
+  instantiateOffsetEntity
+} from '../../services/engines/OffsetEngine.js';
+
+export class OffsetTool extends BaseTool {
+  constructor(cadService, cadRuntime) {
+    super(cadService, cadRuntime);
+    this.initFromCatalog('offset', { defaultPromptKey: 'select' });
+
+    this.targetEntity = null;
+    this.previewPath = null;
+    this.lastPreviewPath = null;
+    this.pendingOffset = null;
+    this.pendingLastOffset = null;
+    this.lastCursorPoint = null;
+    this.offsetDistance = null;
+    this._overrideDistance = null;
+    this.mode = 'through';
+    this.eraseSource = false;
+    this.joinType = 'miter';
+    this.offsetCount = 0;
+    this.redoCount = 0;
+
+    this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
+      commandLabel: CAD_CATALOG.tools.offset.displayName,
+      entitiesOnly: true,
+      entityFilter: (ent) => this._isEntityEligible(ent)
+    });
+  }
+
+  _resolvePaperItem(entityOrItem) {
+    return BaseEntity.toPaperItem(entityOrItem);
+  }
+
+  _resolveDomainEntity(entityOrItem) {
+    return BaseEntity.fromItem(entityOrItem);
+  }
+
+  getCursorMode() {
+    return this.targetEntity ? 'draw' : 'pick';
+  }
+
+  onActivate() {
+    this.selectionHandler.reset();
+    this.clearPreviews();
+    this.targetEntity = null;
+    this.pendingOffset = null;
+    this.pendingLastOffset = null;
+    this.lastCursorPoint = null;
+    this._overrideDistance = null;
+    this.offsetCount = 0;
+    this.redoCount = 0;
+
+    const selected = (this.service.selectedEntities || []).filter((ent) => this._isEntityEligible(ent));
+    if (selected.length === 1) {
+      this.targetEntity = selected[0];
+    } else {
+      this.service.deselectAllEntities();
+    }
+
+    this.refreshCursorMode();
+    this._announceStep();
+  }
+
+  clearPreviews() {
+    if (this.previewPath) {
+      this.previewPath.remove();
+      this.previewPath = null;
+    }
+    if (this.lastPreviewPath) {
+      this.lastPreviewPath.remove();
+      this.lastPreviewPath = null;
+    }
+  }
+
+  _isEntityEligible(item) {
+    const paperItem = this._resolvePaperItem(item);
+    if (!paperItem) return false;
+    const inService = this.service.entities.some(
+      (entry) => this._resolvePaperItem(entry) === paperItem
+    );
+    if (!inService || !isOffsetSupportedEntity(paperItem)) return false;
+    if (this.runtime.layerManager?.isEntityInteractive) {
+      return this.runtime.layerManager.isEntityInteractive(paperItem);
+    }
+    const layerId = String(paperItem.data?.layerId || DEFAULT_LAYER_ID);
+    const layer = this.runtime.layerManager?.layers?.get(layerId);
+    return !(layer && (layer.locked || layer.visible === false));
+  }
+
+  _formatDistance(val = this.offsetDistance) {
+    if (!(val > 0)) return null;
+    return String(Number(val.toFixed(4)));
+  }
+
+  _needsDistanceInput() {
+    return this.mode === 'distance' && !(this.offsetDistance > 0);
+  }
+
+  _getCurrentOptions() {
+    const {
+      modeThrough, modeDistance, eraseOn, eraseOff, joinMiter, joinRound, undo, redo, finish
+    } = CAD_CATALOG.tools.offset.options;
+    const modeOpt = this.mode === 'through' ? modeThrough : modeDistance;
+    const options = [
+      { ...modeOpt, active: true },
+      { ...(this.eraseSource ? eraseOn : eraseOff), active: this.eraseSource },
+      { ...(this.joinType === 'round' ? joinRound : joinMiter), active: true }
+    ];
+    if (this.offsetCount > 0) options.push({ ...undo, active: false });
+    if (!this.targetEntity && this.redoCount > 0) options.push({ ...redo, active: false });
+    if (this.offsetCount > 0) options.push({ ...finish, active: false });
+    return options;
+  }
+
+  _announceStep() {
+    const prompts = CAD_CATALOG.tools.offset.prompts;
+    const lastDist = this._formatDistance();
+    const activeDist = this._formatDistance(this._overrideDistance ?? this.offsetDistance);
+    let instruction;
+    let defaultValue = null;
+
+    if (this._needsDistanceInput()) {
+      instruction = prompts.distanceInput(lastDist);
+      defaultValue = lastDist;
+    } else if (!this.targetEntity) {
+      instruction = prompts.select(lastDist);
+    } else if (this.mode === 'distance' || this._overrideDistance > 0) {
+      instruction = prompts.side(activeDist || '0');
+      defaultValue = lastDist;
+    } else {
+      instruction = prompts.throughOrDistance(lastDist);
+      defaultValue = lastDist;
+    }
+
+    this.setStep(instruction, {
+      defaultValue,
+      options: this._getCurrentOptions()
+    });
+  }
+
+  _resolveEntityPreviewStyle(entity) {
+    const baseStyle = this.resolvePreviewStyle();
+    return resolveExtendPreviewStyle(baseStyle, this._resolvePaperItem(entity), {
+      propertyManager: this.service?.propertyManager || this.runtime?.propertyManager,
+      layerManager: this.runtime.layerManager,
+      defaultLayerId: DEFAULT_LAYER_ID
+    });
+  }
+
+  _syncOffsetPreview(solution) {
+    const hudLayer = this.getHudLayer();
+    const style = this._resolveEntityPreviewStyle(this.targetEntity);
+    const p = this.paper;
+
+    if (!this.previewPath) {
+      this.previewPath = new p.Path({
+        guide: true,
+        data: { isAuxiliary: true },
+        insert: false
+      });
+    }
+    if (this.previewPath.parent !== hudLayer) {
+      hudLayer.addChild(this.previewPath);
+    }
+
+    this.previewPath.closed = Boolean(solution.closed);
+    this.previewPath.segments = solution.previewSegments.map((s) => s.clone());
+    this.previewPath.visible = true;
+    this.previewPath.strokeColor = style.color;
+    this.previewPath.strokeWidth = style.strokeWidth;
+    this.previewPath.dashArray = style.dashArray;
+    this.previewPath.opacity = style.opacity;
+    return style;
+  }
+
+  _syncLastDistancePreview(lastSolution, baseStyle) {
+    if (!lastSolution?.isValid) {
+      if (this.lastPreviewPath) {
+        this.lastPreviewPath.remove();
+        this.lastPreviewPath = null;
+      }
+      return;
+    }
+
+    const hudLayer = this.getHudLayer();
+    const p = this.paper;
+
+    if (!this.lastPreviewPath) {
+      this.lastPreviewPath = new p.Path({
+        guide: true,
+        data: { isAuxiliary: true },
+        insert: false
+      });
+    }
+    if (this.lastPreviewPath.parent !== hudLayer) {
+      hudLayer.addChild(this.lastPreviewPath);
+    }
+
+    this.lastPreviewPath.closed = Boolean(lastSolution.closed);
+    this.lastPreviewPath.segments = lastSolution.previewSegments.map((s) => s.clone());
+    this.lastPreviewPath.visible = true;
+    this.lastPreviewPath.strokeColor = baseStyle.color;
+    this.lastPreviewPath.strokeWidth = baseStyle.strokeWidth;
+    this.lastPreviewPath.dashArray = baseStyle.dashArray;
+    this.lastPreviewPath.opacity = (baseStyle.opacity ?? 1) * 0.5;
+  }
+
+  _previewOffsetFromPoint(rawPoint) {
+    if (!this.targetEntity || !rawPoint) return;
+    const isThrough = this.mode === 'through' && !(this._overrideDistance > 0);
+    const effectiveDistance = this._overrideDistance ?? this.offsetDistance ?? 0;
+    if (!isThrough && !(effectiveDistance > 0)) return;
+
+    const hasPreviousDist = isThrough && this.offsetDistance > 0;
+    const lastSolution = hasPreviousDist
+      ? computeOffsetGeometry(this.paper, this.targetEntity, this.offsetDistance, {
+          sidePoint: rawPoint,
+          throughMode: false,
+          join: this.joinType
+        })
+      : null;
+    this.pendingLastOffset = lastSolution?.isValid ? lastSolution : null;
+
+    let solution = computeOffsetGeometry(this.paper, this.targetEntity, effectiveDistance, {
+      sidePoint: rawPoint,
+      throughMode: isThrough,
+      join: this.joinType
+    });
+
+    const snapTolerance = 6 / (this.paper?.view?.zoom || 1);
+    const snappedToLast = Boolean(
+      this.pendingLastOffset &&
+      solution?.isValid &&
+      Math.abs(solution.distance - this.pendingLastOffset.distance) <= snapTolerance
+    );
+    if (snappedToLast) {
+      solution = this.pendingLastOffset;
+    }
+
+    if (!solution?.isValid) {
+      this.pendingOffset = null;
+      if (this.previewPath) {
+        this.previewPath.remove();
+        this.previewPath = null;
+      }
+      const fallbackStyle = this._resolveEntityPreviewStyle(this.targetEntity);
+      this._syncLastDistancePreview(this.pendingLastOffset, fallbackStyle);
+      this.runtime.hud.updateHUD(rawPoint);
+      this.paper.view.update();
+      return;
+    }
+
+    this.pendingOffset = solution;
+    const style = this._syncOffsetPreview(solution);
+    this._syncLastDistancePreview(snappedToLast ? null : this.pendingLastOffset, style);
+    const fromPt = solution.anchorPoint || rawPoint;
+    const toPt = solution.targetPoint || rawPoint;
+
+    this.runtime.hud.updateHUD(rawPoint);
+    this.runtime.hud.updateFeedbackLabels(fromPt, toPt, {
+      force: true,
+      primaryLabel: 'D',
+      primaryValue: solution.distance,
+      color: style.color
+    });
+    this.paper.view.update();
+  }
+
+  _refreshPreviewFromMouse() {
+    if (this.targetEntity && this.lastCursorPoint) {
+      this._previewOffsetFromPoint(this.lastCursorPoint);
+    }
+  }
+
+  _activatePickedEntity(chosenEntity) {
+    const domainEntity = this._resolveDomainEntity(chosenEntity) || chosenEntity;
+    this.targetEntity = domainEntity;
+    this.service.selectEntity(domainEntity, false);
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+
+    this.refreshCursorMode();
+    this._announceStep();
+    this._refreshPreviewFromMouse();
+    this.paper.view.update();
+  }
+
+  _commitPendingOffset() {
+    const { logs } = CAD_CATALOG.tools.offset;
+    if (!this.targetEntity) return;
+
+    if (!this.pendingOffset?.isValid) {
+      this.logTagged(logs.invalidOffset);
+      return;
+    }
+
+    const createdDomain = instantiateOffsetEntity(
+      this.paper,
+      this.targetEntity,
+      this.pendingOffset.descriptor,
+      {
+        layerManager: this.runtime.layerManager,
+        generateNextEntityName: (base) => this.runtime.generateNextEntityName(base)
+      }
+    );
+    if (!createdDomain) {
+      this.logTagged(logs.invalidOffset);
+      return;
+    }
+
+    const appliedDistance = this.pendingOffset.distance;
+    if (appliedDistance > 0) {
+      this.offsetDistance = appliedDistance;
+    }
+
+    const cmd = new OffsetCommand(this.service, this.targetEntity, createdDomain, {
+      eraseSource: this.eraseSource,
+      distance: appliedDistance
+    });
+    this.service.executeCommand(cmd);
+
+    this.offsetCount += 1;
+    this.redoCount = 0;
+    this.clearPreviews();
+    this.targetEntity = null;
+    this.pendingOffset = null;
+    this.pendingLastOffset = null;
+    this._overrideDistance = null;
+    this.service.deselectAllEntities();
+    this.runtime.hud.clear();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.refreshUndoRedoUI();
+    this.refreshCursorMode();
+
+    this.logTagged(logs.created({
+      name: createdDomain.name || 'Entidad',
+      distance: this._formatDistance(appliedDistance)
+    }));
+    this._announceStep();
+  }
+
+  onMouseDown(event) {
+    if (event?.event && event.event.button !== 0) return;
+    if (event?.point) {
+      this.lastCursorPoint = event.point.clone();
+      this.runtime.lastMousePoint = event.point.clone();
+    }
+
+    if (this.targetEntity && !this._needsDistanceInput()) {
+      this.runtime.hud.clear();
+      const isThrough = this.mode === 'through' && !(this._overrideDistance > 0);
+      const resolvedPt = isThrough && typeof this.runtime?.resolveConstrainedPoint === 'function'
+        ? this.runtime.resolveConstrainedPoint(event.point, { ignoreContext: { ignorePath: this._resolvePaperItem(this.targetEntity) } })
+        : event.point;
+      this._previewOffsetFromPoint(resolvedPt);
+      this._commitPendingOffset();
+      return;
+    }
+
+    this.selectionHandler.pickSingleEntity(event, {
+      onPicked: (chosenEntity) => {
+        this._activatePickedEntity(chosenEntity);
+      }
+    });
+  }
+
+  onMouseMove(event) {
+    if (!event?.point) return;
+    this.lastCursorPoint = event.point.clone();
+    this.runtime.lastMousePoint = event.point.clone();
+
+    if (!this.targetEntity || this._needsDistanceInput()) {
+      if (this.selectionHandler.isMenuOpen()) return;
+      this.runtime.hud.clear();
+      this.runtime.hud.updateHUD(event.point);
+      const zoom = this.paper?.view?.zoom || 1;
+      this.selectionHandler.selectionMenuHandler.handleHover(event.point, zoom);
+      return;
+    }
+
+    this.runtime.hud.clear();
+    const isThrough = this.mode === 'through' && !(this._overrideDistance > 0);
+    const resolvedPt = isThrough && typeof this.runtime?.resolveConstrainedPoint === 'function'
+      ? this.runtime.resolveConstrainedPoint(event.point, { ignoreContext: { ignorePath: this._resolvePaperItem(this.targetEntity) } })
+      : event.point;
+    this._previewOffsetFromPoint(resolvedPt);
+  }
+
+  _applyRepeatedDistanceAtCursor() {
+    if (!this.targetEntity || !(this.offsetDistance > 0)) return false;
+    const sidePt = this.lastCursorPoint || this.runtime?.lastMousePoint;
+    if (!sidePt) return false;
+
+    const solution = this.pendingLastOffset?.isValid
+      ? this.pendingLastOffset
+      : computeOffsetGeometry(this.paper, this.targetEntity, this.offsetDistance, {
+          sidePoint: sidePt,
+          throughMode: false,
+          join: this.joinType
+        });
+    if (!solution?.isValid) {
+      this.logTagged(CAD_CATALOG.tools.offset.logs.invalidOffset);
+      return true;
+    }
+    this.pendingOffset = solution;
+    this._commitPendingOffset();
+    return true;
+  }
+
+  onCommandInput(rawInput) {
+    const { options, logs } = CAD_CATALOG.tools.offset;
+    const trimmed = String(rawInput ?? '').trim();
+
+    if (!trimmed) {
+      if (this.targetEntity && this.offsetDistance > 0 && this._applyRepeatedDistanceAtCursor()) {
+        return true;
+      }
+      this._finishTool();
+      return true;
+    }
+
+    const { handled, parsed } = this._parsePointInput(rawInput, {
+      options: this._getCurrentOptions(),
+      referencePoint: this.lastCursorPoint,
+      numberAsDistance: false,
+      acceptDefault: Boolean(this.targetEntity && this.offsetDistance > 0),
+      logs
+    });
+    if (handled) return true;
+
+    if (parsed.type === 'OPTION') {
+      if (this._isOption(parsed, options.modeThrough) || this._isOption(parsed, options.modeDistance)) {
+        this.mode = this.mode === 'through' ? 'distance' : 'through';
+        this._overrideDistance = null;
+        this.logTagged(logs.modeChanged({
+          label: this.mode === 'through' ? 'Punto a través' : 'Distancia'
+        }));
+        if (this._needsDistanceInput()) this.clearPreviews();
+        this.refreshCursorMode();
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+      } else if (this._isOption(parsed, options.eraseOn) || this._isOption(parsed, options.eraseOff)) {
+        this.eraseSource = !this.eraseSource;
+        this.logTagged(logs.eraseModeChanged({ enabled: this.eraseSource }));
+        this._announceStep();
+      } else if (this._isOption(parsed, options.joinMiter) || this._isOption(parsed, options.joinRound)) {
+        this.joinType = this.joinType === 'miter' ? 'round' : 'miter';
+        this.logTagged(logs.joinModeChanged({ label: this.joinType === 'miter' ? 'Aguda' : 'Redonda' }));
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+      } else if (this._isOption(parsed, options.undo)) {
+        this.onUndo();
+      } else if (this._isOption(parsed, options.redo)) {
+        this.onRedo();
+      } else if (this._isOption(parsed, options.finish)) {
+        this._finishTool();
+      }
+      return true;
+    }
+
+    if (parsed.type === 'NUMBER') {
+      if (!Number.isFinite(parsed.value) || parsed.value <= 0.001) {
+        this.logTagged(logs.invalidDistance);
+        return true;
+      }
+      this.offsetDistance = parsed.value;
+      if (this.targetEntity && this.mode === 'through') {
+        this._overrideDistance = parsed.value;
+      }
+      this.logTagged(logs.distanceSet({ distance: this._formatDistance(parsed.value) }));
+      this.refreshCursorMode();
+      this._announceStep();
+      this._refreshPreviewFromMouse();
+      return true;
+    }
+
+    if (parsed.type === 'POINT' && this.targetEntity && !this._needsDistanceInput()) {
+      this._previewOffsetFromPoint(parsed.point);
+      this._commitPendingOffset();
+      return true;
+    }
+
+    return false;
+  }
+
+  _finishTool() {
+    if (this.offsetCount > 0) {
+      this.completeTool();
+      return;
+    }
+    if (this.runtime.consoleManager) {
+      this.runtime.consoleManager.handleCancel();
+      return;
+    }
+    this.exitToSelect();
+  }
+
+  onConfirmDefault() {
+    if (this.targetEntity && this.offsetDistance > 0 && this._applyRepeatedDistanceAtCursor()) {
+      return;
+    }
+    this._finishTool();
+  }
+
+  onKeyDown(event) {
+    const key = event.key || event.code;
+    if (key === 'Escape' && this.selectionHandler.isMenuOpen()) {
+      this.selectionHandler.closeMenu();
+      return true;
+    }
+    if (key === 'Escape') {
+      if (this.targetEntity) {
+        this.cancel();
+        this.logTagged(CAD_CATALOG.tools.offset.logs.cancelled);
+        this._announceStep();
+      } else {
+        this._finishTool();
+      }
+      return true;
+    }
+    return super.onKeyDown(event);
+  }
+
+  onContextMenu(event) {
+    if (event?.preventDefault) event.preventDefault();
+    if (event?.event?.preventDefault) event.event.preventDefault();
+    if (this.selectionHandler.isMenuOpen()) {
+      this.selectionHandler.closeMenu();
+      return true;
+    }
+    if (this.targetEntity && this.offsetDistance > 0 && this._applyRepeatedDistanceAtCursor()) {
+      return true;
+    }
+    if (this.targetEntity) {
+      this.cancel();
+      this.logTagged(CAD_CATALOG.tools.offset.logs.cancelled);
+      this._announceStep();
+      return true;
+    }
+    this._finishTool();
+    return true;
+  }
+
+  onUndo() {
+    const { logs } = CAD_CATALOG.tools.offset;
+    if (this.targetEntity) {
+      this.cancel();
+      this.logTagged(logs.cancelled);
+      this._announceStep();
+      return true;
+    }
+    if (this.offsetCount <= 0) return false;
+    if (!this.service.undo({ silentLog: true })) return false;
+
+    this.offsetCount = Math.max(0, this.offsetCount - 1);
+    this.redoCount += 1;
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(logs.undone);
+    this.refreshUndoRedoUI();
+    this._announceStep();
+    return true;
+  }
+
+  onRedo() {
+    if (this.targetEntity || this.redoCount <= 0) {
+      this.logTagged(CAD_CATALOG.commands.redo.logs.empty);
+      return true;
+    }
+    if (!this.service.redo({ silentLog: true })) return false;
+
+    this.redoCount = Math.max(0, this.redoCount - 1);
+    this.offsetCount += 1;
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.logTagged(CAD_CATALOG.tools.offset.logs.redone);
+    this.refreshUndoRedoUI();
+    this._announceStep();
+    return true;
+  }
+
+  cancel() {
+    this.selectionHandler.reset();
+    this.clearPreviews();
+    this.targetEntity = null;
+    this.pendingOffset = null;
+    this.pendingLastOffset = null;
+    this._overrideDistance = null;
+    this.service.deselectAllEntities();
+    this.runtime.hud.clear();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.refreshCursorMode();
+  }
+
+  cleanup() {
+    this.selectionHandler.cleanup();
+    this.cancel();
+    super.cleanup();
+  }
+}

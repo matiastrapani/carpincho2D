@@ -20,6 +20,23 @@ export class PointEntity extends BaseEntity {
     }
   }
 
+  getTransformState() {
+    const pos = this.position;
+    return {
+      position: pos ? pos.clone() : null,
+      matrix: this.paperItem?.matrix ? this.paperItem.matrix.clone() : null,
+      rotation: this.paperItem?.rotation || 0
+    };
+  }
+
+  applyTransformState(state) {
+    if (!state || !this.paperItem) return;
+    const targetPos = state.position || (state.matrix ? state.matrix.translation : null);
+    if (targetPos) {
+      this.position = targetPos;
+    }
+  }
+
   isEditable() {
     return false;
   }

@@ -114,7 +114,7 @@ const TOOLBAR_ENTRIES = [
       { tool: 'mirror_central', icon: 'custom:simetriacentral', title: 'Simetría central', subtitle: 'Reflejar respecto a un punto' }
     ]
   },
-  { id: 'btnOffset', tooltip: 'Desfasar', icon: 'custom:offset', disabled: true },
+  { id: 'btnOffset', tooltip: 'Desfasar', icon: 'custom:offset' },
   { type: 'divider' },
   { id: 'btnTrim', tooltip: 'Recortar', icon: 'custom:recortar' },
   { id: 'btnSplit', tooltip: 'Partir', icon: 'custom:partir' },

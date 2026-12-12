@@ -28,6 +28,8 @@ export class ArcTool extends BaseTool {
     this.creationMode = 'center';
     this.points = [];
     this.invertDirection = false;
+    this._accumulatedSweepDeg = 0;
+    this._lastTrackAngleDeg = null;
     this.previewArc = null;
     this.previewGuideLine = null;
     this.previewSecondaryLine = null;
@@ -138,6 +140,36 @@ export class ArcTool extends BaseTool {
     if (this.previewSecondaryLine.parent !== hudLayer) hudLayer.addChild(this.previewSecondaryLine);
   }
 
+  _resetCenterWinding(startPt = null, centerPt = null) {
+    this._accumulatedSweepDeg = 0;
+    if (startPt && centerPt && centerPt.getDistance(startPt) >= ArcEntity.MIN_RADIUS) {
+      this._lastTrackAngleDeg = Math.atan2(startPt.y - centerPt.y, startPt.x - centerPt.x) * RAD_TO_DEG;
+    } else {
+      this._lastTrackAngleDeg = null;
+    }
+  }
+
+  _updateCenterWinding(targetPt) {
+    if (this.creationMode !== 'center' || this.points.length !== 2 || !targetPt) return;
+    const [center, startPt] = this.points;
+    if (center.getDistance(targetPt) < ArcEntity.MIN_RADIUS) return;
+    if (this._lastTrackAngleDeg === null) {
+      this._resetCenterWinding(startPt, center);
+    }
+    if (this._lastTrackAngleDeg === null) return;
+
+    const currDeg = Math.atan2(targetPt.y - center.y, targetPt.x - center.x) * RAD_TO_DEG;
+    let delta = ((currDeg - this._lastTrackAngleDeg + 540) % 360) - 180;
+    if (Math.abs(delta) < 1e-6) return;
+    if (delta === -180 && this._accumulatedSweepDeg > 0) delta = 180;
+
+    const nextAcc = this._accumulatedSweepDeg + delta;
+    if (nextAcc > -359.99 && nextAcc < 359.99) {
+      this._accumulatedSweepDeg = nextAcc;
+    }
+    this._lastTrackAngleDeg = currDeg;
+  }
+
   _computeArcGeometry(targetPt) {
     if (!targetPt || this.points.length === 0) return null;
 
@@ -147,9 +179,15 @@ export class ArcTool extends BaseTool {
       if (radius < ArcEntity.MIN_RADIUS || center.getDistance(targetPt) < ArcEntity.MIN_RADIUS) return null;
       const startAngle = ArcEntity.normalizeAngle(Math.atan2(startPt.y - center.y, startPt.x - center.x) * RAD_TO_DEG);
       const endAngle = ArcEntity.normalizeAngle(Math.atan2(targetPt.y - center.y, targetPt.x - center.x) * RAD_TO_DEG);
-      const cwSweep = ArcEntity.computeSweep(startAngle, endAngle, false);
-      const shortestAnticlockwise = cwSweep > 180;
-      const anticlockwise = this.invertDirection ? !shortestAnticlockwise : shortestAnticlockwise;
+      let anticlockwise;
+      if (Math.abs(this._accumulatedSweepDeg) > 1e-4) {
+        const windingAnticlockwise = this._accumulatedSweepDeg < 0;
+        anticlockwise = this.invertDirection ? !windingAnticlockwise : windingAnticlockwise;
+      } else {
+        const cwSweep = ArcEntity.computeSweep(startAngle, endAngle, false);
+        const shortestAnticlockwise = cwSweep > 180;
+        anticlockwise = this.invertDirection ? !shortestAnticlockwise : shortestAnticlockwise;
+      }
       const sweep = ArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
       if (sweep < 0.01 || sweep > 359.99) return null;
       return { center, radius, startAngle, endAngle, anticlockwise, sweep };
@@ -265,6 +303,7 @@ export class ArcTool extends BaseTool {
       return;
     }
 
+    this._updateCenterWinding(pt);
     const arcGeom = this._computeArcGeometry(pt);
     const isSuppressed = this._shouldSuppressInvalidVisual(pt);
     if (arcGeom) {
@@ -345,6 +384,9 @@ export class ArcTool extends BaseTool {
     if (!isFinalStep) {
       if (logInput) cm?.logStepInput?.(this.formatCoords(pt));
       this.points.push(pt.clone());
+      if (this.creationMode === 'center' && this.points.length === 2) {
+        this._resetCenterWinding(this.points[1], this.points[0]);
+      }
       this._suppressInvalidAnchor = pt.clone();
       this._announceStep();
       this._refreshPreviewFromMouse();
@@ -352,6 +394,7 @@ export class ArcTool extends BaseTool {
       return;
     }
 
+    this._updateCenterWinding(pt);
     const arcGeom = this._computeArcGeometry(pt);
     if (!arcGeom) {
       const errMsg = this.creationMode === '3pt'
@@ -437,7 +480,13 @@ export class ArcTool extends BaseTool {
         this.logTagged(logs.modeChanged({ modeLabel: MODE_LABELS.tangent }));
         this._announceStep();
       } else if (this._isOption(parsed, options.flip)) {
-        this.invertDirection = !this.invertDirection;
+        if (this.creationMode === 'center' && Math.abs(this._accumulatedSweepDeg) > 1e-4) {
+          this._accumulatedSweepDeg = this._accumulatedSweepDeg >= 0
+            ? -(360 - Math.abs(this._accumulatedSweepDeg))
+            : (360 - Math.abs(this._accumulatedSweepDeg));
+        } else {
+          this.invertDirection = !this.invertDirection;
+        }
         this._announceStep();
         this._refreshPreviewFromMouse();
       } else if (this._isOption(parsed, options.undo)) {
@@ -464,6 +513,7 @@ export class ArcTool extends BaseTool {
   onUndo() {
     if (this.points.length === 0) return false;
     const removedPt = this.points.pop();
+    this._resetCenterWinding();
     this._suppressInvalidAnchor = null;
     this.clearPreviews();
     this.runtime.hud.clear();
@@ -492,6 +542,7 @@ export class ArcTool extends BaseTool {
   resetTool(announce = false) {
     this.clearPreviews();
     this.points = [];
+    this._resetCenterWinding();
     this.lastCursorPoint = null;
     this._suppressInvalidAnchor = null;
     this.runtime.hud.clear();

@@ -175,8 +175,8 @@ export class CircleEntity extends BaseEntity {
   set center(pt) {
     if (!this.paperItem || !pt) return;
     const cloned = pt.clone();
-    this.paperItem.position = cloned;
     this.paperItem.data.centerPt = cloned.clone();
+    this.paperItem.position = cloned;
   }
 
   get radius() {
@@ -190,12 +190,26 @@ export class CircleEntity extends BaseEntity {
       throw new RangeError(`CircleEntity.radius debe ser >= ${CircleEntity.MIN_RADIUS}. Recibido: ${val}`);
     }
 
-    const currentRadius = this.radius;
-    const centerPt = this.center;
-    if (currentRadius > 0 && centerPt) {
-      this.paperItem.scale(val / currentRadius, centerPt);
-    }
     this.paperItem.data.radius = val;
+    this._rebuildGeometry();
+  }
+
+  clone(options = {}) {
+    if (!this.paperItem) return null;
+    const clonedItem = this.paperItem.clone({ insert: false });
+    if (clonedItem.data) {
+      delete clonedItem.data.entity;
+      delete clonedItem.data.controller;
+    }
+    return new CircleEntity(clonedItem, {
+      paper: this.paper,
+      layerManager: this.layerManager,
+      layerId: this.layerId,
+      centerPt: this.center ? this.center.clone() : null,
+      radius: this.radius,
+      rotationAngle: this.rotationAngle,
+      ...options
+    });
   }
 
   get rotationAngle() {
