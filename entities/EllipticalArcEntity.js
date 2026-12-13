@@ -98,6 +98,10 @@ export class EllipticalArcEntity extends BaseEntity {
     return EllipticalArcEntity.normalizeAngle(Math.atan2(ly / radiusY, lx / radiusX) * RAD_TO_DEG);
   }
 
+  static parametricAngleOfPoint(center, radiusX, radiusY, rotationAngle, pt) {
+    return EllipticalArcEntity.computeParametricAngle(center, radiusX, radiusY, rotationAngle, pt);
+  }
+
   static buildEllipticalArcSegments(paperInst, center, radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise = false) {
     const sweep = EllipticalArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
     if (sweep < FULL_ELLIPSE_EPSILON) return [];
@@ -481,6 +485,7 @@ export class EllipticalArcEntity extends BaseEntity {
     };
     this._isGripSolutionValid = true;
     this._pendingCloseToEllipse = false;
+    this._pendingConvertToCircle = false;
     this._wasClosedPreview = false;
     this._closedSnapGripId = null;
   }
@@ -563,13 +568,26 @@ export class EllipticalArcEntity extends BaseEntity {
     }
 
     EllipseEntity.prototype.onGripDrag.call(this, gripId, currentPt, startPt, options);
-  }
+    if (gripId === 'f1' || gripId === 'f2') {
+      const [f1, f2] = this.foci;
+      const c = this.center;
+      const fociCoincideAtCenter = Boolean(
+        c && f1 && f2 &&
+        f1.getDistance(c) <= 1e-9 &&
+        f2.getDistance(c) <= 1e-9
+      );
+      if (fociCoincideAtCenter || this.focalDistance <= 1e-9) {
+        this._pendingConvertToCircle = true;
+      }
+    }
+   }
 
   endTransform() {
     super.endTransform();
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
     this._pendingCloseToEllipse = false;
+    this._pendingConvertToCircle = false;
     this._wasClosedPreview = false;
     this._closedSnapGripId = null;
   }
@@ -582,6 +600,7 @@ export class EllipticalArcEntity extends BaseEntity {
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
     this._pendingCloseToEllipse = false;
+    this._pendingConvertToCircle = false;
     this._wasClosedPreview = false;
     this._closedSnapGripId = null;
   }

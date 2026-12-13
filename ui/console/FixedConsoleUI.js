@@ -37,7 +37,7 @@ export class FixedConsoleUI {
         </div>
 
         <!-- CONTENEDOR DEL LOG -->
-        <div id="fixedConsoleLogArea" class="cad-console-log"></div>
+        <div id="fixedConsoleLogArea" class="cad-console-log select-text cursor-text"></div>
         
         <!-- RENGLÓN INFERIOR FIJO: Contenedor Unificado (Prompt + Input) + Acciones -->
         <div id="fixedConsoleInputRow" class="flex items-center gap-1.5 w-full shrink-0 h-[28px] min-h-[28px] max-h-[28px] relative z-20">

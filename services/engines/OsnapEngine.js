@@ -80,7 +80,6 @@ export class OsnapEngine {
           : this.service.snapFilters;
         const intersectionPathTargets = [
           ...snapTargets,
-          ...ellipseTargets,
           ...(rasterContourMap.size > 0 ? rasterContourMap.values() : [])
         ];
 
@@ -135,6 +134,7 @@ export class OsnapEngine {
             snapFilters,
             snapTargets: intersectionPathTargets,
             circleTargets,
+            ellipseTargets,
             activePath,
             draggedPath,
             isDynamicCurve,

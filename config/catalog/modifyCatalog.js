@@ -426,5 +426,62 @@ export const MODIFY_CATALOG = {
       operationDisabled: 'No es posible conectar con las opciones actuales de extender/recortar.',
       cancelled: 'Conexión cancelada.'
     }
+  },
+  chamfer: {
+    id: 'chamfer',
+    displayName: 'Chanfle',
+    aliases: ['CHANFLE', 'CHAMFER', 'CHA', 'CH'],
+    ui: { buttonId: 'btnFillet', iconId: 'currentFilletIcon', iconName: 'custom:chamfer' },
+    prompts: {
+      first: (modeInfo) => modeInfo
+        ? `Seleccione la primera entidad [${modeInfo}]`
+        : 'Seleccione la primera entidad para el chanfle',
+      second: (modeInfo) => modeInfo
+        ? `Seleccione la segunda entidad [${modeInfo}]`
+        : 'Seleccione la segunda entidad para el chanfle',
+      distance: (dist) => dist
+        ? `Especifique distancia de chanfle <${dist}> (clic izq: cursor, clic der: por defecto)`
+        : 'Especifique distancia de chanfle o posicione con el cursor',
+      distance1: 'Especifique primera distancia D1',
+      distance2: 'Especifique segunda distancia D2',
+      angleDist: 'Especifique distancia D',
+      angle: 'Especifique ángulo A',
+      width: (w) => w
+        ? `Especifique ancho (largo) de chanfle <${w}> (clic izq: cursor, clic der: por defecto)`
+        : 'Especifique ancho (largo) de chanfle o posicione con el cursor'
+    },
+    options: {
+      modeSymmetric: { key: 'D', aliases: ['DISTANCIA', 'DIST', 'SIMETRICO', 'D'], label: 'Distancia' },
+      modeTwoDistances: { key: '2', aliases: ['DOSDISTANCIAS', 'DISTANCIAS', 'D1D2', '2'], label: '2Distancias' },
+      modeAngle: { key: 'A', aliases: ['ANGULO', 'ANGLE', 'ANG', 'A'], label: 'Ángulo' },
+      modeWidth: { key: 'L', aliases: ['ANCHO', 'LARGO', 'WIDTH', 'W', 'L'], label: 'Ancho' },
+      trimOn: { key: 'R', aliases: ['RECORTAR', 'REC', 'TRIM', 'R'], label: 'Recortar=Sí' },
+      trimOff: { key: 'R', aliases: ['RECORTAR', 'REC', 'TRIM', 'R'], label: 'Recortar=No' },
+      extendOn: { key: 'E', aliases: ['EXTENDER', 'EXT', 'E'], label: 'Extender=Sí' },
+      extendOff: { key: 'E', aliases: ['EXTENDER', 'EXT', 'E'], label: 'Extender=No' },
+      nextSolution: { key: 'S', aliases: ['SIGUIENTE', 'SIG', 'NEXT', 'S'], label: 'Siguiente' }
+    },
+    logs: {
+      created: ({ nameA, nameB, summary }) => `Chanfle aplicado entre ${nameA} y ${nameB} (${summary}).`,
+      modeChanged: ({ label }) => `Modo de chanfle: ${label}.`,
+      trimModeChanged: ({ enabled }) => `Recortar en chanfle: ${enabled ? 'Sí' : 'No'}.`,
+      extendModeChanged: ({ enabled }) => `Extender en chanfle: ${enabled ? 'Sí' : 'No'}.`,
+      distanceSet: ({ distance }) => `Distancia de chanfle fijada: ${distance}.`,
+      angleDistSet: ({ distance }) => `Distancia D fijada: ${distance}.`,
+      distance1Set: ({ distance }) => `Primera distancia D1 fijada: ${distance}.`,
+      distance2Set: ({ distance }) => `Segunda distancia D2 fijada: ${distance}.`,
+      angleSet: ({ angle }) => `Ángulo A fijado: ${angle}°.`,
+      widthSet: ({ width }) => `Ancho de chanfle fijado: ${width}.`,
+      invalidEntity: 'La entidad seleccionada no es válida para chanfle.',
+      sameEntity: 'Debe seleccionar dos entidades diferentes.',
+      bothClosed: 'No es posible aplicar chanfle entre dos figuras cerradas.',
+      noIntersection: 'Las entidades no se cruzan al extenderlas.',
+      invalidDistance: 'La distancia de chanfle debe ser mayor a cero.',
+      invalidAngle: 'El ángulo de chanfle debe ser mayor a 0° y menor a 180°.',
+      invalidWidth: 'El ancho de chanfle debe ser mayor a cero.',
+      operationDisabled: 'Con Recortar=No y Extender=No el chanfle requiere una distancia mayor a cero.',
+      noDefault: 'No hay una distancia de chanfle por defecto guardada todavía.',
+      cancelled: 'Chanfle cancelado.'
+    }
   }
 };

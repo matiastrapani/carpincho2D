@@ -447,6 +447,7 @@ export class EllipseEntity extends BaseEntity {
       rotationAngle: this.rotationAngle
     };
     this._isGripSolutionValid = true;
+    this._pendingConvertToCircle = false;
   }
 
   onGripDrag(gripId, currentPt, _startPt, options = {}) {
@@ -455,6 +456,7 @@ export class EllipseEntity extends BaseEntity {
     if (gripId === 'center') {
       this.center = currentPt;
       this._isGripSolutionValid = true;
+      this._pendingConvertToCircle = false;
       return;
     }
 
@@ -494,6 +496,7 @@ export class EllipseEntity extends BaseEntity {
 
       if (nextFocalDist >= majorSemi - 1e-6) {
         this._isGripSolutionValid = false;
+        this._pendingConvertToCircle = false;
         this.paperItem.data.centerPt = anchorCenter.clone();
         this.paperItem.data.radiusX = initRx;
         this.paperItem.data.radiusY = initRy;
@@ -502,10 +505,14 @@ export class EllipseEntity extends BaseEntity {
         return;
       }
 
-      const nextMinorSemi = Math.max(
-        EllipseEntity.MIN_RADIUS,
-        Math.sqrt(Math.max(0, majorSemi * majorSemi - nextFocalDist * nextFocalDist))
-      );
+      const exactCircleSnap = nextFocalDist <= 1e-9;
+      this._pendingConvertToCircle = exactCircleSnap;
+      const nextMinorSemi = exactCircleSnap
+        ? majorSemi
+        : Math.max(
+            EllipseEntity.MIN_RADIUS,
+            Math.sqrt(Math.max(0, majorSemi * majorSemi - nextFocalDist * nextFocalDist))
+          );
       const majorAngleDeg = nextFocalDist > 1e-6
         ? Math.atan2(focalVec.y, focalVec.x) * RAD_TO_DEG
         : (isXMajor ? initRot : initRot + 90);
@@ -589,6 +596,7 @@ export class EllipseEntity extends BaseEntity {
     super.endTransform();
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
+    this._pendingConvertToCircle = false;
   }
 
   cancelTransform() {
@@ -598,6 +606,7 @@ export class EllipseEntity extends BaseEntity {
     super.cancelTransform();
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
+    this._pendingConvertToCircle = false;
   }
 
   toJSON() {

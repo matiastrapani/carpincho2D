@@ -227,11 +227,53 @@ export class RotateTool extends BaseTransformTool {
     this._previewRotationTo(pt, false);
   }
 
+  _collectParametricGripSnapPoints(rawPoint) {
+    const p = this.paper;
+    const snapFilters = this.service?.snapFilters || {};
+    if (!p || !rawPoint || this.service?.isSnapMasterEnabled === false) return [];
+
+    const snapRadius = 14 / (p.view?.zoom || 1);
+    const candidates = [];
+    const seenDomains = new Set();
+
+    const allDomainCandidates = [
+      ...this.parametricGripTargets.map((t) => t?.domain),
+      ...(this.service?.editingEntities || []).map((e) => e?.data?.entity || (e?.paperItem ? e : null))
+    ].filter(Boolean);
+
+    for (const domain of allDomainCandidates) {
+      if (seenDomains.has(domain) || typeof domain.getGrips !== 'function') continue;
+      seenDomains.add(domain);
+      const rawGrips = domain.getGrips();
+      const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+      for (const g of grips) {
+        if (!g?.point) continue;
+        const snapType = g.id === 'center' ? 'center' : (g.style === 'bezierHandle' ? 'node' : 'quadrant');
+        if (snapFilters[snapType] === false) continue;
+        const dist = g.point.getDistance(rawPoint);
+        if (dist <= snapRadius) {
+          candidates.push({
+            point: g.point.clone(),
+            type: snapType,
+            entity: domain.paperItem || null,
+            priority: 0
+          });
+        }
+      }
+    }
+
+    return candidates;
+  }
+
   _resolveRotationTargetPoint(rawPoint, isShift = false) {
     const origin = this.basePoint;
     if (!origin || !rawPoint) return rawPoint;
 
-    const shouldIgnoreSelection = this.phase === 'PICK_DEST_POINT' && !this.copyMode;
+    const hasSubElementTargets =
+      this.subElementTargets.length > 0 ||
+      this.rectSubElementTargets.length > 0 ||
+      this.parametricGripTargets.length > 0;
+    const shouldIgnoreSelection = this.phase === 'PICK_DEST_POINT' && !this.copyMode && !hasSubElementTargets;
     const { ignoreEntities, ignoreSegments, ignoreHandles } = shouldIgnoreSelection
       ? this.snapshotHelper.buildIgnoreContext({
           sourceEntries: this.sourceEntries,
@@ -240,6 +282,7 @@ export class RotateTool extends BaseTransformTool {
           parametricGripTargets: this.parametricGripTargets
         })
       : { ignoreEntities: null, ignoreSegments: null, ignoreHandles: null };
+    const gripSnaps = this._collectParametricGripSnapPoints(rawPoint);
 
     const resolved = this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint: origin,
@@ -247,7 +290,8 @@ export class RotateTool extends BaseTransformTool {
       isShift,
       ignoreEntities,
       ignoreSegments,
-      ignoreHandles
+      ignoreHandles,
+      customSnapPoints: gripSnaps.length > 0 ? gripSnaps : null
     });
     const pt = resolved || rawPoint;
     this.runtime.hud?.updateHUD?.(pt);
@@ -560,7 +604,12 @@ export class RotateTool extends BaseTransformTool {
     }
 
     if (this.phase === 'PICK_BASE_POINT') {
-      this._resolveBaseOsnapPoint(event.point);
+      const gripSnaps = this._collectParametricGripSnapPoints(event.point);
+      if (gripSnaps.length > 0) {
+        this.runtime.resolveConstrainedPoint(event.point, { customSnapPoints: gripSnaps });
+      } else {
+        this._resolveBaseOsnapPoint(event.point);
+      }
       return;
     }
 

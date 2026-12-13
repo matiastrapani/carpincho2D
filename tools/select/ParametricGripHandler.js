@@ -3,10 +3,15 @@
  */
 
 import { TransformEntityCommand, ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
+import { ArcEntity } from '../../entities/ArcEntity.js';
 import { CircleEntity } from '../../entities/CircleEntity.js';
 import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { MixedDragSession } from './MixedDragSession.js';
+import {
+  intersectEllipseEllipse,
+  intersectEllipseWithPath
+} from '../../services/engines/EllipseIntersectionMath.js';
 
 export class ParametricGripHandler {
   constructor(cadService, cadRuntime) {
@@ -16,6 +21,7 @@ export class ParametricGripHandler {
     this.activeGripEntity = null;
     this.activeGripId = null;
     this.gripStartPoint = null;
+    this._isDraggingEdge = false;
     this._wasAlreadySelectedOnDown = false;
     this._wasWholeEntitySelectedOnDown = false;
     this._isShiftOnDown = false;
@@ -239,6 +245,7 @@ export class ParametricGripHandler {
     this.activeGripEntity = itemData.entity;
     this.activeGripId = itemData.gripId;
     this.gripStartPoint = resolvedStartPt;
+    this._isDraggingEdge = isParametricEdge;
     this._isMultiSelectionDrag = this._hasMixedSubSelection();
     this.session.begin(point, event.event || null);
 
@@ -270,36 +277,40 @@ export class ParametricGripHandler {
     if (!center || !Number.isFinite(rx) || !Number.isFinite(ry)) return [];
 
     const snapRadius = 14 / (p.view?.zoom || 1);
-    const fullEllipse = new p.Path.Ellipse({
-      center,
-      radius: [rx, ry],
-      insert: false
-    });
-    if (Math.abs(rot) > 1e-9) {
-      fullEllipse.rotate(rot, center);
-    }
+    const fullEllipseProbe = {
+      data: {
+        isEllipseEntity: true,
+        centerPt: center.clone(),
+        radiusX: rx,
+        radiusY: ry,
+        rotationAngle: rot
+      }
+    };
 
     const results = [];
     const layerManager = this.runtime?.layerManager || null;
-    try {
-      for (const rawEnt of this.service.entities) {
-        const item = rawEnt?.paperItem || rawEnt;
-        if (!item || item === targetPaper || item.visible === false) continue;
-        if (item.data?.isGrid || item.data?.isAuxiliary || item.data?.isHandle || item.data?.isPointEntity) continue;
-        if (layerManager && !layerManager.isEntityVisible(item)) continue;
-        if (!(item instanceof p.Path)) continue;
-        if (item.bounds && fullEllipse.bounds && !item.bounds.expand(1e-3).intersects(fullEllipse.bounds)) continue;
+    for (const rawEnt of this.service.entities) {
+      const item = rawEnt?.paperItem || rawEnt;
+      if (!item || item === targetPaper || item.visible === false) continue;
+      if (item.data?.isGrid || item.data?.isAuxiliary || item.data?.isHandle || item.data?.isPointEntity) continue;
+      if (layerManager && !layerManager.isEntityVisible(item)) continue;
+      if (!(item instanceof p.Path)) continue;
 
-        const hits = fullEllipse.getIntersections(item) || [];
-        hits.forEach((loc) => {
-          if (!loc?.point) return;
-          if (loc.point.getDistance(rawPoint) <= snapRadius) {
-            results.push({ point: loc.point.clone(), type: 'intersection', entity: targetPaper, priority: 0 });
-          }
-        });
-      }
-    } finally {
-      fullEllipse.remove();
+      const isItemElliptical = Boolean(
+        item.data?.isEllipseEntity ||
+        item.data?.isEllipticalArcEntity ||
+        item.data?.entity?.type === 'ellipse' ||
+        item.data?.entity?.type === 'elliptical_arc'
+      );
+      const pts = isItemElliptical
+        ? intersectEllipseEllipse(p, fullEllipseProbe, item)
+        : intersectEllipseWithPath(p, fullEllipseProbe, item);
+
+      pts.forEach((pt) => {
+        if (pt.getDistance(rawPoint) <= snapRadius) {
+          results.push({ point: pt.clone(), type: 'intersection', entity: targetPaper, priority: 0 });
+        }
+      });
     }
     return results;
   }
@@ -351,11 +362,13 @@ export class ParametricGripHandler {
     const isShift = Boolean(event.event?.shiftKey);
     const isCtrl = Boolean(event.event?.ctrlKey || event.event?.metaKey);
     const isCenterGrip = this.activeGripId === 'center';
-    const isWholeParametricDrag = isParametric && (
-      isCenterGrip ||
-      this._wasWholeEntitySelectedOnDown ||
-      this._isWholeParametricSelected(target)
-    );
+    const isWholeParametricDrag = isParametric &&
+      !this._isDraggingEdge &&
+      (
+        isCenterGrip ||
+        this._wasWholeEntitySelectedOnDown ||
+        this._isWholeParametricSelected(target)
+      );
 
     const dragOpts = { isShiftPressed: isShift, isCtrlPressed: isCtrl };
     const targetPaper = target?.paperItem || (target?.segments ? target : null);
@@ -427,6 +440,20 @@ export class ParametricGripHandler {
         this._destGripMarker = marker;
       };
 
+      if (target.type === 'image' && !isWholeParametricDrag) {
+        const rawGrips = target.getGrips();
+        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
+        const gripPt = activeGripDef?.point || targetPt;
+        if (!this._isDraggingEdge) {
+          renderDestGripMarker(gripPt, true, 'square');
+        }
+        this.runtime.hud.updateDragRubberBand(this.gripStartPoint, targetPt, { color: rbColor });
+        this.runtime.hud.updateFeedbackLabels(this.gripStartPoint, targetPt, {
+          color: rbColor,
+          force: true
+        });
+      } else
       if (isWholeParametricDrag) {
         const pivotStartPt = this.gripStartPoint;
         this.runtime?.renderPivotMarker?.(targetPt);
@@ -552,6 +579,88 @@ export class ParametricGripHandler {
     return true;
   }
 
+  _tryConvertEllipticalArcToArc(target, initialState) {
+    if (!target || target.type !== 'elliptical_arc') return false;
+    const isCircleProportions =
+      target.focalDistance <= 1e-9 &&
+      Math.abs(target.radiusX - target.radiusY) <= 1e-9;
+    if (!target._pendingConvertToCircle && !isCircleProportions) return false;
+    if (target.focalDistance > 1e-9) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const radius = (target.radiusX + target.radiusY) * 0.5;
+    const arcEntity = ArcEntity.create(target.center, radius, target.startAngle, target.endAngle, {
+      paper: p,
+      anticlockwise: target.anticlockwise,
+      isDynamic: oldPaper.data?.isDynamicStroke !== false,
+      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+      layerId: oldPaper.data?.layerId
+    });
+    if (!arcEntity) return false;
+
+    const newPaper = arcEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    arcEntity.name = this.runtime?.generateNextEntityName?.('Arco') || 'Arco';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, arcEntity);
+    this.service.executeCommand(replaceCmd);
+    return true;
+  }
+
+  _tryConvertEllipticalArcToArc(target, initialState) {
+    if (!target || target.type !== 'elliptical_arc') return false;
+    const isCircleProportions =
+      target.focalDistance <= 1e-9 &&
+      Math.abs(target.radiusX - target.radiusY) <= 1e-9;
+    if (!target._pendingConvertToCircle && !isCircleProportions) return false;
+    if (target.focalDistance > 1e-9) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const radius = (target.radiusX + target.radiusY) * 0.5;
+    const rot = target.rotationAngle || 0;
+    const startAngle = target.startAngle + rot;
+    const endAngle = target.endAngle + rot;
+
+    const arcEntity = ArcEntity.create(target.center, radius, startAngle, endAngle, {
+      paper: p,
+      anticlockwise: target.anticlockwise,
+      isDynamic: oldPaper.data?.isDynamicStroke !== false,
+      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+      layerId: oldPaper.data?.layerId
+    });
+    if (!arcEntity) return false;
+
+    const newPaper = arcEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    arcEntity.name = this.runtime?.generateNextEntityName?.('Arco') || 'Arco';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, arcEntity);
+    this.service.executeCommand(replaceCmd);
+    return true;
+  }
+
   _tryConvertEllipseToCircle(target, initialState) {
     if (!target || target.type !== 'ellipse') return false;
     if (target.focalDistance > 1e-3) return false;
@@ -655,6 +764,7 @@ export class ParametricGripHandler {
 
       const convertedEntity =
         this._tryConvertEllipseToCircle(target, initialState) ||
+        this._tryConvertEllipticalArcToArc(target, initialState) ||
         this._tryConvertEllipticalArcToEllipse(target, initialState);
 
       if (!convertedEntity && initialState && finalState) {
@@ -738,6 +848,7 @@ export class ParametricGripHandler {
     this.activeGripEntity = null;
     this.activeGripId = null;
     this.gripStartPoint = null;
+    this._isDraggingEdge = false;
     this._wasAlreadySelectedOnDown = false;
     this._wasWholeEntitySelectedOnDown = false;
     this._isShiftOnDown = false;

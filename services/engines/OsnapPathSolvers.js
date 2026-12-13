@@ -8,6 +8,10 @@ import {
   intersectCircleCircle,
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
+import {
+  intersectEllipseEllipse,
+  intersectEllipseWithPath
+} from './EllipseIntersectionMath.js';
 import { resolveEllipseSpec, isPointOnEllipticalArc } from './OsnapPrimitiveSolvers.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
@@ -132,6 +136,7 @@ export function collectIntersectionCandidates({
   snapFilters,
   snapTargets,
   circleTargets,
+  ellipseTargets = [],
   activePath,
   draggedPath,
   isDynamicCurve,
@@ -180,7 +185,7 @@ export function collectIntersectionCandidates({
     });
   });
 
-  const intersectionTargets = Array.from(new Set([...snapTargets, ...circleTargets]))
+  const intersectionTargets = Array.from(new Set([...snapTargets, ...circleTargets, ...ellipseTargets]))
     .filter((ent) => ent !== activePath);
 
   const isPointValidOnEllipticalArc = (ent, pt) => {
@@ -204,9 +209,17 @@ export function collectIntersectionCandidates({
 
       const isCircleA = Boolean(entA.data?.isCircleEntity || entA.data?.isArcEntity);
       const isCircleB = Boolean(entB.data?.isCircleEntity || entB.data?.isArcEntity);
+      const isEllipseA = Boolean(entA.data?.isEllipseEntity || entA.data?.isEllipticalArcEntity || entA.data?.entity?.type === 'ellipse' || entA.data?.entity?.type === 'elliptical_arc');
+      const isEllipseB = Boolean(entB.data?.isEllipseEntity || entB.data?.isEllipticalArcEntity || entB.data?.entity?.type === 'ellipse' || entB.data?.entity?.type === 'elliptical_arc');
 
       if (isCircleA && isCircleB) {
         intersectCircleCircle(p, entA, entB).forEach((pt) => pushUniqueCandidate(pt, entA));
+      } else if (isEllipseA && isEllipseB) {
+        intersectEllipseEllipse(p, entA, entB).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entA));
+      } else if (isEllipseA) {
+        intersectEllipseWithPath(p, entA, entB, isDynamicCurve).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entA));
+      } else if (isEllipseB) {
+        intersectEllipseWithPath(p, entB, entA, isDynamicCurve).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entB));
       } else if (isCircleA) {
         intersectCircleWithPath(p, entA, entB, isDynamicCurve).forEach((pt) => pushIfValidOnArcs(entA, entB, pt, entA));
       } else if (isCircleB) {

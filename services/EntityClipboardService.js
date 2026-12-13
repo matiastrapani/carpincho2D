@@ -5,12 +5,37 @@
 
 import { CopyEntitiesCommand } from './commands/BatchTransformCommands.js';
 import { ImageGripHelper } from '../entities/ImageGripHelper.js';
+import { SvgExportHelper } from './io/SvgExportHelper.js';
+
+const CLIPBOARD_SVG_ATTR = 'data-carpincho-clipboard="1"';
+
+function tagClipboardSvg(svgString) {
+  if (!svgString || typeof svgString !== 'string') return '';
+  return svgString.replace(/<svg\b([^>]*)>/i, `<svg$1 ${CLIPBOARD_SVG_ATTR}>`);
+}
+
+function looksLikeSvgPayload(text) {
+  if (!text || typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  return /^<(?:!doctype|!DOCTYPE|\?xml|svg)\b/i.test(trimmed) && /<svg\b/i.test(trimmed);
+}
 
 export class EntityClipboardService {
   constructor(cadService, cadRuntime) {
     this.service = cadService;
     this.runtime = cadRuntime;
     this.items = [];
+    this._lastWrittenSvg = '';
+  }
+
+  async _writeSystemClipboardText(text) {
+    if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   generateNextEntityName(basePrefix = 'Línea') {
@@ -150,6 +175,19 @@ export class EntityClipboardService {
     if (entries.length === 0) return false;
     this.items = entries;
 
+    const paperInst = this.runtime?.paper || this.service?.paper;
+    if (paperInst) {
+      const rawSvg = SvgExportHelper.buildSVGString({
+        paper: paperInst,
+        service: this.service,
+        runtime: this.runtime
+      });
+      this._lastWrittenSvg = tagClipboardSvg(rawSvg);
+      if (this._lastWrittenSvg) {
+        void this._writeSystemClipboardText(this._lastWrittenSvg);
+      }
+    }
+
     const count = entries.length;
     const msg = count === 1
       ? '[COPIAR] 1 entidad copiada al portapapeles.'
@@ -158,7 +196,28 @@ export class EntityClipboardService {
     return true;
   }
 
-  pasteFromClipboard() {
+  async pasteFromClipboard(prefetchedText = null) {
+    let systemText = typeof prefetchedText === 'string' ? prefetchedText : '';
+    if (!systemText && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+      try {
+        systemText = await navigator.clipboard.readText();
+      } catch {
+        systemText = '';
+      }
+    }
+
+    const hasLocalItems = Array.isArray(this.items) && this.items.length > 0;
+    const isExternalSvg = looksLikeSvgPayload(systemText) &&
+      (!hasLocalItems || systemText.trim() !== this._lastWrittenSvg.trim());
+
+    if (isExternalSvg && typeof this.runtime?.ioService?.importSVGToCanvas === 'function') {
+      this.runtime.ioService.importSVGToCanvas(systemText, null, {
+        fileName: 'portapapeles',
+        source: 'console'
+      });
+      return true;
+    }
+
     if (!Array.isArray(this.items) || this.items.length === 0) {
       return false;
     }
@@ -217,5 +276,6 @@ export class EntityClipboardService {
 
   clear() {
     this.items = [];
+    this._lastWrittenSvg = '';
   }
 }

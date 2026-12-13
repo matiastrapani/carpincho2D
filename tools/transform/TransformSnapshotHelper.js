@@ -288,6 +288,14 @@ export class TransformSnapshotHelper {
 
   rotateParametricGrips(parametricGripTargets, paperAngle, pivotPoint) {
     (parametricGripTargets || []).forEach((entry) => {
+      if (!entry?.domain) return;
+      if (typeof entry.domain.rotate === 'function') {
+        if (entry.initialState) {
+          this.applyStateToEntry(entry, entry.initialState);
+        }
+        entry.domain.rotate(paperAngle, pivotPoint);
+        return;
+      }
       const rotatedGripPt = entry.initialGripPt.rotate(paperAngle, pivotPoint);
       entry.domain.startTransform();
       entry.domain.onGripDrag(entry.gripId, rotatedGripPt, entry.initialGripPt, {});

@@ -533,12 +533,19 @@ function buildEllipticalSubIntervals(spec, cuts) {
     spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, pt
   );
   if (!spec.isArc) {
-    const sorted = cuts
+    const rawSorted = cuts
       .map((c) => {
         const ang = toParam(c.point);
         return { angle: ang, order: (ang + 360) % 360 };
       })
       .sort((a, b) => a.order - b.order);
+    const sorted = [];
+    rawSorted.forEach((item) => {
+      const prev = sorted[sorted.length - 1];
+      if (prev && Math.abs(item.order - prev.order) < 1e-3) return;
+      if (sorted.length > 0 && (360 - item.order + sorted[0].order) < 1e-3) return;
+      sorted.push(item);
+    });
     if (sorted.length < 2) return [];
     return sorted.map((curr, i) => {
       const next = sorted[(i + 1) % sorted.length];
@@ -552,7 +559,7 @@ function buildEllipticalSubIntervals(spec, cuts) {
   }
 
   const totalSweep = EllipticalArcEntity.computeSweep(spec.startAngle, spec.endAngle, spec.anticlockwise);
-  const sorted = cuts
+  const rawSorted = cuts
     .map((c) => {
       const ang = toParam(c.point);
       const offsetDeg = EllipticalArcEntity.computeSweep(spec.startAngle, ang, spec.anticlockwise);
@@ -560,6 +567,11 @@ function buildEllipticalSubIntervals(spec, cuts) {
     })
     .filter((item) => item.offsetDeg > 1e-4 && item.offsetDeg < totalSweep - 1e-4)
     .sort((a, b) => a.offsetDeg - b.offsetDeg);
+  const sorted = [];
+  rawSorted.forEach((item) => {
+    const prev = sorted[sorted.length - 1];
+    if (!prev || Math.abs(item.offsetDeg - prev.offsetDeg) >= 1e-3) sorted.push(item);
+  });
 
   if (sorted.length === 0) return [];
 
@@ -591,6 +603,29 @@ function isEllipticalIntervalInBox(paperInst, spec, iv, boxBounds, isWindowSelec
   return pts.some((pt) => boxBounds.contains(pt));
 }
 
+function findClickedEllipticalIntervalIndex(intervals, clickAngle) {
+  let bestIdx = -1;
+  let bestScore = Infinity;
+  intervals.forEach((iv, idx) => {
+    if (iv.sweep <= 1e-4) return;
+    const off = EllipticalArcEntity.computeSweep(iv.startAngle, clickAngle, iv.anticlockwise);
+    if (off <= iv.sweep + 1.5) {
+      const slack = Math.abs(off - iv.sweep * 0.5);
+      if (slack < bestScore) {
+        bestScore = slack;
+        bestIdx = idx;
+      }
+    } else if (360 - off <= 1.5) {
+      const slack = (360 - off) + iv.sweep * 0.5;
+      if (slack < bestScore) {
+        bestScore = slack;
+        bestIdx = idx;
+      }
+    }
+  });
+  return bestIdx;
+}
+
 export function extractEllipticalTrimArcs(paperInst, targetPath, cuts, clickPt) {
   const spec = resolveEllipticalSpec(targetPath);
   if (!spec || !clickPt) return [];
@@ -600,18 +635,7 @@ export function extractEllipticalTrimArcs(paperInst, targetPath, cuts, clickPt) 
   const clickAngle = EllipticalArcEntity.computeParametricAngle(
     spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, clickPt
   );
-  let bestIdx = -1;
-  let bestSlack = Infinity;
-  intervals.forEach((iv, idx) => {
-    const off = EllipticalArcEntity.computeSweep(iv.startAngle, clickAngle, iv.anticlockwise);
-    if (off <= iv.sweep + 0.5) {
-      const slack = Math.abs(off - iv.sweep * 0.5);
-      if (slack < bestSlack) {
-        bestSlack = slack;
-        bestIdx = idx;
-      }
-    }
-  });
+  const bestIdx = findClickedEllipticalIntervalIndex(intervals, clickAngle);
   if (bestIdx === -1) return [];
 
   const marked = intervals.map((iv, idx) => ({ ...iv, discard: idx === bestIdx }));
@@ -704,18 +728,8 @@ export function extractTrimDiscardedPaths(paperInst, targetPath, cuts, clickLoc)
     const clickAngle = EllipticalArcEntity.computeParametricAngle(
       spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, clickLoc.point
     );
-    let best = null;
-    let bestSlack = Infinity;
-    intervals.forEach((iv) => {
-      const off = EllipticalArcEntity.computeSweep(iv.startAngle, clickAngle, iv.anticlockwise);
-      if (off <= iv.sweep + 0.5) {
-        const slack = Math.abs(off - iv.sweep * 0.5);
-        if (slack < bestSlack) {
-          bestSlack = slack;
-          best = iv;
-        }
-      }
-    });
+    const bestIdx = findClickedEllipticalIntervalIndex(intervals, clickAngle);
+    const best = bestIdx !== -1 ? intervals[bestIdx] : null;
     if (!best || best.sweep <= 1e-4) return [];
     const arcEntity = EllipticalArcEntity.create(
       spec.center, spec.radiusX, spec.radiusY, spec.rotationAngle, best.startAngle, best.endAngle,

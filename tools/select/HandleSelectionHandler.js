@@ -216,11 +216,13 @@ export class HandleSelectionHandler {
 
     const globalDelta = startPt ? finalPoint.subtract(startPt) : event.point.subtract(this.session.mouseStartPt);
     this.session.applyDelta(globalDelta);
+    this.runtime?.hud?.updateHUD?.(finalPoint);
     if (startPt) {
       const rbColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.();
       this.runtime?.hud?.updateDragRubberBand?.(startPt, finalPoint, {
         color: rbColor
       });
+      this.runtime?.hud?.updateFeedbackLabels?.(startPt, finalPoint, { color: rbColor });
     }
     this.session.renderParametricFeedback(globalDelta);
     this.runtime.selectionRenderer.renderBezierHandles();

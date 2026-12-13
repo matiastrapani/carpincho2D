@@ -75,7 +75,7 @@ export class ExtendBoundarySnapResolver {
         item,
         rawPoint,
         mode,
-        { includeBothEnds: true }
+        { includeBothEnds: false }
       );
       if (found.length > 0) {
         candidateTarget = item;

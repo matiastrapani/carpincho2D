@@ -339,3 +339,70 @@ export class ConnectCommand {
   }
 }
 
+export class ChamferCommand {
+  constructor(cadService, mutations = [], bevelEntity = null) {
+    this.service = cadService;
+    this.mutations = (mutations || []).map((m) => ({
+      ...m,
+      entity: BaseEntity.fromItem(m.entity) || m.entity
+    }));
+    this.bevelEntity = bevelEntity ? (BaseEntity.fromItem(bevelEntity) || bevelEntity) : null;
+  }
+
+  getDescription() {
+    const names = this.mutations.map((m) => m.entity?.name).filter(Boolean);
+    const label = names.length >= 2
+      ? `Chanfle entre ${names[0]} y ${names[1]}`
+      : 'Chanfle en esquina';
+    return { tag: 'CHANFLE', label, skipExecuteLog: true };
+  }
+
+  execute() {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+
+    for (let i = 0; i < this.mutations.length; i++) {
+      const m = this.mutations[i];
+      if (!m || m.kind === 'intact' || !m.entity) continue;
+      if (m.kind === 'arc') {
+        m.entity.setArcParameters?.(m.finalArcState);
+      } else if (m.kind === 'ellipticalArc') {
+        m.entity.setEllipticalArcParameters?.(m.finalArcState);
+      } else if (m.kind === 'path') {
+        applyPathSegmentsSnapshot(paperInst, m.entity, m.finalSegments);
+      }
+    }
+
+    if (this.bevelEntity) {
+      this.service.restoreEntity(this.bevelEntity);
+    }
+
+    this.service?.deselectAllEntities?.();
+    this.service?.runtime?.layerManager?.syncZOrder?.();
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+
+  undo() {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+
+    if (this.bevelEntity) {
+      this.service.removeEntity(this.bevelEntity, { dispose: false });
+    }
+
+    for (let i = this.mutations.length - 1; i >= 0; i--) {
+      const m = this.mutations[i];
+      if (!m || m.kind === 'intact' || !m.entity) continue;
+      if (m.kind === 'arc') {
+        m.entity.setArcParameters?.(m.initialArcState);
+      } else if (m.kind === 'ellipticalArc') {
+        m.entity.setEllipticalArcParameters?.(m.initialArcState);
+      } else if (m.kind === 'path') {
+        applyPathSegmentsSnapshot(paperInst, m.entity, m.initialSegments);
+      }
+    }
+
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+}
+

@@ -122,10 +122,10 @@ const TOOLBAR_ENTRIES = [
   { id: 'btnJoin', tooltip: 'Unir', icon: 'custom:unir', disabled: true },
   { id: 'btnExplode', tooltip: 'Explotar', icon: 'custom:explotar', disabled: true },
   {
-    id: 'btnFillet', defaultTool: 'fillet', tooltip: 'Redondear', icon: 'custom:fillet', disabled: true,
+    id: 'btnFillet', defaultTool: 'chamfer', tooltip: 'Redondear / Chanfle', icon: 'custom:chamfer', iconId: 'currentFilletIcon',
     items: [
       { tool: 'fillet', icon: 'custom:fillet', title: 'Redondear (Fillet)', subtitle: 'Empalme curvo con radio', disabled: true },
-      { tool: 'chamfer', icon: 'custom:chamfer', title: 'Chanfle (Chamfer)', subtitle: 'Bisel recto en esquina', disabled: true }
+      { tool: 'chamfer', icon: 'custom:chamfer', title: 'Chanfle (Chamfer)', subtitle: 'Bisel recto en esquina' }
     ]
   },
   { id: 'btnGroup', tooltip: 'Agrupar', icon: 'custom:agrupar', disabled: true },

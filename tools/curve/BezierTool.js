@@ -279,6 +279,7 @@ export class BezierTool extends BaseTool {
     const lastSeg = this.runtime.activePath?.lastSegment;
     if (this.handleCtrl.isSettingHandle || !lastSeg) return;
     const isShift = Boolean(event.event?.shiftKey);
+    this.runtime.hud.clear();
     const dragPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: lastSeg.point,
       isShift,
@@ -289,9 +290,9 @@ export class BezierTool extends BaseTool {
       this.previewLine.remove();
       this.previewLine = null;
     }
-    this.runtime.hud.clear();
     this.runtime.hud.updateHUD(dragPt);
     this.handleCtrl.onDragSegment(lastSeg, dragPt);
+    this.runtime.hud.updateFeedbackLabels(lastSeg.point, dragPt, { force: true });
   }
 
   onMouseMove(event) {

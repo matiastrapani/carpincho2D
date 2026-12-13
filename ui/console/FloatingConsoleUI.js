@@ -31,7 +31,7 @@ export class FloatingConsoleUI {
       <!-- Contenedor del Modal Flotante -->
       <div id="cmdConsoleModal" class="hidden fixed inset-0 pointer-events-none">
         <div id="cmdConsoleWindow" 
-             class="cad-panel w-[800px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute select-none"
+             class="cad-panel w-[800px] h-[480px] min-w-[340px] min-h-[220px] max-w-[95vw] max-h-[90vh] rounded-lg flex flex-col pointer-events-auto border border-[#2a2a32] overflow-hidden absolute"
              style="background-color: #1e1e24 !important; box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 0.70) !important;">
           
           <!-- Tiradores de Redimensionamiento Perimetral (8 Direcciones) -->
@@ -53,7 +53,7 @@ export class FloatingConsoleUI {
           </div>
 
           <!-- Log de Entradas y Salidas -->
-          <div id="cmdConsoleLog" class="cad-console-log bg-[#1e1e24]"></div>          
+          <div id="cmdConsoleLog" class="cad-console-log bg-[#1e1e24] select-text cursor-text"></div>          
           
           <!-- Renglón 2: Contenedor Unificado (Prompt + Input Flotante) -->
           <div id="floatingConsoleInputRow" class="p-2 border-t border-[#2a2a32] bg-[#1e1e24] shrink-0 flex items-center gap-1.5">

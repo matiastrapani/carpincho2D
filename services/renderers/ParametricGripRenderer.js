@@ -52,7 +52,7 @@ export class ParametricGripRenderer {
           hoveredParametricGrip.entity === entity &&
           hoveredParametricGrip.gripId === edge.id
         );
-        const isEdgeActive = forceActiveHighlight || Boolean(
+        const isEdgeActive = Boolean(
           activeParametricGrip &&
           activeParametricGrip.entity === entity &&
           activeParametricGrip.gripId === edge.id
@@ -187,6 +187,7 @@ export class ParametricGripRenderer {
       const selectedSide = cfg.anchorSizeSelectedPx || 7.5;
       const baseStrokeW = cfg.anchorStrokeWidthNormalPx || 1.0;
       const isBezierStyle = grip.style === 'bezierHandle';
+      const isCenterCross = grip.style === 'centerCross';
       const handleBaseSize = cfg.bezierHandleSizePx || 6.0;
 
       let sizePx = isBezierStyle ? handleBaseSize : normalSide;
@@ -198,23 +199,37 @@ export class ParametricGripRenderer {
       const gripOpacity = Number.isFinite(grip.opacity) ? grip.opacity : 1;
 
       if (isActiveGrip) {
-        sizePx = isBezierStyle ? (handleBaseSize + 0.5) : selectedSide;
-        strokeW = cfg.anchorStrokeWidthSelectedPx || 1.5;
+        sizePx = isCenterCross ? 9.0 : (isBezierStyle ? (handleBaseSize + 0.5) : selectedSide);
+        strokeW = isCenterCross ? baseStrokeW : (cfg.anchorStrokeWidthSelectedPx || 1.5);
         strokeColor = activeColor;
       } else if (isHovered) {
-        sizePx = isBezierStyle ? (handleBaseSize + 0.5) : (normalSide + 0.5);
-        strokeW = cfg.anchorStrokeWidthHoverPx || 1.8;
+        sizePx = isCenterCross ? 8.5 : (isBezierStyle ? (handleBaseSize + 0.5) : (normalSide + 0.5));
+        strokeW = isCenterCross ? baseStrokeW : (cfg.anchorStrokeWidthHoverPx || 1.8);
+      } else if (isCenterCross) {
+        sizePx = 8.0;
       }
 
       const size = sizePx / zoom;
-      const gripMarker = new paperInst.Path.Rectangle({
-        point: [grip.point.x - size / 2, grip.point.y - size / 2],
-        size: [size, size],
-        fillColor,
-        strokeColor,
-        strokeWidth: strokeW / zoom,
-        opacity: gripOpacity
-      });
+      const gripMarker = isCenterCross
+        ? new paperInst.CompoundPath({
+            children: [
+              new paperInst.Path.Circle({ center: grip.point, radius: size / 1.5 }),
+              new paperInst.Path.Line(grip.point.subtract([size, 0]), grip.point.add([size, 0])),
+              new paperInst.Path.Line(grip.point.subtract([0, size]), grip.point.add([0, size]))
+            ],
+            strokeColor,
+            strokeWidth: strokeW / zoom,
+            fillColor: null,
+            opacity: gripOpacity
+          })
+        : new paperInst.Path.Rectangle({
+            point: [grip.point.x - size / 2, grip.point.y - size / 2],
+            size: [size, size],
+            fillColor,
+            strokeColor,
+            strokeWidth: strokeW / zoom,
+            opacity: gripOpacity
+          });
 
       gripMarker.data = {
         isParametricGrip: true,

@@ -47,7 +47,7 @@
    - **Fidelidad de formato:** Respetar exactamente espacios, tabulaciones, saltos de línea y líneas en blanco del archivo original.
    - **Bloques independientes:** Separar cambios distantes de un mismo archivo en distintos hunks `@@ ... @@` (si se refactoriza un método completo, reemplazarlo íntegro dentro de su hunk con 3 líneas de contexto antes y después).
 3. **Orden de Migración Estructural:** Cuando se evolucione una entidad, motor o contrato compartido, actualizar primero la clase base/servicio y todos sus consumidores directos antes de cambiar el tipo de dato emitido en origen, garantizando que el sistema compile y funcione sin estados intermedios rotos.
-4. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador e indicar que probar para verificar los cambios, hacer `git commit` (actualizando `areas.yaml` si se crearon o movieron archivos) y abrir chat nuevo adjuntando este `ARCHITECTURE.md`. Hacer un balance de lo que quedaría pendiente de lo que se hizo o se podría mejorar u optimizar.
+4. **Chats atómicos:** Una tarea por chat. Al terminar y verificar en navegador e indicar que probar para verificar los cambios, hacer `git commit` (mencionando los cambios para `areas.yaml` si se crearon o movieron archivos) y abrir chat nuevo adjuntando este `ARCHITECTURE.md`. Hacer un balance de lo que quedaría pendiente de lo que se hizo o se podría mejorar u optimizar.
 
 ## 7. Extensibilidad y Contratos Modulares
 - **Datos Planos e Invariantes:** Toda propiedad específica de una entidad (`radius`, `width`, `height`, `dashArray`, etc.) debe almacenarse como dato serializable en `entity.data`. La validación de rangos físicos y el recálculo de geometría/handles ocurren en el Servicio o Comando, nunca en la UI.

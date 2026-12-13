@@ -12,6 +12,7 @@ export class InputDispatcher {
     this._onKeyDown = this.handleGlobalKeydown.bind(this);
     this._onKeyUp = this.handleGlobalKeyup.bind(this);
     this._onWindowBlur = this._handleWindowBlur.bind(this);
+    this._onPaste = this.handleGlobalPaste.bind(this);
 
     this.setupListeners();
   }
@@ -20,12 +21,14 @@ export class InputDispatcher {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onWindowBlur);
+    window.addEventListener('paste', this._onPaste, true);
   }
 
   cleanup() {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onWindowBlur);
+    window.removeEventListener('paste', this._onPaste, true);
     if (this.service) {
       this.service.isSnapSuspendedByAlt = false;
     }
@@ -44,6 +47,101 @@ export class InputDispatcher {
     const paperLib = cadRuntime?.paper || this.service?.paper || null;
     if (paperLib?.view) {
       paperLib.view.update();
+    }
+  }
+
+  _hasActiveTextSelection(activeElement, isConsoleInput) {
+    if (isConsoleInput && activeElement && typeof activeElement.selectionStart === 'number') {
+      if (activeElement.selectionStart !== activeElement.selectionEnd) {
+        return true;
+      }
+    }
+
+    const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      return false;
+    }
+
+    const selectedText = sel.toString();
+    if (selectedText.length > 0) return true;
+
+    const range = sel.getRangeAt(0);
+    const commonAncestor = range?.commonAncestorContainer;
+    const ancestorEl = commonAncestor?.nodeType === 1 ? commonAncestor : commonAncestor?.parentElement;
+    return Boolean(ancestorEl?.closest?.('#fixedConsoleBox, #cmdConsoleWindow, .cad-console-log'));
+  }
+
+  _looksLikeSvgClipboardText(text) {
+    if (!text || typeof text !== 'string') return false;
+    const trimmed = text.trim();
+    return /^<(?:!doctype|!DOCTYPE|\?xml|svg)\b/i.test(trimmed) && /<svg\b/i.test(trimmed);
+  }
+
+  handleGlobalPaste(e) {
+    const cadRuntime = this.runtime;
+    if (!cadRuntime) return;
+
+    const consoleManager = cadRuntime.consoleManager;
+    const activeElement = document.activeElement;
+    const activeTag = activeElement ? activeElement.tagName : '';
+    const isConsoleInput = Boolean(consoleManager?.isInputElement?.(activeElement)) ||
+      activeElement?.id === 'cmdInput' || activeElement?.id === 'cmdInputFloating';
+
+    // No interferir con inputs del panel lateral (capas, propiedades, etc.)
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) && !isConsoleInput) {
+      return;
+    }
+
+    const clipboardData = e.clipboardData || window.clipboardData;
+    const plainText = clipboardData?.getData?.('text/plain') || '';
+    const isSvgEntityPayload = this._looksLikeSvgClipboardText(plainText);
+    const hasLocalEntities = (cadRuntime.clipboardItems?.length || 0) > 0;
+
+    // 1. Si el portapapeles contiene SVG de entidades, siempre pegar como entidad en el canvas
+    if (isSvgEntityPayload) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (cadRuntime.currentToolMode !== 'select' && typeof cadRuntime.setTool === 'function') {
+        cadRuntime.setTool('select');
+      }
+      cadRuntime.pasteFromClipboard?.(plainText);
+      return;
+    }
+
+    // 2. Si el portapapeles tiene imagen raster (ej. captura de pantalla)
+    const pastedFiles = Array.from(clipboardData?.files || []);
+    const imageFile = pastedFiles.find((f) => f.type?.startsWith('image/'));
+    if (imageFile && typeof cadRuntime.ioService?.importFile === 'function') {
+      e.preventDefault();
+      e.stopPropagation();
+      cadRuntime.ioService.importFile(imageFile, null, { source: 'clipboard' });
+      return;
+    }
+
+    // 3. Si es texto plano (comandos, coordenadas, números): dejar que se pegue en la consola
+    if (plainText.length > 0) {
+      if (!isConsoleInput) {
+        const targetInput = consoleManager?.getActiveInput?.() || consoleManager?.fixedUI?.input;
+        if (targetInput) {
+          e.preventDefault();
+          targetInput.focus({ preventScroll: true });
+          const start = targetInput.selectionStart ?? targetInput.value.length;
+          const end = targetInput.selectionEnd ?? targetInput.value.length;
+          targetInput.setRangeText(plainText, start, end, 'end');
+          targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      return;
+    }
+
+    // 4. Fallback si el portapapeles del sistema viene vacío pero hay entidades copiadas en memoria
+    if (hasLocalEntities) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (cadRuntime.currentToolMode !== 'select' && typeof cadRuntime.setTool === 'function') {
+        cadRuntime.setTool('select');
+      }
+      cadRuntime.pasteFromClipboard?.('');
     }
   }
 
@@ -116,11 +214,7 @@ export class InputDispatcher {
 
     // 3b. Copiar selección al portapapeles (Ctrl+C / Cmd+C)
     if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
-      const browserSelection = window.getSelection?.()?.toString();
-      if (browserSelection && browserSelection.length > 0) {
-        return;
-      }
-      if (isConsoleInput && activeElement.selectionStart !== activeElement.selectionEnd) {
+      if (this._hasActiveTextSelection(activeElement, isConsoleInput)) {
         return;
       }
 
@@ -131,19 +225,8 @@ export class InputDispatcher {
       return;
     }
 
-    // 3c. Pegar desde portapapeles (Ctrl+V / Cmd+V)
+    // 3c. Pegar desde portapapeles (Ctrl+V / Cmd+V): delegar al evento nativo 'paste'
     if (isCtrlOrCmd && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'v' || e.code === 'KeyV')) {
-      if (isConsoleInput) {
-        return;
-      }
-
-      if ((cadRuntime?.clipboardItems?.length || 0) > 0) {
-        e.preventDefault();
-        if (cadRuntime?.currentToolMode !== 'select' && typeof cadRuntime?.setTool === 'function') {
-          cadRuntime.setTool('select');
-        }
-        cadRuntime?.pasteFromClipboard?.();
-      }
       return;
     }
 

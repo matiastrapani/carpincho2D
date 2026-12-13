@@ -8,6 +8,10 @@ import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
 import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { applyPathSegmentsSnapshot } from '../commands/EditCommands.js';
 import { intersectCircleCircle, intersectCircleWithPath } from './CircleIntersectionMath.js';
+import {
+  intersectEllipseEllipse,
+  intersectEllipseWithPath
+} from './EllipseIntersectionMath.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
@@ -951,6 +955,7 @@ function computeSingleEndIntersections(paperInst, extendInfo, targetItem, cursor
 
   const targetProbe = buildProjectedTargetProbe(paperInst, targetItem);
   const isTargetCircular = Boolean(targetProbe.data?.isCircleEntity || targetProbe.data?.isArcEntity);
+  const isTargetElliptical = Boolean(targetProbe.data?.isEllipseEntity || targetProbe.data?.isEllipticalArcEntity);
 
   try {
     if (extendInfo.isArc) {
@@ -969,6 +974,8 @@ function computeSingleEndIntersections(paperInst, extendInfo, targetItem, cursor
 
       const pts = isTargetCircular
         ? intersectCircleCircle(paperInst, fullCircleProbe, targetProbe)
+        : isTargetElliptical
+        ? intersectEllipseWithPath(paperInst, targetProbe, fullCircleProbe)
         : intersectCircleWithPath(paperInst, fullCircleProbe, targetProbe);
 
       pts.forEach((pt) => {
@@ -988,30 +995,31 @@ function computeSingleEndIntersections(paperInst, extendInfo, targetItem, cursor
       const remainingGap = Math.max(0, 360 - initialSweep);
       if (remainingGap <= 1e-3) return [];
 
-      const fullEllipseProbe = new paperInst.Path.Ellipse({
-        center,
-        radius: [radiusX, radiusY],
-        insert: false
-      });
-      if (rotationAngle) fullEllipseProbe.rotate(rotationAngle, center);
+      const fullEllipseProbe = {
+        data: {
+          isEllipseEntity: true,
+          centerPt: center.clone(),
+          radiusX,
+          radiusY,
+          rotationAngle
+        }
+      };
 
-      try {
-        const hits = fullEllipseProbe.getIntersections(targetProbe);
-        hits.forEach((loc) => {
-          if (!loc?.point) return;
-          const hitAngle = EllipticalArcEntity.parametricAngleOfPoint(center, radiusX, radiusY, rotationAngle, loc.point);
-          const deltaDeg = isStart
-            ? EllipticalArcEntity.computeSweep(startAngle, hitAngle, !anticlockwise)
-            : EllipticalArcEntity.computeSweep(endAngle, hitAngle, anticlockwise);
-          if (deltaDeg > 1e-3 && deltaDeg <= remainingGap + 1e-2) {
-            const baseAngle = isStart ? startAngle : endAngle;
-            const extAnticlockwise = isStart ? !anticlockwise : anticlockwise;
-            pushUnique(loc.point, measureEllipticalArcSweepLength(radiusX, radiusY, baseAngle, deltaDeg, extAnticlockwise));
-          }
-        });
-      } finally {
-        fullEllipseProbe.remove();
-      }
+      const pts = isTargetElliptical
+        ? intersectEllipseEllipse(paperInst, fullEllipseProbe, targetProbe)
+        : intersectEllipseWithPath(paperInst, fullEllipseProbe, targetProbe);
+
+      pts.forEach((pt) => {
+        const hitAngle = EllipticalArcEntity.parametricAngleOfPoint(center, radiusX, radiusY, rotationAngle, pt);
+        const deltaDeg = isStart
+          ? EllipticalArcEntity.computeSweep(startAngle, hitAngle, !anticlockwise)
+          : EllipticalArcEntity.computeSweep(endAngle, hitAngle, anticlockwise);
+        if (deltaDeg > 1e-3 && deltaDeg <= remainingGap + 1e-2) {
+          const baseAngle = isStart ? startAngle : endAngle;
+          const extAnticlockwise = isStart ? !anticlockwise : anticlockwise;
+          pushUnique(pt, measureEllipticalArcSweepLength(radiusX, radiusY, baseAngle, deltaDeg, extAnticlockwise));
+        }
+      });
     } else if (extendInfo.isBezier && mode === 'smooth' && !extendInfo.isSingular) {
       const targetSpan = targetItem.bounds
         ? anchorPt.getDistance(targetItem.bounds.center) + Math.hypot(targetItem.bounds.width, targetItem.bounds.height) * 2
@@ -1041,16 +1049,19 @@ function computeSingleEndIntersections(paperInst, extendInfo, targetItem, cursor
       });
 
       try {
-        const hits = probeCurve.getIntersections(targetProbe);
-        hits.forEach((loc) => {
-          if (loc?.point && loc.offset > 1e-4) {
+        const pts = isTargetElliptical
+          ? intersectEllipseWithPath(paperInst, targetProbe, probeCurve)
+          : probeCurve.getIntersections(targetProbe).map((loc) => loc?.point).filter(Boolean);
+        pts.forEach((pt) => {
+          const loc = probeCurve.getNearestLocation(pt);
+          if (loc && loc.offset > 1e-4) {
             const exactK = solveBezierFactorForArcLength(
               paperInst,
               extendInfo.initialControls,
               isStart,
               loc.offset
             );
-            pushUnique(loc.point, loc.offset, { bezierK: exactK });
+            pushUnique(pt, loc.offset, { bezierK: exactK });
           }
         });
       } finally {
@@ -1073,6 +1084,8 @@ function computeSingleEndIntersections(paperInst, extendInfo, targetItem, cursor
       try {
         const pts = isTargetCircular
           ? intersectCircleWithPath(paperInst, targetProbe, rayPath)
+          : isTargetElliptical
+          ? intersectEllipseWithPath(paperInst, targetProbe, rayPath)
           : rayPath.getIntersections(targetProbe).map((loc) => loc?.point).filter(Boolean);
 
         pts.forEach((pt) => {

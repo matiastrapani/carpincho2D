@@ -237,42 +237,6 @@ export class ExtendTool extends BaseTool {
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
-  _maybeAutoFlipExtendEnd(rawPoint) {
-    if (!this.extendData || !rawPoint) return;
-    const { isStart, startPt, endPt, path } = this.extendData;
-
-    if (this.extendData.isArc || this.extendData.isEllipticalArc) return;
-
-    const curAnchor = isStart ? startPt : endPt;
-    const curDir = this._getActiveDirection(this.extendData);
-    if (!curDir) return;
-    const curProj = rawPoint.subtract(curAnchor).dot(curDir);
-    if (curProj > 1e-6) return;
-
-    const oppInfo = computeExtendInfo(this.paper, path, startPt, { forceIsStart: !isStart });
-    const oppDir = this._getActiveDirection(oppInfo);
-    const oppAnchor = !isStart ? startPt : endPt;
-    if (!oppInfo || !oppDir) return;
-
-    const oppProj = rawPoint.subtract(oppAnchor).dot(oppDir);
-    if (oppProj <= 1e-6) return;
-
-    // Evaluar posición respecto al punto medio de la cuerda entre extremos para evitar flips en curvas en "C"
-    const chordVec = endPt.subtract(startPt);
-    const chordLen = chordVec.length;
-    if (chordLen > 1e-4) {
-      const chordMid = startPt.add(endPt).multiply(0.5);
-      const chordUnit = chordVec.divide(chordLen);
-      const sideFromMid = rawPoint.subtract(chordMid).dot(chordUnit);
-      const crossedToOppositeHalf = isStart ? (sideFromMid > chordLen * 0.1) : (sideFromMid < -chordLen * 0.1);
-      if (!crossedToOppositeHalf) return;
-    }
-
-    if (oppProj > curProj) {
-      this.extendData = oppInfo;
-    }
-  }
-
   _cycleBoundarySnapSolution() {
     if (!this.extendData || !this.boundarySnapResolver.cycle()) return false;
     if (this.lastCursorPoint) {
@@ -298,9 +262,6 @@ export class ExtendTool extends BaseTool {
     }
     this.previewController.syncProjectionGuide(snappedSolution);
     const effectivePoint = snappedSolution ? snappedSolution.point : rawPoint;
-    if (!snappedSolution) {
-      this._maybeAutoFlipExtendEnd(rawPoint);
-    }
 
     const cycleSuffix = this.boundarySnapResolver.getCycleSuffix();
 

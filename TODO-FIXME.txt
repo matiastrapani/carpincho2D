@@ -115,3 +115,16 @@ en seleccion de subelementos segmentos o curvas marcar el hover
   [x] cuadrados, permitir construir por distancia de lado
 
   [x] al mover elementos en modo edicion los grips fijos de elipse deben funcionar con osnap
+
+
+ttr no funcionan bien los snaps de interseccion punto medio endpoint, tampoco sobre las entidades tangentes. a veces no funcionan las distintas opciones
+ttr y gridsnap no funciona, tampoco
+
+se puede copiar entidades a clipboard, svg mmm?
+
+split no se entiende cuando corta ux 
+arrastre magnetico de default en chamfer
+si en modo edicion los focos se llevan al centro convertir en circulos
+
+opciones en chanfle con tab solo en arcos
+dos elipses o circulos superpuestos y cortados chaflan falla al salir de los contornos

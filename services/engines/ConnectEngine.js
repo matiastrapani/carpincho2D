@@ -15,6 +15,10 @@ import {
   applyBezierExtension
 } from './ExtendMath.js';
 import { intersectCircleCircle, intersectCircleWithPath } from './CircleIntersectionMath.js';
+import {
+  intersectEllipseEllipse,
+  intersectEllipseWithPath
+} from './EllipseIntersectionMath.js';
 
 const EXTENSION_SPAN = 1e6;
 const EPS = 1e-5;
@@ -96,7 +100,8 @@ function buildVirtualProbe(paperInst, item, hitPt) {
       else probe.addSegment(new paperInst.Segment(farPt));
       return;
     }
-    const k = solveBezierFactorForArcLength(paperInst, endInfo.initialControls, isStartSide, Math.min(EXTENSION_SPAN, 5000));
+    const maxBezierExt = Math.max(probe.length * 1.5, 250);
+    const k = solveBezierFactorForArcLength(paperInst, endInfo.initialControls, isStartSide, maxBezierExt);
     applyBezierExtension(paperInst, probe, isStartSide, k, endInfo.initialControls);
   };
 
@@ -108,10 +113,18 @@ function buildVirtualProbe(paperInst, item, hitPt) {
 function collectProbeIntersections(paperInst, probeA, probeB) {
   const isCircA = Boolean(probeA.data?.isCircleEntity);
   const isCircB = Boolean(probeB.data?.isCircleEntity);
+  const isEllA = Boolean(probeA.data?.isEllipseEntity);
+  const isEllB = Boolean(probeB.data?.isEllipseEntity);
   let pts = [];
 
   if (isCircA && isCircB) {
     pts = intersectCircleCircle(paperInst, probeA, probeB);
+  } else if (isEllA && isEllB) {
+    pts = intersectEllipseEllipse(paperInst, probeA, probeB);
+  } else if (isEllA) {
+    pts = intersectEllipseWithPath(paperInst, probeA, probeB);
+  } else if (isEllB) {
+    pts = intersectEllipseWithPath(paperInst, probeB, probeA);
   } else if (isCircA) {
     pts = intersectCircleWithPath(paperInst, probeA, probeB);
   } else if (isCircB) {
@@ -329,6 +342,17 @@ function extractPathSubSegments(paperInst, basePath, fromOffset, toOffset, start
 }
 
 function findAllLocationsNearPoint(paperInst, probe, targetPt, minOrig, maxOrig, tol = 0.15) {
+  // Si targetPt coincide con un extremo original de la entidad, evitar duplicar offsets
+  // entre el tramo original y el tramo extendido
+  const startPt = probe.getLocationAt(minOrig)?.point;
+  const endPt = probe.getLocationAt(maxOrig)?.point;
+  if (startPt && startPt.getDistance(targetPt) <= 1e-3) {
+    return [minOrig];
+  }
+  if (endPt && endPt.getDistance(targetPt) <= 1e-3) {
+    return [maxOrig];
+  }
+
   const offsets = [];
   const pushOffset = (off) => {
     if (typeof off === 'number' && !offsets.some((o) => Math.abs(o - off) <= 1e-2)) {
@@ -375,6 +399,15 @@ function buildSinglePathTrimExtendMutation(paperInst, item, probe, vOff, hOff, v
   const initialSegments = cloneSegments(item);
   const startPt = item.firstSegment.point;
   const endPt = item.lastSegment.point;
+
+  // Si el vértice ya coincide con el extremo elegido de la entidad (ej. curvas nacidas de un Split),
+  // la entidad ya termina exactamente en el vértice: no recortar ni extender
+  const endpointSnapTol = 1e-3;
+  if (vertexPt.getDistance(startPt) <= endpointSnapTol || vertexPt.getDistance(endPt) <= endpointSnapTol) {
+    const matchedEnd = vertexPt.getDistance(startPt) <= endpointSnapTol ? startPt : endPt;
+    return { mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: matchedEnd.getDistance(hitPt) };
+  }
+
   const origStartLoc = probe.getNearestLocation(startPt);
   const origEndLoc = probe.getNearestLocation(endPt);
   if (!origStartLoc || !origEndLoc) return null;
@@ -548,12 +581,30 @@ export function solveConnectOperation(
 
   try {
     const intersections = collectProbeIntersections(paperInst, probeA.probe, probeB.probe);
+    const closedA = probeA.isClosed;
+    const closedB = probeB.isClosed;
+
+    // Inyectar extremos compartidos entre entidades abiertas (ej. curvas nacidas de un Split o gota cerrada en 2 tramos)
+    // para evitar que la extrapolación cúbica de Paper.js omita el vértice exacto
+    if (!closedA && !closedB) {
+      const endsA = [itemA.firstSegment?.point, itemA.lastSegment?.point].filter(Boolean);
+      const endsB = [itemB.firstSegment?.point, itemB.lastSegment?.point].filter(Boolean);
+      endsA.forEach((ptA) => {
+        endsB.forEach((ptB) => {
+          if (ptA.getDistance(ptB) <= 1e-3) {
+            const sharedPt = ptA.add(ptB).multiply(0.5);
+            if (!intersections.some((u) => u.getDistance(sharedPt) <= 1e-3)) {
+              intersections.push(sharedPt);
+            }
+          }
+        });
+      });
+    }
+
     if (intersections.length === 0) {
       return { ok: false, error: 'noIntersection' };
     }
 
-    const closedA = probeA.isClosed;
-    const closedB = probeB.isClosed;
     const candidates = [];
     const modeFlags = { allowExtend, allowTrim };
 
@@ -566,7 +617,10 @@ export function solveConnectOperation(
         candidatesB.forEach((candB) => {
           const mutationA = candA.mutation;
           const mutationB = candB.mutation;
-          const hasEffectiveChange = (mutationA && mutationA.kind !== 'intact') || (mutationB && mutationB.kind !== 'intact');
+          const aAtEnd = cand.getDistance(itemA.firstSegment.point) <= 1e-3 || cand.getDistance(itemA.lastSegment.point) <= 1e-3;
+          const bAtEnd = cand.getDistance(itemB.firstSegment.point) <= 1e-3 || cand.getDistance(itemB.lastSegment.point) <= 1e-3;
+          const bothMeetAtVertex = aAtEnd && bAtEnd;
+          const hasEffectiveChange = (mutationA && mutationA.kind !== 'intact') || (mutationB && mutationB.kind !== 'intact') || bothMeetAtVertex;
           if (mutationA && mutationB && hasEffectiveChange) {
             const dA = cand.getDistance(firstTarget.hitPoint) + candA.endBias * 1.5;
             const dB = cand.getDistance(secondTarget.hitPoint) + candB.endBias * 1.5;

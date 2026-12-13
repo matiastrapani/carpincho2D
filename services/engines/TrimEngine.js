@@ -12,6 +12,11 @@ import {
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
 import {
+  intersectEllipseEllipse,
+  intersectEllipseWithPath,
+  resolveEllipseParams
+} from './EllipseIntersectionMath.js';
+import {
   extractBoxTrimDiscardedPaths,
   extractTrimDiscardedPaths,
   extractTrimRemainingPaths,
@@ -522,6 +527,8 @@ export class TrimEngine {
     const targetDomain = this._resolveDomainEntity(targetPath);
     const isCircleTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
       Boolean(targetPath.data?.isCircleEntity || targetPath.data?.isArcEntity);
+    const isEllipseTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+      Boolean(targetPath.data?.isEllipseEntity || targetPath.data?.isEllipticalArcEntity);
     const rawCuts = [];
 
     boundariesList.forEach((rawBoundary) => {
@@ -554,6 +561,8 @@ export class TrimEngine {
       const boundaryDomain = this._resolveDomainEntity(boundary);
       const isCircleBoundary = boundaryDomain?.type === 'circle' || boundaryDomain?.type === 'arc' ||
         Boolean(boundary.data?.isCircleEntity || boundary.data?.isArcEntity);
+      const isEllipseBoundary = boundaryDomain?.type === 'ellipse' || boundaryDomain?.type === 'elliptical_arc' ||
+        Boolean(boundary.data?.isEllipseEntity || boundary.data?.isEllipticalArcEntity);
       if (isCircleTarget || isCircleBoundary) {
         const exactPts = (isCircleTarget && isCircleBoundary)
           ? intersectCircleCircle(p, targetPath, boundary)
@@ -583,6 +592,58 @@ export class TrimEngine {
         }
 
         if (!isCircleTarget && !boundary.closed && boundary.segments?.length >= 2) {
+          [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
+            if (exactPts.some((pt) => pt.getDistance(endPt) <= TJUNCTION_TOL * 2)) return;
+            const nearestLoc = targetPath.getNearestLocation(endPt);
+            if (nearestLoc && nearestLoc.point.getDistance(endPt) <= TJUNCTION_TOL) {
+              rawCuts.push({ offset: nearestLoc.offset, point: endPt.clone(), boundary });
+            }
+          });
+        }
+        return;
+      }
+
+      if (isEllipseTarget || isEllipseBoundary) {
+        const exactPts = (isEllipseTarget && isEllipseBoundary)
+          ? intersectEllipseEllipse(p, targetPath, boundary)
+          : isEllipseTarget
+            ? intersectEllipseWithPath(p, targetPath, boundary)
+            : intersectEllipseWithPath(p, boundary, targetPath);
+
+        exactPts.forEach((pt) => {
+          const loc = targetPath.getNearestLocation(pt);
+          if (loc) rawCuts.push({ offset: loc.offset, point: pt.clone(), boundary, isExactAnalytic: true });
+        });
+
+        if (isEllipseTarget && !boundary.closed && boundary.segments?.length >= 2) {
+          const params = resolveEllipseParams(targetPath);
+          if (params) {
+            const phi = -params.rotationAngle * (Math.PI / 180);
+            const cosP = Math.cos(phi);
+            const sinP = Math.sin(phi);
+            [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
+              const dx = endPt.x - params.center.x;
+              const dy = endPt.y - params.center.y;
+              const lx = dx * cosP - dy * sinP;
+              const ly = dx * sinP + dy * cosP;
+              const normLen = Math.hypot(lx / params.radiusX, ly / params.radiusY);
+              if (normLen > 1e-12 && Math.abs(normLen - 1) <= 1e-3) {
+                const exactLx = (lx / normLen);
+                const exactLy = (ly / normLen);
+                const exactPt = new p.Point(
+                  params.center.x + exactLx * cosP + exactLy * sinP,
+                  params.center.y - exactLx * sinP + exactLy * cosP
+                );
+                if (!exactPts.some((pt) => pt.getDistance(exactPt) <= TJUNCTION_TOL * 2)) {
+                  const loc = targetPath.getNearestLocation(exactPt);
+                  if (loc) rawCuts.push({ offset: loc.offset, point: exactPt, boundary, isExactAnalytic: true });
+                }
+              }
+            });
+          }
+        }
+
+        if (!isEllipseTarget && !boundary.closed && boundary.segments?.length >= 2) {
           [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
             if (exactPts.some((pt) => pt.getDistance(endPt) <= TJUNCTION_TOL * 2)) return;
             const nearestLoc = targetPath.getNearestLocation(endPt);

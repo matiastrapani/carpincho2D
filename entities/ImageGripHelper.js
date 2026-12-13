@@ -81,7 +81,7 @@ export class ImageGripHelper {
       { id: 'ne', point: corners.ne, cursor: 'nesw-resize' },
       { id: 'se', point: corners.se, cursor: 'nwse-resize' },
       { id: 'sw', point: corners.sw, cursor: 'nesw-resize' },
-      { id: 'center', point: corners.center, cursor: 'move' }
+      { id: 'center', point: corners.center, cursor: 'move', style: 'centerCross' }
     ];
 
     const outlineSegments = [corners.nw, corners.ne, corners.se, corners.sw];
