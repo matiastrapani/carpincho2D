@@ -376,13 +376,7 @@ export class ScaleNUGeometryHelper {
     if (targetDomain.type === 'point' && targetDomain.position) {
       const currentPos = targetDomain.position.clone();
       const nextPos = ScaleNUGeometryHelper.scalePointNU(currentPos, factor1, factor2, frame, Ctor);
-      const delta = nextPos.subtract(currentPos);
-      if (typeof targetDomain.translate === 'function') {
-        targetDomain.translate(delta);
-      } else {
-        targetDomain.position = nextPos;
-        item?.translate?.(delta);
-      }
+      targetDomain.position = nextPos;
       return;
     }
 

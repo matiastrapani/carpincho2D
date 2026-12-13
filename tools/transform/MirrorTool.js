@@ -33,12 +33,15 @@ export class MirrorTool extends BaseTransformTool {
 
   _getCurrentOptions() {
     const { options } = CAD_CATALOG.tools.mirror;
+    const modeOpt = this.isCentralMode
+      ? { ...options.modeCentral, active: true }
+      : { ...options.modeAxial, active: true };
     const copyOpt = this.copyMode
       ? { ...options.copyOn, active: true }
       : { ...options.copyOff, active: false };
 
     if (this.phase === 'PICK_BASE_POINT') {
-      const list = [copyOpt];
+      const list = [modeOpt, copyOpt];
       if (this.copyMode && this.copiesPlacedCount > 0) {
         list.push({ ...options.undo, active: false }, { ...options.finish, active: false });
       }
@@ -46,7 +49,7 @@ export class MirrorTool extends BaseTransformTool {
     }
 
     if (this.phase === 'PICK_AXIS_END') {
-      const list = [copyOpt, { ...options.undo, active: false }];
+      const list = [modeOpt, copyOpt, { ...options.undo, active: false }];
       if (this.copyMode && this.copiesPlacedCount > 0) {
         list.push({ ...options.finish, active: false });
       }
@@ -206,6 +209,16 @@ export class MirrorTool extends BaseTransformTool {
     super._clearVisualGuides();
   }
 
+  _getActiveIgnoreContext() {
+    if (this.copyMode || !this._hasCapturedTargets()) return null;
+    return this.snapshotHelper.buildIgnoreContext({
+      sourceEntries: this.sourceEntries,
+      subElementTargets: this.subElementTargets,
+      rectSubElementTargets: this.rectSubElementTargets,
+      parametricGripTargets: this.parametricGripTargets
+    });
+  }
+
   _applyMirrorPreview(spec) {
     if (!spec) return;
     if (this.copyMode) {
@@ -231,7 +244,10 @@ export class MirrorTool extends BaseTransformTool {
     if (this.isCentralMode && this.phase === 'PICK_BASE_POINT') {
       if (!this._hasCapturedTargets()) this._captureSourceEntries();
       if (!this._hasCapturedTargets()) return;
-      const centerPt = this._resolveBaseOsnapPoint(rawPoint);
+      const ignoreCtx = this._getActiveIgnoreContext();
+      const centerPt = ignoreCtx
+        ? (this.runtime.resolveConstrainedPoint(rawPoint, ignoreCtx) || rawPoint)
+        : this._resolveBaseOsnapPoint(rawPoint);
       if (typeof this.runtime.renderPivotMarker === 'function') this.runtime.renderPivotMarker(centerPt);
       this._applyMirrorPreview(MirrorGeometryHelper.createCentralSpec(centerPt));
       this.paper?.view?.update?.();
@@ -239,7 +255,10 @@ export class MirrorTool extends BaseTransformTool {
     }
 
     if (!this.isCentralMode && this.phase === 'PICK_AXIS_END' && this.basePoint) {
-      const endPt = this._resolveTargetPoint(rawPoint, isShift, { updateHud: true });
+      const endPt = this._resolveTargetPoint(rawPoint, isShift, {
+        updateHud: true,
+        osnapContext: this._getActiveIgnoreContext()
+      });
       const guideColor = this._resolveSelectionGuideColor();
       this.axisLine = this.syncLineGuide(this.axisLine, this.basePoint, endPt, { valid: true });
       if (guideColor) this.axisLine.strokeColor = guideColor;
@@ -308,6 +327,36 @@ export class MirrorTool extends BaseTransformTool {
     this.phase = 'SELECT_OBJECTS';
     this._refreshView();
     this.completeTool();
+  }
+
+  _toggleMirrorMode() {
+    const { logs } = CAD_CATALOG.tools.mirror;
+    const nextMode = this.isCentralMode ? 'mirror' : 'mirror_central';
+
+    if (this.phase === 'PICK_AXIS_END') {
+      if (!this.copyMode && this._hasCapturedTargets()) this._restoreInitialStates();
+      this._clearVisualGuides();
+      this.basePoint = null;
+      this.phase = 'PICK_BASE_POINT';
+    } else if (nextMode === 'mirror' && !this.copyMode && this._hasCapturedTargets()) {
+      this._restoreInitialStates();
+      this._clearVisualGuides();
+    }
+
+    if (this.runtime) {
+      this.runtime.currentToolMode = nextMode;
+      this.runtime.lastActiveToolMode = nextMode;
+      this.runtime.uiManager?.syncActiveToolUI?.(nextMode);
+    }
+
+    const label = nextMode === 'mirror_central' ? 'Central' : 'Axial';
+    this.logTagged(logs.modeChanged({ label }));
+    this._announceStep();
+    this._refreshView();
+
+    if (this.lastCursorPoint) {
+      this._previewMirrorAt(this.lastCursorPoint, Boolean(this.runtime.isShiftPressed));
+    }
   }
 
   _toggleCopyMode() {
@@ -385,7 +434,8 @@ export class MirrorTool extends BaseTransformTool {
     if (handled) return true;
 
     if (parsed.type === 'OPTION') {
-      if (this._isOption(parsed, options.copyOn) || this._isOption(parsed, options.copyOff)) this._toggleCopyMode();
+      if (this._isOption(parsed, options.modeAxial) || this._isOption(parsed, options.modeCentral)) this._toggleMirrorMode();
+      else if (this._isOption(parsed, options.copyOn) || this._isOption(parsed, options.copyOff)) this._toggleCopyMode();
       else if (this._isOption(parsed, options.undo)) this.onUndo();
       else if (this._isOption(parsed, options.finish)) this._finishMirrorSession();
       return true;
@@ -412,7 +462,11 @@ export class MirrorTool extends BaseTransformTool {
       return;
     }
     if (this.phase === 'PICK_BASE_POINT') {
-      const pt = this._resolveBaseOsnapPoint(event.point);
+      if (this.isCentralMode && !this._hasCapturedTargets()) this._captureSourceEntries();
+      const ignoreCtx = this.isCentralMode ? this._getActiveIgnoreContext() : null;
+      const pt = ignoreCtx
+        ? (this.runtime.resolveConstrainedPoint(event.point, ignoreCtx) || event.point)
+        : this._resolveBaseOsnapPoint(event.point);
       this.runtime.consoleManager?.logStepInput?.(this.formatCoords(pt));
       if (this.isCentralMode) this._commitCentralAt(pt);
       else this._beginAxialAxisAt(pt);
@@ -420,7 +474,10 @@ export class MirrorTool extends BaseTransformTool {
     }
     if (this.phase === 'PICK_AXIS_END' && this.basePoint) {
       this._clearDragHold();
-      const endPt = this._resolveTargetPoint(event.point, Boolean(event.event?.shiftKey), { updateHud: false });
+      const endPt = this._resolveTargetPoint(event.point, Boolean(event.event?.shiftKey), {
+        updateHud: false,
+        osnapContext: this._getActiveIgnoreContext()
+      });
       this.runtime.consoleManager?.logStepInput?.(this.formatCoords(endPt));
       this._commitAxialEndAt(endPt);
     }
@@ -455,7 +512,10 @@ export class MirrorTool extends BaseTransformTool {
       return;
     }
     if (this.phase === 'PICK_AXIS_END' && this.basePoint && this._dragHoldTime && this._consumeDragHold(event?.event)) {
-      const targetPt = this._resolveTargetPoint(event?.point || this.runtime?.lastMousePoint, Boolean(event?.event?.shiftKey), { updateHud: false });
+      const targetPt = this._resolveTargetPoint(event?.point || this.runtime?.lastMousePoint, Boolean(event?.event?.shiftKey), {
+        updateHud: false,
+        osnapContext: this._getActiveIgnoreContext()
+      });
       if (targetPt) {
         this.runtime.consoleManager?.logStepInput?.(this.formatCoords(targetPt));
         this._commitAxialEndAt(targetPt);

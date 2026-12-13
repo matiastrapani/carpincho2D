@@ -50,6 +50,9 @@ export class EllipticalArcEntity extends BaseEntity {
 
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
+    this._pendingCloseToEllipse = false;
+    this._wasClosedPreview = false;
+    this._closedSnapGripId = null;
   }
 
   static normalizeAngle(deg) {
@@ -84,7 +87,7 @@ export class EllipticalArcEntity extends BaseEntity {
     );
   }
 
-  static parametricAngleOfPoint(center, radiusX, radiusY, rotationAngle, pt) {
+  static computeParametricAngle(center, radiusX, radiusY, rotationAngle, pt) {
     const phi = -rotationAngle * DEG_TO_RAD;
     const cosP = Math.cos(phi);
     const sinP = Math.sin(phi);
@@ -293,7 +296,7 @@ export class EllipticalArcEntity extends BaseEntity {
 
   parametricAngleOfPoint(pt) {
     if (!this.center || !pt) return 0;
-    return EllipticalArcEntity.parametricAngleOfPoint(this.center, this.radiusX, this.radiusY, this.rotationAngle, pt);
+    return EllipticalArcEntity.computeParametricAngle(this.center, this.radiusX, this.radiusY, this.rotationAngle, pt);
   }
 
   containsParametricAngle(deg) {
@@ -302,9 +305,19 @@ export class EllipticalArcEntity extends BaseEntity {
     return offset <= this.sweepAngle + FULL_ELLIPSE_EPSILON;
   }
 
-  get startPoint() { return this.pointAtParametricAngle(this.startAngle); }
+  get startPoint() {
+    if (this._pendingCloseToEllipse && this._closedSnapGripId === 'start') {
+      return this.pointAtParametricAngle(this.endAngle);
+    }
+    return this.pointAtParametricAngle(this.startAngle);
+  }
   get midPoint() { return this.pointAtParametricAngle(this.midAngle); }
-  get endPoint() { return this.pointAtParametricAngle(this.endAngle); }
+  get endPoint() {
+    if (this._pendingCloseToEllipse && this._closedSnapGripId === 'end') {
+      return this.pointAtParametricAngle(this.startAngle);
+    }
+    return this.pointAtParametricAngle(this.endAngle);
+  }
 
   setEllipticalArcParameters({ center, radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise } = {}) {
     if (!this.paperItem) return;
@@ -413,7 +426,11 @@ export class EllipticalArcEntity extends BaseEntity {
       const rot = this._initialEllipseState.rotationAngle;
       if (!anchorCenter || !Number.isFinite(rx) || !Number.isFinite(ry)) return [];
       const PointCtor = this.paper?.Point || anchorCenter.constructor;
-      return [
+      const oppDeg = gripId === 'start'
+        ? this._initialEllipseState.endAngle
+        : this._initialEllipseState.startAngle;
+      const oppPt = EllipticalArcEntity.pointOnEllipse(anchorCenter, rx, ry, rot, oppDeg, PointCtor);
+      const fixedSnaps = [
         { axis: 'x', offsetDeg: 0 },
         { axis: 'y', offsetDeg: 90 },
         { axis: 'x', offsetDeg: 180 },
@@ -424,6 +441,10 @@ export class EllipticalArcEntity extends BaseEntity {
         const pt = new PointCtor(anchorCenter.x + dist * Math.cos(rad), anchorCenter.y + dist * Math.sin(rad));
         return { point: pt, type: 'quadrant', entity: this.paperItem, priority: 0 };
       });
+      if (oppPt) {
+        fixedSnaps.unshift({ point: oppPt, type: 'endpoint', entity: this.paperItem, priority: 0 });
+      }
+      return fixedSnaps;
     }
     return EllipseEntity.prototype.getFixedSnapPoints.call(this, gripId, options);
   }
@@ -459,6 +480,9 @@ export class EllipticalArcEntity extends BaseEntity {
       anticlockwise: this.anticlockwise
     };
     this._isGripSolutionValid = true;
+    this._pendingCloseToEllipse = false;
+    this._wasClosedPreview = false;
+    this._closedSnapGripId = null;
   }
 
   getInitialTransformState() {
@@ -476,16 +500,61 @@ export class EllipticalArcEntity extends BaseEntity {
     };
   }
 
+  _renderClosedEllipsePreview(anchorCenter, rx, ry, rot) {
+    const p = this.paper || this.paperItem?._project?._scope || null;
+    if (!p || !this.paperItem) return;
+    const tempEllipse = new p.Path.Ellipse({
+      center: anchorCenter,
+      radius: [rx, ry],
+      insert: false
+    });
+    if (Math.abs(rot) > 1e-9) {
+      tempEllipse.rotate(rot, anchorCenter);
+    }
+    this.paperItem.closed = true;
+    this.paperItem.removeSegments();
+    this.paperItem.addSegments(tempEllipse.segments.map((seg) => seg.clone()));
+    tempEllipse.remove();
+    this._wasClosedPreview = true;
+  }
+
   onGripDrag(gripId, currentPt, startPt, options = {}) {
     if (!this.paperItem || !currentPt || !this._initialEllipseState) return;
 
     if (gripId === 'start' || gripId === 'end') {
+      const anchorCenter = this._initialEllipseState.center || this.center;
+      const rx = this._initialEllipseState.radiusX;
+      const ry = this._initialEllipseState.radiusY;
+      const rot = this._initialEllipseState.rotationAngle;
+      const anti = this._initialEllipseState.anticlockwise;
+      const oppAngle = gripId === 'start'
+        ? this._initialEllipseState.endAngle
+        : this._initialEllipseState.startAngle;
+      const PointCtor = this.paper?.Point || currentPt.constructor;
+      const oppPt = anchorCenter
+        ? EllipticalArcEntity.pointOnEllipse(anchorCenter, rx, ry, rot, oppAngle, PointCtor)
+        : null;
+
+      if (oppPt && currentPt.getDistance(oppPt) <= 1e-4) {
+        this._pendingCloseToEllipse = true;
+        this._closedSnapGripId = gripId;
+        this._isGripSolutionValid = true;
+        this._renderClosedEllipsePreview(anchorCenter, rx, ry, rot);
+        return;
+      }
+
       const nextAngle = this.parametricAngleOfPoint(currentPt);
       const candidateStart = gripId === 'start' ? nextAngle : this._initialEllipseState.startAngle;
       const candidateEnd = gripId === 'end' ? nextAngle : this._initialEllipseState.endAngle;
-      const sweep = EllipticalArcEntity.computeSweep(candidateStart, candidateEnd, this._initialEllipseState.anticlockwise);
+      const sweep = EllipticalArcEntity.computeSweep(candidateStart, candidateEnd, anti);
       if (sweep < 0.1 || sweep > 359.9) return;
+      this._pendingCloseToEllipse = false;
+      this._closedSnapGripId = null;
       this._isGripSolutionValid = true;
+      if (this._wasClosedPreview) {
+        this.paperItem.closed = false;
+        this._wasClosedPreview = false;
+      }
       this.setEllipticalArcParameters({
         startAngle: candidateStart,
         endAngle: candidateEnd
@@ -500,6 +569,9 @@ export class EllipticalArcEntity extends BaseEntity {
     super.endTransform();
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
+    this._pendingCloseToEllipse = false;
+    this._wasClosedPreview = false;
+    this._closedSnapGripId = null;
   }
 
   cancelTransform() {
@@ -509,6 +581,9 @@ export class EllipticalArcEntity extends BaseEntity {
     super.cancelTransform();
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
+    this._pendingCloseToEllipse = false;
+    this._wasClosedPreview = false;
+    this._closedSnapGripId = null;
   }
 
   getTransformState() {

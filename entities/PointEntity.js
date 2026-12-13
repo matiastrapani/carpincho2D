@@ -127,6 +127,22 @@ export class PointEntity extends BaseEntity {
     this.position = this.position.add(delta);
   }
 
+  rotate(angle, center) {
+    if (!this.paperItem || !this.position || !Number.isFinite(angle)) return;
+    this.position = center ? this.position.rotate(angle, center) : this.position.rotate(angle);
+  }
+
+  scale(sx, sy, center) {
+    if (!this.paperItem || !this.position) return;
+    const factorX = Number.isFinite(sx) ? sx : 1;
+    const factorY = Number.isFinite(sy) ? sy : factorX;
+    const origin = center || this.position;
+    this.position = new this.paperItem.position.constructor(
+      origin.x + (this.position.x - origin.x) * factorX,
+      origin.y + (this.position.y - origin.y) * factorY
+    );
+  }
+
   setLayer(layerId) {
     if (!this.paperItem) return;
     const targetLayerId = String(layerId || DEFAULT_LAYER_ID);

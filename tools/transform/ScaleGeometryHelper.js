@@ -93,6 +93,7 @@ export class ScaleGeometryHelper {
       targetDomain.paperItem.data.radiusX = Math.max(MIN_PARAM_RADIUS, targetDomain.radiusX * absFactor);
       targetDomain.paperItem.data.radiusY = Math.max(MIN_PARAM_RADIUS, targetDomain.radiusY * absFactor);
       targetDomain.rotationAngle = targetDomain.rotationAngle + angleFlip;
+      targetDomain._rebuildGeometry?.();
       return;
     }
 
@@ -123,13 +124,7 @@ export class ScaleGeometryHelper {
     if (targetDomain.type === 'point' && targetDomain.position) {
       const currentPos = targetDomain.position.clone();
       const nextPos = ScaleGeometryHelper.scalePoint(currentPos, factor, basePoint, Ctor);
-      const delta = nextPos.subtract(currentPos);
-      if (typeof targetDomain.translate === 'function') {
-        targetDomain.translate(delta);
-      } else {
-        targetDomain.position = nextPos;
-        item?.translate?.(delta);
-      }
+      targetDomain.position = nextPos;
       return;
     }
 

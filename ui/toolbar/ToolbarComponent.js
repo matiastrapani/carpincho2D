@@ -130,7 +130,7 @@ const TOOLBAR_ENTRIES = [
   },
   { id: 'btnGroup', tooltip: 'Agrupar', icon: 'custom:agrupar', disabled: true },
   { id: 'btnUngroup', tooltip: 'Desagrupar', icon: 'custom:desagrupar', disabled: true },
-  { id: 'btnConnect', tooltip: 'Conectar', icon: 'custom:conectar', disabled: true },
+  { id: 'btnConnect', tooltip: 'Conectar', icon: 'custom:conectar' },
   { type: 'divider' },
   {
     id: 'btnDimensionGroup', defaultTool: 'dim_linear', tooltip: 'Cotas', icon: 'custom:cotas', disabled: true,

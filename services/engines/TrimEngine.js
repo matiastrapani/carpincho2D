@@ -12,6 +12,8 @@ import {
   intersectCircleWithPath
 } from './CircleIntersectionMath.js';
 import {
+  extractBoxTrimDiscardedPaths,
+  extractTrimDiscardedPaths,
   extractTrimRemainingPaths,
   extractBoxTrimRemainingPaths,
   extractCircularTrimArcs,
@@ -44,59 +46,38 @@ export class TrimEngine {
     return BaseEntity.fromItem(entityOrItem);
   }
 
-  performTrim(targetPath, clickPt, renderBezierFn) {
+  previewTrim(targetPath, cursorPt) {
     const p = this._getPaper();
     const targetItem = this._resolvePaperItem(targetPath);
-    if (!this.service.trimCuttingBoundaries.length || !(targetItem instanceof p.Path)) return;
+    if (!p || !cursorPt || !this.service.trimCuttingBoundaries?.length || !(targetItem instanceof p.Path)) {
+      return null;
+    }
 
     const layerId = String(targetItem.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this._getLayerManager()?.layers?.get(layerId);
-    if (layer && (layer.locked || layer.visible === false)) return;
+    if (layer && (layer.locked || layer.visible === false)) return null;
 
-    const clickLoc = targetItem.getNearestLocation(clickPt);
-    if (!clickLoc) return;
+    const clickLoc = targetItem.getNearestLocation(cursorPt);
+    if (!clickLoc) return null;
     const clickTolerance = 15 / (p.view?.zoom || 1);
-    if (clickLoc.point.getDistance(clickPt) > clickTolerance) return;
+    if (clickLoc.point.getDistance(cursorPt) > clickTolerance) return null;
 
     const cuts = this._collectTrimCuts(targetItem);
-    if (cuts.length === 0) return;
-    if (targetItem.closed && cuts.length < 2) return;
+    if (cuts.length === 0) return null;
+    if (targetItem.closed && cuts.length < 2) return null;
 
-    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetItem);
-    const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetItem);
-    const targetDomain = this._resolveDomainEntity(targetItem);
-    const origIdx = this.service.entities.findIndex(
-      (entry) => this._resolvePaperItem(entry) === targetItem || (targetDomain && entry === targetDomain)
-    );
+    const discardedPaths = extractTrimDiscardedPaths(p, targetItem, cuts, clickLoc);
+    if (!discardedPaths || discardedPaths.length === 0) return null;
 
-    const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
-      Boolean(targetItem.data?.isCircleEntity || targetItem.data?.isArcEntity);
-    const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
-      Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
-    const remainingPaths = isCircularTarget
-      ? extractCircularTrimArcs(p, targetItem, cuts, clickLoc.point)
-      : isEllipticalTarget
-        ? extractEllipticalTrimArcs(p, targetItem, cuts, clickLoc.point)
-        : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
-    if (remainingPaths.length === 0) return;
-
-    const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
-    this.service.executeCommand(new TrimCommand(this.service, targetDomain || targetItem, remainingDomains, origIdx));
-
-    if (wasBoundary) {
-      this._replaceBoundary(targetItem, remainingDomains);
-    }
-    if (wasSelected) {
-      this._replaceSelection(remainingDomains);
-    }
-
-    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
-    if (renderBezierFn) renderBezierFn();
+    return {
+      targetItem,
+      discardedPaths
+    };
   }
 
-  performBoxTrim(boxBounds, isWindowSelection, renderBezierFn) {
+  previewBoxTrim(boxBounds, isWindowSelection, { cutCache = null, maxCandidates = 120 } = {}) {
     const p = this._getPaper();
-    if (!this.service.trimCuttingBoundaries.length || !boxBounds) return;
+    if (!p || !boxBounds || !this.service.trimCuttingBoundaries?.length) return [];
 
     const boundariesSnapshot = [...this.service.trimCuttingBoundaries];
     const layerManager = this._getLayerManager();
@@ -115,7 +96,103 @@ export class TrimEngine {
         return !(layer && (layer.locked || layer.visible === false));
       });
 
-    if (candidates.length === 0) return;
+    if (candidates.length === 0 || candidates.length > maxCandidates) return [];
+
+    const results = [];
+    candidates.forEach((targetPath) => {
+      let cuts;
+      if (cutCache && cutCache.has(targetPath)) {
+        cuts = cutCache.get(targetPath);
+      } else {
+        cuts = this._collectTrimCuts(targetPath, boundariesSnapshot);
+        if (cutCache) cutCache.set(targetPath, cuts);
+      }
+
+      if (!cuts || cuts.length === 0) return;
+      if (targetPath.closed && cuts.length < 2) return;
+
+      const discardedPaths = extractBoxTrimDiscardedPaths(p, targetPath, cuts, boxBounds, isWindowSelection);
+      if (discardedPaths && discardedPaths.length > 0) {
+        results.push({ targetItem: targetPath, discardedPaths });
+      }
+    });
+
+    return results;
+  }
+
+  performTrim(targetPath, clickPt, renderBezierFn) {
+    const p = this._getPaper();
+    const targetItem = this._resolvePaperItem(targetPath);
+    if (!this.service.trimCuttingBoundaries.length || !(targetItem instanceof p.Path)) return false;
+
+    const layerId = String(targetItem.data?.layerId || DEFAULT_LAYER_ID);
+    const layer = this._getLayerManager()?.layers?.get(layerId);
+    if (layer && (layer.locked || layer.visible === false)) return false;
+
+    const clickLoc = targetItem.getNearestLocation(clickPt);
+    if (!clickLoc) return false;
+    const clickTolerance = 15 / (p.view?.zoom || 1);
+    if (clickLoc.point.getDistance(clickPt) > clickTolerance) return false;
+
+    const cuts = this._collectTrimCuts(targetItem);
+    if (cuts.length === 0) return false;
+    if (targetItem.closed && cuts.length < 2) return false;
+
+    const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const wasSelected = this.service.selectedEntities.some((entry) => this._resolvePaperItem(entry) === targetItem);
+    const targetDomain = this._resolveDomainEntity(targetItem);
+    const origIdx = this.service.entities.findIndex(
+      (entry) => this._resolvePaperItem(entry) === targetItem || (targetDomain && entry === targetDomain)
+    );
+
+    const isCircularTarget = targetDomain?.type === 'circle' || targetDomain?.type === 'arc' ||
+      Boolean(targetItem.data?.isCircleEntity || targetItem.data?.isArcEntity);
+    const isEllipticalTarget = targetDomain?.type === 'ellipse' || targetDomain?.type === 'elliptical_arc' ||
+      Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
+    const remainingPaths = isCircularTarget
+      ? extractCircularTrimArcs(p, targetItem, cuts, clickLoc.point)
+      : isEllipticalTarget
+        ? extractEllipticalTrimArcs(p, targetItem, cuts, clickLoc.point)
+        : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
+    if (remainingPaths.length === 0) return false;
+
+    const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
+    this.service.executeCommand(new TrimCommand(this.service, targetDomain || targetItem, remainingDomains, origIdx));
+
+    if (wasBoundary) {
+      this._replaceBoundary(targetItem, remainingDomains);
+    }
+    if (wasSelected) {
+      this._replaceSelection(remainingDomains);
+    }
+
+    this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    if (renderBezierFn) renderBezierFn();
+    return true;
+  }
+
+  performBoxTrim(boxBounds, isWindowSelection, renderBezierFn) {
+    const p = this._getPaper();
+    if (!this.service.trimCuttingBoundaries.length || !boxBounds) return false;
+
+    const boundariesSnapshot = [...this.service.trimCuttingBoundaries];
+    const layerManager = this._getLayerManager();
+    const paddedBox = boxBounds.expand(1e-3);
+
+    const candidates = (this.service.entities || [])
+      .map((rawEnt) => this._resolvePaperItem(rawEnt))
+      .filter((ent) => {
+        const domain = this._resolveDomainEntity(ent);
+        const isPoint = domain?.type === 'point' || Boolean(ent?.data?.isPointEntity);
+        if (!(ent instanceof p.Path) || isPoint || ent.visible === false) return false;
+        if (!ent.bounds || (!paddedBox.intersects(ent.bounds) && !paddedBox.contains(ent.bounds))) return false;
+
+        const layerId = String(ent.data?.layerId || DEFAULT_LAYER_ID);
+        const layer = layerManager?.layers?.get(layerId);
+        return !(layer && (layer.locked || layer.visible === false));
+      });
+
+    if (candidates.length === 0) return false;
 
     const batchCommands = [];
     const boundaryReplacements = [];
@@ -156,7 +233,7 @@ export class TrimEngine {
       }
     });
 
-    if (batchCommands.length === 0) return;
+    if (batchCommands.length === 0) return false;
 
     this.service.executeCommand(new BatchTrimCommand(batchCommands));
     boundaryReplacements.forEach(({ oldPath, newPaths }) => this._replaceBoundary(oldPath, newPaths));
@@ -167,6 +244,7 @@ export class TrimEngine {
 
     this.service.runtime?.selectionRenderer?.updateEntitiesStroke?.();
     if (renderBezierFn) renderBezierFn();
+    return true;
   }
 
   performSplit(targetPath, clickPt, renderBezierFn) {
@@ -393,6 +471,9 @@ export class TrimEngine {
       segPath.strokeWidth = origStrokeWidth;
       segPath.closed = false;
       segPath.data.layerId = layerId;
+      if (isArcDomain || isEllipticalArcDomain) {
+        segEntry.paperItem = segPath;
+      }
 
       return (isArcDomain || isEllipticalArcDomain) ? segEntry : (this.service._resolveDomainEntity?.(segPath) || segPath);
     });
@@ -497,6 +578,16 @@ export class TrimEngine {
                 const loc = targetPath.getNearestLocation(exactPt);
                 if (loc) rawCuts.push({ offset: loc.offset, point: exactPt, boundary, isExactAnalytic: true });
               }
+            }
+          });
+        }
+
+        if (!isCircleTarget && !boundary.closed && boundary.segments?.length >= 2) {
+          [boundary.firstSegment.point, boundary.lastSegment.point].forEach((endPt) => {
+            if (exactPts.some((pt) => pt.getDistance(endPt) <= TJUNCTION_TOL * 2)) return;
+            const nearestLoc = targetPath.getNearestLocation(endPt);
+            if (nearestLoc && nearestLoc.point.getDistance(endPt) <= TJUNCTION_TOL) {
+              rawCuts.push({ offset: nearestLoc.offset, point: endPt.clone(), boundary });
             }
           });
         }

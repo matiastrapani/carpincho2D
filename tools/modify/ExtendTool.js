@@ -11,23 +11,23 @@ import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
+import { ExtendPreviewController } from './ExtendPreviewController.js';
+import { ExtendBoundarySnapResolver } from './ExtendBoundarySnapResolver.js';
 import {
   computeExtendInfo,
   computeBezierExtensionSegment,
-  resolveExtendPreviewStyle,
   computeArcExtendInfo,
   computeArcExtensionFromCursor,
   computeArcExtensionByDistance,
   applyArcExtensionGeometry,
-  buildArcExtensionPreviewGeometry,
   applyPathExtensionByDistance,
   createClosedCircleFromArc,
   computeEllipticalArcExtendInfo,
   computeEllipticalArcExtensionFromCursor,
   computeEllipticalArcExtensionByDistance,
   applyEllipticalArcExtensionGeometry,
-  buildEllipticalArcExtensionPreviewGeometry,
-  createClosedEllipseFromArc
+  createClosedEllipseFromArc,
+  applyBezierExtension
 } from '../../services/engines/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
@@ -35,7 +35,6 @@ export class ExtendTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('extend', { defaultPromptKey: 'pick' });
     this.extendData = null;
-    this.previewLine = null;
     this.pendingExtendDistance = null;
     this.lastCursorPoint = null;
     this.lastExtendDistance = null;
@@ -49,6 +48,8 @@ export class ExtendTool extends BaseTool {
       entitiesOnly: true,
       entityFilter: (ent) => this._isEntityEditable(ent)
     });
+    this.previewController = new ExtendPreviewController(this);
+    this.boundarySnapResolver = new ExtendBoundarySnapResolver(cadService, cadRuntime, this.selectionHandler);
   }
 
   _resolvePaperItem(entityOrItem) {
@@ -71,78 +72,13 @@ export class ExtendTool extends BaseTool {
     this.lastCursorPoint = null;
     this.extensionCount = 0;
     this.redoCount = 0;
+    this.boundarySnapResolver.reset();
     this.refreshCursorMode();
     this._announceStep();
   }
 
   clearPreviews() {
-    if (this.previewLine) {
-      this.previewLine.remove();
-      this.previewLine = null;
-    }
-  }
-
-  _resolveEntityPreviewStyle(entity) {
-    const baseStyle = this.resolvePreviewStyle();
-    return resolveExtendPreviewStyle(baseStyle, entity, {
-      propertyManager: this.service?.propertyManager || this.runtime?.propertyManager,
-      layerManager: this.runtime.layerManager,
-      defaultLayerId: DEFAULT_LAYER_ID
-    });
-  }
-
-  _syncExtensionPreview(anchorPt, tipPt, bezierSeg = null) {
-    const hudLayer = this.getHudLayer();
-    const style = this._resolveEntityPreviewStyle(this.extendData?.path);
-    const p = this.paper;
-
-    if (!this.previewLine) {
-      this.previewLine = new p.Path({
-        segments: [
-          new p.Segment(anchorPt.clone()),
-          new p.Segment(tipPt.clone())
-        ],
-        guide: true,
-        data: { isAuxiliary: true },
-        insert: false
-      });
-    }
-
-    if (this.previewLine.parent !== hudLayer) {
-      hudLayer.addChild(this.previewLine);
-    }
-
-    const seg0 = this.previewLine.segments[0];
-    const seg1 = this.previewLine.segments[1];
-
-    if (bezierSeg) {
-      seg0.point.set(bezierSeg.startPt.x, bezierSeg.startPt.y);
-      seg0.handleIn.set(0, 0);
-      seg0.handleOut.set(bezierSeg.handleOut.x, bezierSeg.handleOut.y);
-
-      seg1.point.set(bezierSeg.endPt.x, bezierSeg.endPt.y);
-      seg1.handleIn.set(bezierSeg.handleIn.x, bezierSeg.handleIn.y);
-      seg1.handleOut.set(0, 0);
-    } else {
-      seg0.point.set(anchorPt.x, anchorPt.y);
-      seg0.handleIn.set(0, 0);
-      seg0.handleOut.set(0, 0);
-
-      seg1.point.set(tipPt.x, tipPt.y);
-      seg1.handleIn.set(0, 0);
-      seg1.handleOut.set(0, 0);
-    }
-
-    this.previewLine.visible = true;
-    this.previewLine.strokeColor = style.color;
-    this.previewLine.strokeWidth = style.strokeWidth;
-    this.previewLine.dashArray = style.dashArray;
-    this.previewLine.opacity = style.opacity;
-
-    return {
-      length: this.previewLine.length || anchorPt.getDistance(tipPt),
-      color: style.color
-    };
+    this.previewController?.clear();
   }
 
   _finishTool() {
@@ -230,8 +166,10 @@ export class ExtendTool extends BaseTool {
     if (!extendInfo) return false;
 
     this.extendData = extendInfo;
+    this.boundarySnapResolver.reset();
     const domainEntity = this._resolveDomainEntity(pathItem) || entity;
     this.service.selectEntity(domainEntity, false);
+    this.runtime.hud.clear();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.refreshCursorMode();
     this._announceStep();
@@ -244,8 +182,7 @@ export class ExtendTool extends BaseTool {
 
     if (event?.point) {
       if (this.extendData) {
-        const targetPt = this._resolveExtendTargetPoint(event.point);
-        this._previewExtendTo(targetPt);
+        this._previewExtendTo(event.point.clone(), { preserveTabCycle: true });
       }
       this.lastCursorPoint = event.point.clone();
       this.runtime.lastMousePoint = event.point.clone();
@@ -264,9 +201,9 @@ export class ExtendTool extends BaseTool {
     });
   }
 
-  _getActiveDirection() {
-    if (!this.extendData) return null;
-    const { isBezier, isSingular, straightDir, tangentVector, dirVector } = this.extendData;
+  _getActiveDirection(info = this.extendData) {
+    if (!info) return null;
+    const { isBezier, isSingular, straightDir, tangentVector, dirVector } = info;
     if (!isBezier) return dirVector;
     if (this.mode === 'line' || isSingular) {
       return isSingular ? straightDir : tangentVector;
@@ -300,90 +237,93 @@ export class ExtendTool extends BaseTool {
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
   }
 
-  _previewExtendTo(rawPoint) {
+  _maybeAutoFlipExtendEnd(rawPoint) {
+    if (!this.extendData || !rawPoint) return;
+    const { isStart, startPt, endPt, path } = this.extendData;
+
+    if (this.extendData.isArc || this.extendData.isEllipticalArc) return;
+
+    const curAnchor = isStart ? startPt : endPt;
+    const curDir = this._getActiveDirection(this.extendData);
+    if (!curDir) return;
+    const curProj = rawPoint.subtract(curAnchor).dot(curDir);
+    if (curProj > 1e-6) return;
+
+    const oppInfo = computeExtendInfo(this.paper, path, startPt, { forceIsStart: !isStart });
+    const oppDir = this._getActiveDirection(oppInfo);
+    const oppAnchor = !isStart ? startPt : endPt;
+    if (!oppInfo || !oppDir) return;
+
+    const oppProj = rawPoint.subtract(oppAnchor).dot(oppDir);
+    if (oppProj <= 1e-6) return;
+
+    // Evaluar posición respecto al punto medio de la cuerda entre extremos para evitar flips en curvas en "C"
+    const chordVec = endPt.subtract(startPt);
+    const chordLen = chordVec.length;
+    if (chordLen > 1e-4) {
+      const chordMid = startPt.add(endPt).multiply(0.5);
+      const chordUnit = chordVec.divide(chordLen);
+      const sideFromMid = rawPoint.subtract(chordMid).dot(chordUnit);
+      const crossedToOppositeHalf = isStart ? (sideFromMid > chordLen * 0.1) : (sideFromMid < -chordLen * 0.1);
+      if (!crossedToOppositeHalf) return;
+    }
+
+    if (oppProj > curProj) {
+      this.extendData = oppInfo;
+    }
+  }
+
+  _cycleBoundarySnapSolution() {
+    if (!this.extendData || !this.boundarySnapResolver.cycle()) return false;
+    if (this.lastCursorPoint) {
+      this._previewExtendTo(this.lastCursorPoint, { preserveTabCycle: true });
+    }
+    return true;
+  }
+
+  _previewExtendTo(rawPoint, { preserveTabCycle = false } = {}) {
     if (!this.extendData || !rawPoint) return;
 
     if (this.extendData.isEllipticalArc) {
-      const { isStart, path, startPt, endPt, initialArcState } = this.extendData;
-      const nextState = computeEllipticalArcExtensionFromCursor(this.extendData, rawPoint);
+      applyEllipticalArcExtensionGeometry(this.paper, this.extendData.path, this.extendData.initialArcState);
+    } else if (this.extendData.isArc) {
+      applyArcExtensionGeometry(this.paper, this.extendData.path, this.extendData.initialArcState);
+    } else {
+      applyPathSegmentsSnapshot(this.paper, this.extendData.path, this.extendData.initialControls.segmentsBackup);
+    }
+
+    const snappedSolution = this.boundarySnapResolver.resolve(this.extendData, rawPoint, this.mode, { preserveTabCycle });
+    if (snappedSolution?.extendInfo) {
+      this.extendData = snappedSolution.extendInfo;
+    }
+    this.previewController.syncProjectionGuide(snappedSolution);
+    const effectivePoint = snappedSolution ? snappedSolution.point : rawPoint;
+    if (!snappedSolution) {
+      this._maybeAutoFlipExtendEnd(rawPoint);
+    }
+
+    const cycleSuffix = this.boundarySnapResolver.getCycleSuffix();
+
+    if (this.extendData.isEllipticalArc) {
+      const nextState = snappedSolution
+        ? computeEllipticalArcExtensionByDistance(this.extendData, snappedSolution.distance)
+        : computeEllipticalArcExtensionFromCursor(this.extendData, effectivePoint);
       this.extendData.pendingArcState = nextState;
-      applyEllipticalArcExtensionGeometry(this.paper, path, initialArcState);
-
-      const anchorPt = isStart ? startPt : endPt;
-      if (nextState.deltaDeg <= 1e-4) {
-        this.pendingExtendDistance = 0;
-        this.clearPreviews();
-        this.runtime.hud.clear();
-        this.runtime.hud.updateHUD(anchorPt);
-        this.paper.view.update();
-        return;
-      }
-
-      const { tipPt, segSweep, segments } = buildEllipticalArcExtensionPreviewGeometry(this.paper, this.extendData, nextState);
-      const style = this._resolveEntityPreviewStyle(path);
-      this._syncExtensionPreview(anchorPt, tipPt);
-      this.previewLine.closed = false;
-      this.previewLine.segments = segments;
-      this.previewLine.strokeCap = path.strokeCap || 'butt';
-      this.previewLine.strokeColor = style.color;
-      this.previewLine.strokeWidth = style.strokeWidth;
-      this.previewLine.dashArray = style.dashArray;
-      this.previewLine.opacity = style.opacity;
-
-      this.pendingExtendDistance = nextState.arcDeltaLength;
-      this.runtime.hud.clear();
-      this.runtime.hud.updateHUD(tipPt);
-      this.runtime.hud.updateFeedbackLabels(anchorPt, tipPt, {
-        force: true,
-        primaryLabel: 'L',
-        primaryValue: nextState.arcDeltaLength,
-        secondaryLabel: 'Áng',
-        secondaryValue: `${segSweep.toFixed(1)}°`,
-        color: style.color
-      });
+      this.pendingExtendDistance = this.previewController.syncEllipticalArcPreview(
+        this.extendData, nextState, snappedSolution, cycleSuffix
+      );
       this.paper.view.update();
       return;
     }
 
     if (this.extendData.isArc) {
-      const { isStart, path, startPt, endPt, initialArcState } = this.extendData;
-      const nextState = computeArcExtensionFromCursor(this.extendData, rawPoint);
+      const nextState = snappedSolution
+        ? computeArcExtensionByDistance(this.extendData, snappedSolution.distance)
+        : computeArcExtensionFromCursor(this.extendData, effectivePoint);
       this.extendData.pendingArcState = nextState;
-      applyArcExtensionGeometry(this.paper, path, initialArcState);
-
-      const anchorPt = isStart ? startPt : endPt;
-      if (nextState.deltaDeg <= 1e-4) {
-        this.pendingExtendDistance = 0;
-        this.clearPreviews();
-        this.runtime.hud.clear();
-        this.runtime.hud.updateHUD(anchorPt);
-        this.paper.view.update();
-        return;
-      }
-
-      const { tipPt, segSweep, segments } = buildArcExtensionPreviewGeometry(this.paper, this.extendData, nextState);
-
-      const style = this._resolveEntityPreviewStyle(path);
-      this._syncExtensionPreview(anchorPt, tipPt);
-      this.previewLine.closed = false;
-      this.previewLine.segments = segments;
-      this.previewLine.strokeCap = path.strokeCap || 'butt';
-      this.previewLine.strokeColor = style.color;
-      this.previewLine.strokeWidth = style.strokeWidth;
-      this.previewLine.dashArray = style.dashArray;
-      this.previewLine.opacity = style.opacity;
-
-      this.pendingExtendDistance = nextState.arcDeltaLength;
-      this.runtime.hud.clear();
-      this.runtime.hud.updateHUD(tipPt);
-      this.runtime.hud.updateFeedbackLabels(anchorPt, tipPt, {
-        force: true,
-        primaryLabel: 'L',
-        primaryValue: nextState.arcDeltaLength,
-        secondaryLabel: 'Áng',
-        secondaryValue: `${segSweep.toFixed(1)}°`,
-        color: style.color
-      });
+      this.pendingExtendDistance = this.previewController.syncArcPreview(
+        this.extendData, nextState, snappedSolution, cycleSuffix
+      );
       this.paper.view.update();
       return;
     }
@@ -393,19 +333,19 @@ export class ExtendTool extends BaseTool {
       tangentSpeed, initialControls
     } = this.extendData;
 
-    applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
-
     const anchorPt = isStart ? startPt : endPt;
-    const dir = this._getActiveDirection();
+    const dir = this._getActiveDirection(this.extendData);
     if (!dir) return;
 
-    const mouseVec = rawPoint.subtract(anchorPt);
-    const projDist = Math.max(0, mouseVec.dot(dir));
+    const mouseVec = effectivePoint.subtract(anchorPt);
+    const projDist = snappedSolution
+      ? snappedSolution.distance
+      : Math.max(0, mouseVec.dot(dir));
 
     if (projDist <= 1e-6) {
       this.pendingExtendDistance = 0;
       this.clearPreviews();
-      this.runtime.hud.clear();
+      this.runtime.hud.hideFeedbackLabels();
       this.runtime.hud.updateHUD(anchorPt);
       this.paper.view.update();
       return;
@@ -415,41 +355,19 @@ export class ExtendTool extends BaseTool {
     let bezierSeg = null;
 
     if (isBezier && this.mode === 'smooth' && !isSingular) {
-      const k = 1 + (projDist / (tangentSpeed || 1));
+      const k = typeof snappedSolution?.bezierK === 'number'
+        ? snappedSolution.bezierK
+        : 1 + (projDist / (tangentSpeed || 1));
       bezierSeg = computeBezierExtensionSegment(initialControls, isStart, k);
-      tipPt = new this.paper.Point(bezierSeg.endPt.x, bezierSeg.endPt.y);
+      tipPt = snappedSolution
+        ? snappedSolution.point.clone()
+        : new this.paper.Point(bezierSeg.endPt.x, bezierSeg.endPt.y);
     }
 
-    const { length: previewLength, color: previewColor } = this._syncExtensionPreview(anchorPt, tipPt, bezierSeg);
-    this.pendingExtendDistance = previewLength;
-
-    this.runtime.hud.clear();
-    this.runtime.hud.updateHUD(tipPt);
-    this.runtime.hud.updateFeedbackLabels(anchorPt, tipPt, {
-      force: true,
-      primaryLabel: 'L',
-      primaryValue: previewLength,
-      color: previewColor
-    });
+    this.pendingExtendDistance = this.previewController.syncPathPreview(
+      path, anchorPt, tipPt, bezierSeg, cycleSuffix
+    );
     this.paper.view.update();
-  }
-
-  _resolveExtendTargetPoint(rawPoint) {
-    if (!rawPoint) return null;
-    if (!this.extendData || typeof this.runtime?.resolveConstrainedPoint !== 'function') {
-      return rawPoint.clone();
-    }
-    const { isStart, path, startPt, endPt } = this.extendData;
-    const anchorPt = isStart ? endPt : startPt;
-    const selfPt = isStart ? startPt : endPt;
-    return this.runtime.resolveConstrainedPoint(rawPoint, {
-      fromPoint: anchorPt,
-      disableOrtho: true,
-      ignoreContext: {
-        ignorePath: path,
-        ignorePoint: selfPt
-      }
-    });
   }
 
   onMouseMove(event) {
@@ -466,12 +384,35 @@ export class ExtendTool extends BaseTool {
       return;
     }
 
-    const targetPt = this._resolveExtendTargetPoint(event.point);
-    this._previewExtendTo(targetPt);
+    this._previewExtendTo(event.point.clone());
   }
 
   _applyDefaultOrConfirm() {
     if (!this.extendData) return;
+
+    if (this.boundarySnapResolver.activeSnap) {
+      const snap = this.boundarySnapResolver.activeSnap;
+      if (this.extendData.isArc || this.extendData.isEllipticalArc) {
+        if (snap.distance > 1e-6) {
+          this.lastExtendDistance = snap.distance;
+          this._applyExtensionDistance(snap.distance, { exactArcLength: true });
+        }
+      } else if (this.extendData.isBezier && this.mode === 'smooth' && !this.extendData.isSingular && typeof snap.bezierK === 'number') {
+        applyPathSegmentsSnapshot(this.paper, this.extendData.path, this.extendData.initialControls.segmentsBackup);
+        applyBezierExtension(this.paper, this.extendData.path, this.extendData.isStart, snap.bezierK, this.extendData.initialControls);
+        const addedLen = this.previewController.getPreviewLength() || snap.distance;
+        if (addedLen > 1e-6) {
+          this.lastExtendDistance = addedLen;
+        }
+        this.runtime.selectionRenderer?.renderBezierHandles?.();
+        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      } else {
+        this.lastExtendDistance = snap.distance;
+        this._applyExtensionDistance(snap.distance, { exactArcLength: true });
+      }
+      this.confirm();
+      return;
+    }
 
     if (!(this.pendingExtendDistance > 1e-6) && this.lastExtendDistance > 0) {
       this.runtime.consoleManager?.logStepInput?.(this._formatDefaultDistance());
@@ -481,6 +422,7 @@ export class ExtendTool extends BaseTool {
     }
 
     if (this.pendingExtendDistance > 1e-6) {
+      this.lastExtendDistance = this.pendingExtendDistance;
       this._applyExtensionDistance(this.pendingExtendDistance, { exactArcLength: true });
     }
     this.confirm();
@@ -559,6 +501,13 @@ export class ExtendTool extends BaseTool {
       this.selectionHandler.closeMenu();
       return true;
     }
+    if (key === 'Tab') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      if (this.extendData && this._cycleBoundarySnapSolution()) {
+        return true;
+      }
+      return true;
+    }
     if (key === 'Enter' || key === 'NumpadEnter') {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       if (this.extendData) {
@@ -597,6 +546,25 @@ export class ExtendTool extends BaseTool {
 
     this._finishTool();
     return true;
+  }
+
+  _finalizeConfirmedExtension(logMessage) {
+    this.extensionCount += 1;
+    this.redoCount = 0;
+    this.clearPreviews();
+    this.boundarySnapResolver.reset();
+    this.extendData = null;
+    this.pendingExtendDistance = null;
+    this.lastCursorPoint = null;
+    this.service.deselectAllEntities();
+    this.runtime.hud.clear();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.paper.view.update();
+    this.refreshUndoRedoUI();
+    this.refreshCursorMode();
+    this.logTagged(logMessage);
+    this._announceStep();
   }
 
   confirm() {
@@ -641,21 +609,7 @@ export class ExtendTool extends BaseTool {
         this.service.executeCommand(extendCmd);
       }
 
-      this.extensionCount += 1;
-      this.redoCount = 0;
-      this.clearPreviews();
-      this.extendData = null;
-      this.pendingExtendDistance = null;
-      this.lastCursorPoint = null;
-      this.service.deselectAllEntities();
-      this.runtime.hud.clear();
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      this.paper.view.update();
-      this.refreshUndoRedoUI();
-      this.refreshCursorMode();
-      this.logTagged(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Arco de elipse' }));
-      this._announceStep();
+      this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Arco de elipse' }));
       return;
     }
 
@@ -696,21 +650,7 @@ export class ExtendTool extends BaseTool {
         this.service.executeCommand(extendCmd);
       }
 
-      this.extensionCount += 1;
-      this.redoCount = 0;
-      this.clearPreviews();
-      this.extendData = null;
-      this.pendingExtendDistance = null;
-      this.lastCursorPoint = null;
-      this.service.deselectAllEntities();
-      this.runtime.hud.clear();
-      this.runtime.selectionRenderer?.renderBezierHandles?.();
-      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-      this.paper.view.update();
-      this.refreshUndoRedoUI();
-      this.refreshCursorMode();
-      this.logTagged(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Arco' }));
-      this._announceStep();
+      this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Arco' }));
       return;
     }
 
@@ -733,23 +673,7 @@ export class ExtendTool extends BaseTool {
     const targetDomain = this._resolveDomainEntity(path) || path;
     const extendCmd = new ExtendCommand(this.service, targetDomain, initialControls.segmentsBackup, finalSegments);
     this.service.executeCommand(extendCmd);
-    this.extensionCount += 1;
-    this.redoCount = 0;
-
-    this.clearPreviews();
-    this.extendData = null;
-    this.pendingExtendDistance = null;
-    this.lastCursorPoint = null;
-    this.service.deselectAllEntities();
-    this.runtime.hud.clear();
-    this.runtime.selectionRenderer?.renderBezierHandles?.();
-    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-    this.paper.view.update();
-    this.refreshUndoRedoUI();
-    this.refreshCursorMode();
-
-    this.logTagged(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Entidad' }));
-    this._announceStep();
+    this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Entidad' }));
   }
 
   onUndo() {
@@ -808,6 +732,7 @@ export class ExtendTool extends BaseTool {
   cancel() {
     this.selectionHandler.reset();
     this.clearPreviews();
+    this.boundarySnapResolver.reset();
     this.pendingExtendDistance = null;
     if (!this.extendData) return;
     const { path, initialControls } = this.extendData;

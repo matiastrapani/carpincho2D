@@ -280,3 +280,62 @@ export class OffsetCommand {
   }
 }
 
+export class ConnectCommand {
+  constructor(cadService, mutations = []) {
+    this.service = cadService;
+    this.mutations = (mutations || []).map((m) => ({
+      ...m,
+      entity: BaseEntity.fromItem(m.entity) || m.entity
+    }));
+  }
+
+  getDescription() {
+    const names = this.mutations
+      .map((m) => m.entity?.name)
+      .filter(Boolean);
+    const label = names.length >= 2
+      ? `Conectar ${names[0]} y ${names[1]}`
+      : 'Conectar entidades';
+    return { tag: 'CONECTAR', label, skipExecuteLog: true };
+  }
+
+  execute() {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+
+    for (let i = 0; i < this.mutations.length; i++) {
+      const m = this.mutations[i];
+      if (!m || m.kind === 'intact' || !m.entity) continue;
+      if (m.kind === 'arc') {
+        m.entity.setArcParameters?.(m.finalArcState);
+      } else if (m.kind === 'ellipticalArc') {
+        m.entity.setEllipticalArcParameters?.(m.finalArcState);
+      } else if (m.kind === 'path') {
+        applyPathSegmentsSnapshot(paperInst, m.entity, m.finalSegments);
+      }
+    }
+
+    this.service?.deselectAllEntities?.();
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+
+  undo() {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+
+    for (let i = this.mutations.length - 1; i >= 0; i--) {
+      const m = this.mutations[i];
+      if (!m || m.kind === 'intact' || !m.entity) continue;
+      if (m.kind === 'arc') {
+        m.entity.setArcParameters?.(m.initialArcState);
+      } else if (m.kind === 'ellipticalArc') {
+        m.entity.setEllipticalArcParameters?.(m.initialArcState);
+      } else if (m.kind === 'path') {
+        applyPathSegmentsSnapshot(paperInst, m.entity, m.initialSegments);
+      }
+    }
+
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+}
+

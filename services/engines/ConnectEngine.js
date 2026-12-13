@@ -1,0 +1,615 @@
+/**
+ * services/engines/ConnectEngine.js
+ * Motor geométrico puro para resolver intersecciones y operaciones de recorte/extensión
+ * en la herramienta Conectar (Connect) sin mutar el estado hasta el commit.
+ */
+
+import { BaseEntity } from '../../entities/BaseEntity.js';
+import { ArcEntity } from '../../entities/ArcEntity.js';
+import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
+import {
+  computeExtendInfo,
+  computeArcExtendInfo,
+  computeEllipticalArcExtendInfo,
+  solveBezierFactorForArcLength,
+  applyBezierExtension
+} from './ExtendMath.js';
+import { intersectCircleCircle, intersectCircleWithPath } from './CircleIntersectionMath.js';
+
+const EXTENSION_SPAN = 1e6;
+const EPS = 1e-5;
+
+export function isClosedEntity(entityOrItem) {
+  const item = BaseEntity.toPaperItem(entityOrItem);
+  if (!item) return false;
+  return Boolean(
+    item.closed ||
+    item.data?.isCircleEntity ||
+    item.data?.isEllipseEntity ||
+    item.data?.isRectangleEntity
+  );
+}
+
+export function isConnectableEntity(entityOrItem) {
+  const item = BaseEntity.toPaperItem(entityOrItem);
+  if (!item || !item.parent || item.visible === false) return false;
+  if (item.data?.isPointEntity || item.data?.isImageEntity || item.data?.isAuxiliary) return false;
+  return Array.isArray(item.segments) && item.segments.length >= 2;
+}
+
+function cloneSegments(path) {
+  return path.segments.map((s) => ({
+    point: s.point.clone(),
+    handleIn: s.handleIn.clone(),
+    handleOut: s.handleOut.clone()
+  }));
+}
+
+function buildVirtualProbe(paperInst, item, hitPt) {
+  const closed = isClosedEntity(item);
+  if (closed) {
+    const probe = item.clone({ insert: false });
+    return { item, probe, isClosed: true, extendInfo: null, side: null };
+  }
+
+  if (item.data?.isArcEntity) {
+    const info = computeArcExtendInfo(paperInst, item, hitPt);
+    const { centerPt, radius } = item.data;
+    const probe = new paperInst.Path.Circle({ center: centerPt, radius, insert: false });
+    probe.data = { isCircleEntity: true, centerPt: centerPt.clone(), radius };
+    return { item, probe, isClosed: false, extendInfo: info, side: info?.isStart ? 'start' : 'end' };
+  }
+
+  if (item.data?.isEllipticalArcEntity) {
+    const info = computeEllipticalArcExtendInfo(paperInst, item, hitPt);
+    const { centerPt, radiusX, radiusY, rotationAngle } = item.data;
+    const probe = new paperInst.Path.Ellipse({
+      center: centerPt,
+      radius: [radiusX, radiusY],
+      insert: false
+    });
+    if (rotationAngle) probe.rotate(rotationAngle, centerPt);
+    probe.data = { isEllipseEntity: true, centerPt: centerPt.clone(), radiusX, radiusY, rotationAngle };
+    return { item, probe, isClosed: false, extendInfo: info, side: info?.isStart ? 'start' : 'end' };
+  }
+
+  const probe = item.clone({ insert: false });
+  const info = computeExtendInfo(paperInst, probe, hitPt);
+  if (!info) {
+    return { item, probe, isClosed: false, extendInfo: null, side: null };
+  }
+
+  const extendEnd = (isStartSide) => {
+    const endInfo = computeExtendInfo(paperInst, probe, isStartSide ? probe.firstSegment.point : probe.lastSegment.point);
+    if (!endInfo) return;
+    if (!endInfo.isBezier) {
+      const basePt = isStartSide ? endInfo.startPt : endInfo.endPt;
+      const farPt = basePt.add(endInfo.dirVector.multiply(EXTENSION_SPAN));
+      if (isStartSide) probe.firstSegment.point = farPt;
+      else probe.lastSegment.point = farPt;
+      return;
+    }
+    if (endInfo.isSingular) {
+      const basePt = isStartSide ? endInfo.startPt : endInfo.endPt;
+      const farPt = basePt.add(endInfo.straightDir.multiply(EXTENSION_SPAN));
+      if (isStartSide) probe.insertSegment(0, new paperInst.Segment(farPt));
+      else probe.addSegment(new paperInst.Segment(farPt));
+      return;
+    }
+    const k = solveBezierFactorForArcLength(paperInst, endInfo.initialControls, isStartSide, Math.min(EXTENSION_SPAN, 5000));
+    applyBezierExtension(paperInst, probe, isStartSide, k, endInfo.initialControls);
+  };
+
+  extendEnd(true);
+  extendEnd(false);
+  return { item, probe, isClosed: false, extendInfo: info, side: info.isStart ? 'start' : 'end' };
+}
+
+function collectProbeIntersections(paperInst, probeA, probeB) {
+  const isCircA = Boolean(probeA.data?.isCircleEntity);
+  const isCircB = Boolean(probeB.data?.isCircleEntity);
+  let pts = [];
+
+  if (isCircA && isCircB) {
+    pts = intersectCircleCircle(paperInst, probeA, probeB);
+  } else if (isCircA) {
+    pts = intersectCircleWithPath(paperInst, probeA, probeB);
+  } else if (isCircB) {
+    pts = intersectCircleWithPath(paperInst, probeB, probeA);
+  } else {
+    pts = probeA.getIntersections(probeB).map((loc) => loc.point.clone());
+  }
+
+  const unique = [];
+  pts.forEach((pt) => {
+    if (!unique.some((u) => u.getDistance(pt) <= EPS)) {
+      unique.push(pt);
+    }
+  });
+  return unique;
+}
+
+function resolveArcTrimExtendCandidates(paperInst, item, vertexPt, hitPt, { allowExtend = true, allowTrim = true } = {}) {
+  const { centerPt, radius, startAngle, endAngle, anticlockwise } = item.data;
+  const vAngle = ArcEntity.normalizeAngle(Math.atan2(vertexPt.y - centerPt.y, vertexPt.x - centerPt.x) * (180 / Math.PI));
+  const hAngle = ArcEntity.normalizeAngle(Math.atan2(hitPt.y - centerPt.y, hitPt.x - centerPt.x) * (180 / Math.PI));
+  const sweep = ArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
+  const vOff = ArcEntity.computeSweep(startAngle, vAngle, anticlockwise);
+  const hOff = ArcEntity.computeSweep(startAngle, hAngle, anticlockwise);
+
+  if (vOff <= sweep + 1e-3) {
+    if (!allowTrim) {
+      return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 }];
+    }
+    let nextStart = startAngle;
+    let nextEnd = endAngle;
+    let rubberStart = startAngle;
+    let rubberEnd = endAngle;
+    if (hOff <= vOff) {
+      nextEnd = vAngle;
+      rubberStart = vAngle;
+      rubberEnd = endAngle;
+    } else {
+      nextStart = vAngle;
+      rubberStart = startAngle;
+      rubberEnd = vAngle;
+    }
+    const nextSweep = ArcEntity.computeSweep(nextStart, nextEnd, anticlockwise);
+    if (nextSweep < 1e-3 || nextSweep > 360 - 1e-3) return [];
+    return [{
+      endBias: 0,
+      mutation: {
+        kind: 'arc',
+        opKind: 'trim',
+        entity: BaseEntity.fromItem(item) || item,
+        initialArcState: { center: centerPt.clone(), radius, startAngle, endAngle, anticlockwise: Boolean(anticlockwise) },
+        finalArcState: { center: centerPt.clone(), radius, startAngle: nextStart, endAngle: nextEnd, anticlockwise: Boolean(anticlockwise) },
+        rubberArcState: { center: centerPt.clone(), radius, startAngle: rubberStart, endAngle: rubberEnd, anticlockwise: Boolean(anticlockwise) }
+      }
+    }];
+  }
+
+  if (!allowExtend) {
+    return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 }];
+  }
+
+  const startPt = ArcEntity._pointOnCircle(centerPt, radius, startAngle, paperInst.Point);
+  const endPt = ArcEntity._pointOnCircle(centerPt, radius, endAngle, paperInst.Point);
+  const distHitStart = startPt.getDistance(hitPt);
+  const distHitEnd = endPt.getDistance(hitPt);
+
+  const results = [];
+  const options = [
+    { isStart: true, nextStart: vAngle, nextEnd: endAngle, rubberStart: vAngle, rubberEnd: startAngle, endBias: distHitStart },
+    { isStart: false, nextStart: startAngle, nextEnd: vAngle, rubberStart: endAngle, rubberEnd: vAngle, endBias: distHitEnd }
+  ];
+
+  options.forEach((opt) => {
+    const nextSweep = ArcEntity.computeSweep(opt.nextStart, opt.nextEnd, anticlockwise);
+    if (nextSweep >= 1e-3 && nextSweep <= 360 - 1e-3) {
+      results.push({
+        endBias: opt.endBias,
+        mutation: {
+          kind: 'arc',
+          opKind: 'extend',
+          entity: BaseEntity.fromItem(item) || item,
+          initialArcState: { center: centerPt.clone(), radius, startAngle, endAngle, anticlockwise: Boolean(anticlockwise) },
+          finalArcState: { center: centerPt.clone(), radius, startAngle: opt.nextStart, endAngle: opt.nextEnd, anticlockwise: Boolean(anticlockwise) },
+          rubberArcState: { center: centerPt.clone(), radius, startAngle: opt.rubberStart, endAngle: opt.rubberEnd, anticlockwise: Boolean(anticlockwise) }
+        }
+      });
+    }
+  });
+
+  return results;
+}
+
+function resolveEllipticalArcTrimExtendCandidates(paperInst, item, vertexPt, hitPt, { allowExtend = true, allowTrim = true } = {}) {
+  const { centerPt, radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise } = item.data;
+  const vAngle = EllipticalArcEntity.parametricAngleOfPoint(centerPt, radiusX, radiusY, rotationAngle, vertexPt);
+  const hAngle = EllipticalArcEntity.parametricAngleOfPoint(centerPt, radiusX, radiusY, rotationAngle, hitPt);
+  const sweep = EllipticalArcEntity.computeSweep(startAngle, endAngle, anticlockwise);
+  const vOff = EllipticalArcEntity.computeSweep(startAngle, vAngle, anticlockwise);
+  const hOff = EllipticalArcEntity.computeSweep(startAngle, hAngle, anticlockwise);
+
+  if (vOff <= sweep + 1e-3) {
+    if (!allowTrim) {
+      return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 }];
+    }
+    let nextStart = startAngle;
+    let nextEnd = endAngle;
+    let rubberStart = startAngle;
+    let rubberEnd = endAngle;
+    if (hOff <= vOff) {
+      nextEnd = vAngle;
+      rubberStart = vAngle;
+      rubberEnd = endAngle;
+    } else {
+      nextStart = vAngle;
+      rubberStart = startAngle;
+      rubberEnd = vAngle;
+    }
+    const nextSweep = EllipticalArcEntity.computeSweep(nextStart, nextEnd, anticlockwise);
+    if (nextSweep < 1e-3 || nextSweep > 360 - 1e-3) return [];
+    return [{
+      endBias: 0,
+      mutation: {
+        kind: 'ellipticalArc',
+        opKind: 'trim',
+        entity: BaseEntity.fromItem(item) || item,
+        initialArcState: {
+          center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise: Boolean(anticlockwise)
+        },
+        finalArcState: {
+          center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle: nextStart, endAngle: nextEnd, anticlockwise: Boolean(anticlockwise)
+        },
+        rubberArcState: {
+          center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle: rubberStart, endAngle: rubberEnd, anticlockwise: Boolean(anticlockwise)
+        }
+      }
+    }];
+  }
+
+  if (!allowExtend) {
+    return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 }];
+  }
+
+  const startPt = EllipticalArcEntity.pointOnEllipse(centerPt, radiusX, radiusY, rotationAngle, startAngle, paperInst.Point);
+  const endPt = EllipticalArcEntity.pointOnEllipse(centerPt, radiusX, radiusY, rotationAngle, endAngle, paperInst.Point);
+  const distHitStart = startPt.getDistance(hitPt);
+  const distHitEnd = endPt.getDistance(hitPt);
+
+  const results = [];
+  const options = [
+    { isStart: true, nextStart: vAngle, nextEnd: endAngle, rubberStart: vAngle, rubberEnd: startAngle, endBias: distHitStart },
+    { isStart: false, nextStart: startAngle, nextEnd: vAngle, rubberStart: endAngle, rubberEnd: vAngle, endBias: distHitEnd }
+  ];
+
+  options.forEach((opt) => {
+    const nextSweep = EllipticalArcEntity.computeSweep(opt.nextStart, opt.nextEnd, anticlockwise);
+    if (nextSweep >= 1e-3 && nextSweep <= 360 - 1e-3) {
+      results.push({
+        endBias: opt.endBias,
+        mutation: {
+          kind: 'ellipticalArc',
+          opKind: 'extend',
+          entity: BaseEntity.fromItem(item) || item,
+          initialArcState: {
+            center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise: Boolean(anticlockwise)
+          },
+          finalArcState: {
+            center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle: opt.nextStart, endAngle: opt.nextEnd, anticlockwise: Boolean(anticlockwise)
+          },
+          rubberArcState: {
+            center: centerPt.clone(), radiusX, radiusY, rotationAngle, startAngle: opt.rubberStart, endAngle: opt.rubberEnd, anticlockwise: Boolean(anticlockwise)
+          }
+        }
+      });
+    }
+  });
+
+  return results;
+}
+
+function extractPathSubSegments(paperInst, basePath, fromOffset, toOffset, startSnapPt = null, endSnapPt = null) {
+  const startOff = Math.max(0, Math.min(fromOffset, toOffset));
+  const endOff = Math.min(basePath.length, Math.max(fromOffset, toOffset));
+  if (endOff - startOff <= 1e-5) return [];
+
+  const temp = basePath.clone({ insert: false });
+  try {
+    if (endOff < temp.length - 1e-5) {
+      const locEnd = temp.getLocationAt(endOff);
+      if (locEnd) {
+        const tail = temp.splitAt(locEnd);
+        if (tail) tail.remove();
+      }
+    }
+    let slice = temp;
+    if (startOff > 1e-5) {
+      const locStart = temp.getLocationAt(startOff);
+      if (locStart) {
+        slice = temp.splitAt(locStart);
+        temp.remove();
+      }
+    }
+    if (!slice || !Array.isArray(slice.segments) || slice.segments.length < 2) {
+      slice?.remove?.();
+      return [];
+    }
+    if (startSnapPt) slice.firstSegment.point = startSnapPt.clone();
+    if (endSnapPt) slice.lastSegment.point = endSnapPt.clone();
+    const segs = cloneSegments(slice);
+    slice.remove();
+    return segs;
+  } catch (_) {
+    temp?.remove?.();
+    return [];
+  }
+}
+
+function findAllLocationsNearPoint(paperInst, probe, targetPt, minOrig, maxOrig, tol = 0.15) {
+  const offsets = [];
+  const pushOffset = (off) => {
+    if (typeof off === 'number' && !offsets.some((o) => Math.abs(o - off) <= 1e-2)) {
+      offsets.push(off);
+    }
+  };
+
+  // 1. Evaluar explícitamente el tramo extendido inicial [0, minOrig]
+  if (minOrig > 1e-4) {
+    const startSlice = extractPathSubSegments(paperInst, probe, 0, minOrig);
+    if (startSlice.length >= 2) {
+      const startPath = new paperInst.Path({ segments: startSlice, closed: false, insert: false });
+      const loc = startPath.getNearestLocation(targetPt);
+      if (loc && loc.point.getDistance(targetPt) <= tol) {
+        pushOffset(loc.offset);
+      }
+      startPath.remove();
+    }
+  }
+
+  // 2. Evaluar explícitamente el tramo extendido final [maxOrig, probe.length]
+  if (probe.length - maxOrig > 1e-4) {
+    const endSlice = extractPathSubSegments(paperInst, probe, maxOrig, probe.length);
+    if (endSlice.length >= 2) {
+      const endPath = new paperInst.Path({ segments: endSlice, closed: false, insert: false });
+      const loc = endPath.getNearestLocation(targetPt);
+      if (loc && loc.point.getDistance(targetPt) <= tol) {
+        pushOffset(maxOrig + loc.offset);
+      }
+      endPath.remove();
+    }
+  }
+
+  // 3. Fallback general (incluye tramo interior [minOrig, maxOrig] para recorte)
+  const nearest = probe.getNearestLocation(targetPt);
+  if (nearest && nearest.point.getDistance(targetPt) <= tol) {
+    pushOffset(nearest.offset);
+  }
+
+  return offsets;
+}
+
+function buildSinglePathTrimExtendMutation(paperInst, item, probe, vOff, hOff, vertexPt, hitPt, { allowExtend = true, allowTrim = true } = {}) {
+  const initialSegments = cloneSegments(item);
+  const startPt = item.firstSegment.point;
+  const endPt = item.lastSegment.point;
+  const origStartLoc = probe.getNearestLocation(startPt);
+  const origEndLoc = probe.getNearestLocation(endPt);
+  if (!origStartLoc || !origEndLoc) return null;
+
+  const minOrig = Math.min(origStartLoc.offset, origEndLoc.offset);
+  const maxOrig = Math.max(origStartLoc.offset, origEndLoc.offset);
+  const isReversed = origStartLoc.offset > origEndLoc.offset;
+
+  const working = probe.clone({ insert: false });
+  const tol = 1e-4;
+
+  // Caso 1: el vértice cae DENTRO del trazado original -> recortar el lado opuesto al hit
+  if (vOff >= minOrig - tol && vOff <= maxOrig + tol) {
+    if (!allowTrim) {
+      return { mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 };
+    }
+    const keepBeforeV = hOff <= vOff;
+    const cutStart = keepBeforeV ? minOrig : vOff;
+    const cutEnd = keepBeforeV ? vOff : maxOrig;
+    const rubberSegments = keepBeforeV
+      ? extractPathSubSegments(paperInst, probe, vOff, maxOrig, vertexPt, null)
+      : extractPathSubSegments(paperInst, probe, minOrig, vOff, null, vertexPt);
+
+    if (cutEnd < working.length - tol) {
+      const rightPart = working.splitAt(working.getLocationAt(cutEnd));
+      if (rightPart) rightPart.remove();
+    }
+    if (cutStart > tol) {
+      const kept = working.splitAt(working.getLocationAt(cutStart));
+      working.remove();
+      if (!kept) return null;
+      if (keepBeforeV) {
+        kept.lastSegment.point = vertexPt.clone();
+        kept.lastSegment.handleOut.set(0, 0);
+      } else {
+        kept.firstSegment.point = vertexPt.clone();
+        kept.firstSegment.handleIn.set(0, 0);
+      }
+      const finalSegments = cloneSegments(kept);
+      kept.remove();
+      return { mutation: { kind: 'path', opKind: 'trim', entity: BaseEntity.fromItem(item) || item, initialSegments, finalSegments, rubberSegments }, endBias: 0 };
+    }
+
+    if (keepBeforeV) {
+      working.lastSegment.point = vertexPt.clone();
+      working.lastSegment.handleOut.set(0, 0);
+    } else {
+      working.firstSegment.point = vertexPt.clone();
+      working.firstSegment.handleIn.set(0, 0);
+    }
+    const finalSegments = cloneSegments(working);
+    working.remove();
+    return { mutation: { kind: 'path', opKind: 'trim', entity: BaseEntity.fromItem(item) || item, initialSegments, finalSegments, rubberSegments }, endBias: 0 };
+  }
+
+  // Caso 2: el vértice cae FUERA del trazado original -> extender el extremo correspondiente hasta vertexPt
+  if (!allowExtend) {
+    return { mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 };
+  }
+  const extendsStart = isReversed ? (vOff > maxOrig) : (vOff < minOrig);
+  const segsBefore = item.segments.length;
+  const segsProbe = working.segments.length;
+
+  if (extendsStart) {
+    const origAnchorPt = probe.getLocationAt(minOrig)?.point || startPt;
+    const rubberSegments = extractPathSubSegments(paperInst, probe, vOff, minOrig, vertexPt, origAnchorPt);
+    // Si el probe insertó un vértice recto extra al inicio (Bézier recta/singular), conservar ese vértice recto en la misma entidad
+    const addedExtraStart = segsProbe > segsBefore && working.segments[0].handleOut.isZero();
+    const cutEndLoc = working.getLocationAt(maxOrig);
+    if (cutEndLoc && maxOrig < working.length - tol) {
+      const tail = working.splitAt(cutEndLoc);
+      if (tail) tail.remove();
+    }
+    const trimStartLoc = working.getLocationAt(vOff);
+    let resultPath = working;
+    if (trimStartLoc && vOff > tol) {
+      resultPath = working.splitAt(trimStartLoc);
+      working.remove();
+    }
+    if (!resultPath) return null;
+    resultPath.firstSegment.point = vertexPt.clone();
+    if (addedExtraStart) {
+      resultPath.firstSegment.handleIn.set(0, 0);
+      resultPath.firstSegment.handleOut.set(0, 0);
+    }
+    const finalSegments = cloneSegments(resultPath);
+    resultPath.remove();
+    return { mutation: { kind: 'path', opKind: 'extend', entity: BaseEntity.fromItem(item) || item, initialSegments, finalSegments, rubberSegments }, endBias: startPt.getDistance(hitPt) };
+  }
+
+  const origAnchorPt = probe.getLocationAt(maxOrig)?.point || endPt;
+  const rubberSegments = extractPathSubSegments(paperInst, probe, maxOrig, vOff, origAnchorPt, vertexPt);
+  const addedExtraEnd = segsProbe > segsBefore && working.segments[segsProbe - 1].handleIn.isZero();
+  const trimEndLoc = working.getLocationAt(Math.min(vOff, working.length));
+  if (trimEndLoc && vOff < working.length - tol) {
+    const tail = working.splitAt(trimEndLoc);
+    if (tail) tail.remove();
+  }
+  let resultPath = working;
+  if (minOrig > tol) {
+    const startLoc = working.getLocationAt(minOrig);
+    if (startLoc) {
+      resultPath = working.splitAt(startLoc);
+      working.remove();
+    }
+  }
+  if (!resultPath) return null;
+  resultPath.lastSegment.point = vertexPt.clone();
+  if (addedExtraEnd) {
+    resultPath.lastSegment.handleIn.set(0, 0);
+    resultPath.lastSegment.handleOut.set(0, 0);
+  }
+  const finalSegments = cloneSegments(resultPath);
+  resultPath.remove();
+  return { mutation: { kind: 'path', opKind: 'extend', entity: BaseEntity.fromItem(item) || item, initialSegments, finalSegments, rubberSegments }, endBias: endPt.getDistance(hitPt) };
+}
+
+function resolvePathTrimExtendCandidates(paperInst, item, probe, vertexPt, hitPt, modeFlags) {
+  const hLoc = probe.getNearestLocation(hitPt);
+  if (!hLoc) return [];
+  const origStartLoc = probe.getNearestLocation(item.firstSegment.point);
+  const origEndLoc = probe.getNearestLocation(item.lastSegment.point);
+  if (!origStartLoc || !origEndLoc) return [];
+  const minOrig = Math.min(origStartLoc.offset, origEndLoc.offset);
+  const maxOrig = Math.max(origStartLoc.offset, origEndLoc.offset);
+
+  const vOffsets = findAllLocationsNearPoint(paperInst, probe, vertexPt, minOrig, maxOrig, 0.15);
+  const results = [];
+  vOffsets.forEach((vOff) => {
+    const res = buildSinglePathTrimExtendMutation(paperInst, item, probe, vOff, hLoc.offset, vertexPt, hitPt, modeFlags);
+    if (res) results.push(res);
+  });
+  return results;
+}
+
+function buildEntityMutationCandidates(paperInst, probeData, vertexPt, hitPt, modeFlags) {
+  if (probeData.isClosed) {
+    return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(probeData.item) || probeData.item }, endBias: 0 }];
+  }
+  if (probeData.item.data?.isArcEntity) {
+    return resolveArcTrimExtendCandidates(paperInst, probeData.item, vertexPt, hitPt, modeFlags);
+  }
+  if (probeData.item.data?.isEllipticalArcEntity) {
+    return resolveEllipticalArcTrimExtendCandidates(paperInst, probeData.item, vertexPt, hitPt, modeFlags);
+  }
+  return resolvePathTrimExtendCandidates(paperInst, probeData.item, probeData.probe, vertexPt, hitPt, modeFlags);
+}
+
+export function solveConnectOperation(
+  paperInst,
+  firstTarget,
+  secondTarget,
+  { activeIndex = 0, allowExtend = true, allowTrim = true } = {}
+) {
+  const itemA = BaseEntity.toPaperItem(firstTarget?.entity);
+  const itemB = BaseEntity.toPaperItem(secondTarget?.entity);
+  if (!paperInst || !itemA || !itemB || itemA === itemB) {
+    return { ok: false, error: 'invalidSelection' };
+  }
+
+  if (isClosedEntity(itemA) && isClosedEntity(itemB)) {
+    return { ok: false, error: 'bothClosed' };
+  }
+
+  if (!allowExtend && !allowTrim) {
+    return { ok: false, error: 'operationDisabled' };
+  }
+
+  const probeA = buildVirtualProbe(paperInst, itemA, firstTarget.hitPoint);
+  const probeB = buildVirtualProbe(paperInst, itemB, secondTarget.hitPoint);
+
+  try {
+    const intersections = collectProbeIntersections(paperInst, probeA.probe, probeB.probe);
+    if (intersections.length === 0) {
+      return { ok: false, error: 'noIntersection' };
+    }
+
+    const closedA = probeA.isClosed;
+    const closedB = probeB.isClosed;
+    const candidates = [];
+    const modeFlags = { allowExtend, allowTrim };
+
+    for (let i = 0; i < intersections.length; i++) {
+      const cand = intersections[i];
+      const candidatesA = buildEntityMutationCandidates(paperInst, probeA, cand, firstTarget.hitPoint, modeFlags);
+      const candidatesB = buildEntityMutationCandidates(paperInst, probeB, cand, secondTarget.hitPoint, modeFlags);
+
+      candidatesA.forEach((candA) => {
+        candidatesB.forEach((candB) => {
+          const mutationA = candA.mutation;
+          const mutationB = candB.mutation;
+          const hasEffectiveChange = (mutationA && mutationA.kind !== 'intact') || (mutationB && mutationB.kind !== 'intact');
+          if (mutationA && mutationB && hasEffectiveChange) {
+            const dA = cand.getDistance(firstTarget.hitPoint) + candA.endBias * 1.5;
+            const dB = cand.getDistance(secondTarget.hitPoint) + candB.endBias * 1.5;
+            let score;
+            if (closedA && !closedB) {
+              score = dA * 100 + dB;
+            } else if (closedB && !closedA) {
+              score = dB * 100 + dA;
+            } else {
+              score = dA * 0.4 + dB * 0.6;
+            }
+            candidates.push({
+              vertex: cand,
+              mutations: [mutationA, mutationB],
+              score
+            });
+          }
+        });
+      });
+    }
+
+    if (candidates.length === 0) {
+      return { ok: false, error: (!allowExtend || !allowTrim) ? 'operationDisabled' : 'noIntersection' };
+    }
+
+    candidates.sort((a, b) => a.score - b.score);
+    const total = candidates.length;
+    const normalizedIndex = ((activeIndex % total) + total) % total;
+    const active = candidates[normalizedIndex];
+    const alternatives = candidates
+      .filter((_, idx) => idx !== normalizedIndex)
+      .map(({ vertex, mutations }) => ({ vertex, mutations }));
+
+    return {
+      ok: true,
+      vertex: active.vertex,
+      mutations: active.mutations,
+      alternatives,
+      activeIndex: normalizedIndex,
+      total
+    };
+  } finally {
+    probeA.probe?.remove?.();
+    probeB.probe?.remove?.();
+  }
+}

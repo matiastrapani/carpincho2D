@@ -4,6 +4,7 @@
 
 import { TransformEntityCommand, ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
 import { CircleEntity } from '../../entities/CircleEntity.js';
+import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { MixedDragSession } from './MixedDragSession.js';
 
@@ -255,6 +256,54 @@ export class ParametricGripHandler {
     }
   }
 
+  _collectEllipticalArcExtensionIntersections(target, targetPaper, rawPoint) {
+    const p = this._getPaper();
+    if (!p || !target || !rawPoint || !this.service?.entities) return [];
+    const snapFilters = this.service.snapFilters || {};
+    if (this.service.isSnapMasterEnabled === false || snapFilters.intersection === false) return [];
+
+    const init = target._initialEllipseState;
+    const center = init?.center || target.center;
+    const rx = Number.isFinite(init?.radiusX) ? init.radiusX : target.radiusX;
+    const ry = Number.isFinite(init?.radiusY) ? init.radiusY : target.radiusY;
+    const rot = Number.isFinite(init?.rotationAngle) ? init.rotationAngle : target.rotationAngle;
+    if (!center || !Number.isFinite(rx) || !Number.isFinite(ry)) return [];
+
+    const snapRadius = 14 / (p.view?.zoom || 1);
+    const fullEllipse = new p.Path.Ellipse({
+      center,
+      radius: [rx, ry],
+      insert: false
+    });
+    if (Math.abs(rot) > 1e-9) {
+      fullEllipse.rotate(rot, center);
+    }
+
+    const results = [];
+    const layerManager = this.runtime?.layerManager || null;
+    try {
+      for (const rawEnt of this.service.entities) {
+        const item = rawEnt?.paperItem || rawEnt;
+        if (!item || item === targetPaper || item.visible === false) continue;
+        if (item.data?.isGrid || item.data?.isAuxiliary || item.data?.isHandle || item.data?.isPointEntity) continue;
+        if (layerManager && !layerManager.isEntityVisible(item)) continue;
+        if (!(item instanceof p.Path)) continue;
+        if (item.bounds && fullEllipse.bounds && !item.bounds.expand(1e-3).intersects(fullEllipse.bounds)) continue;
+
+        const hits = fullEllipse.getIntersections(item) || [];
+        hits.forEach((loc) => {
+          if (!loc?.point) return;
+          if (loc.point.getDistance(rawPoint) <= snapRadius) {
+            results.push({ point: loc.point.clone(), type: 'intersection', entity: targetPaper, priority: 0 });
+          }
+        });
+      }
+    } finally {
+      fullEllipse.remove();
+    }
+    return results;
+  }
+
   onMouseDrag(event) {
     if (!this.activeGripEntity || !this.activeGripId || !this.gripStartPoint) {
       return false;
@@ -309,20 +358,25 @@ export class ParametricGripHandler {
     );
 
     const dragOpts = { isShiftPressed: isShift, isCtrlPressed: isCtrl };
-    const customSnapPoints = (!isWholeParametricDrag && typeof target?.getFixedSnapPoints === 'function')
-      ? target.getFixedSnapPoints(this.activeGripId, dragOpts)
-      : null;
     const targetPaper = target?.paperItem || (target?.segments ? target : null);
     const ignoreList = [target, targetPaper].filter(Boolean);
     const isArcAngleGrip = (target?.type === 'elliptical_arc' || target?.type === 'arc') &&
       (this.activeGripId === 'start' || this.activeGripId === 'end');
+    const fixedSnaps = (!isWholeParametricDrag && typeof target?.getFixedSnapPoints === 'function')
+      ? target.getFixedSnapPoints(this.activeGripId, dragOpts)
+      : null;
+    const intersectionSnaps = (target?.type === 'elliptical_arc' && isArcAngleGrip)
+      ? this._collectEllipticalArcExtensionIntersections(target, targetPaper, event.point)
+      : [];
+    const customSnapPoints = [...(fixedSnaps || []), ...intersectionSnaps];
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
       fromPoint: this.gripStartPoint,
       isShift: isWholeParametricDrag ? isShift : false,
       path: isArcAngleGrip ? null : targetPaper,
       excludeEntity: target,
       ignoreEntities: ignoreList,
-      customSnapPoints
+      disableFromPoint: isArcAngleGrip,
+      customSnapPoints: customSnapPoints.length > 0 ? customSnapPoints : null
     });
 
     this.runtime.hud.updateHUD(targetPt);
@@ -420,14 +474,19 @@ export class ParametricGripHandler {
         const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
 
         if (target.type === 'elliptical_arc' && (this.activeGripId === 'start' || this.activeGripId === 'end')) {
+          const isClosingToEllipse = Boolean(target._pendingCloseToEllipse);
+          const oppGripDef = (grips || []).find((g) => g.id === (this.activeGripId === 'start' ? 'end' : 'start'));
           const gripPt = activeGripDef?.point || target.pointAtParametricAngle(this.activeGripId === 'start' ? target.startAngle : target.endAngle) || targetPt;
-          const currentAng = this.activeGripId === 'start' ? target.startAngle : target.endAngle;
-          renderDestGripMarker(gripPt, true, 'square');
-          this.runtime.hud.updateDragRubberBand(target.center, gripPt, { color: rbColor });
-          this.runtime.hud.updateFeedbackLabels(target.center, gripPt, {
+          const displayPt = isClosingToEllipse ? (oppGripDef?.point || targetPt) : gripPt;
+          const currentAng = isClosingToEllipse
+            ? (this.activeGripId === 'start' ? target.endAngle : target.startAngle)
+            : (this.activeGripId === 'start' ? target.startAngle : target.endAngle);
+          renderDestGripMarker(displayPt, true, 'square');
+          this.runtime.hud.updateDragRubberBand(target.center, displayPt, { color: rbColor });
+          this.runtime.hud.updateFeedbackLabels(target.center, displayPt, {
             primaryLabel: 'Áng',
             primaryValue: currentAng,
-            secondaryText: `Barrido: ${target.sweepAngle.toFixed(1)}°`,
+            secondaryText: isClosingToEllipse ? 'Barrido: 360.0° (Elipse)' : `Barrido: ${target.sweepAngle.toFixed(1)}°`,
             color: rbColor,
             hideAngle: false,
             force: true
@@ -528,6 +587,45 @@ export class ParametricGripHandler {
     return true;
   }
 
+  _tryConvertEllipticalArcToEllipse(target, initialState) {
+    if (!target || target.type !== 'elliptical_arc') return false;
+    if (!target._pendingCloseToEllipse) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const ellipseEntity = EllipseEntity.create(
+      target.center,
+      target.radiusX,
+      target.radiusY,
+      target.rotationAngle,
+      {
+        paper: p,
+        isDynamic: oldPaper.data?.isDynamicStroke !== false,
+        baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+        layerId: oldPaper.data?.layerId
+      }
+    );
+    if (!ellipseEntity) return false;
+
+    const newPaper = ellipseEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    ellipseEntity.name = this.runtime?.generateNextEntityName?.('Elipse') || 'Elipse';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, ellipseEntity);
+    this.service.executeCommand(replaceCmd);
+    return true;
+  }
+
   onMouseUp() {
     if (!this.activeGripEntity || !this.activeGripId) return false;
 
@@ -555,9 +653,11 @@ export class ParametricGripHandler {
         ? target.getTransformState()
         : (controller?.getTransformState?.() || null);
 
-      const convertedToCircle = this._tryConvertEllipseToCircle(target, initialState);
+      const convertedEntity =
+        this._tryConvertEllipseToCircle(target, initialState) ||
+        this._tryConvertEllipticalArcToEllipse(target, initialState);
 
-      if (!convertedToCircle && initialState && finalState) {
+      if (!convertedEntity && initialState && finalState) {
         const cmd = new TransformEntityCommand(this.service, target, initialState, finalState);
         this.service.executeCommand(cmd);
       }

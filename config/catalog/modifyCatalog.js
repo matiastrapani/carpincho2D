@@ -105,12 +105,15 @@ export const MODIFY_CATALOG = {
       axisEnd: 'Especifique segundo punto del eje de simetría'
     },
     options: {
+      modeAxial: { key: 'M', label: 'Modo=Axial' },
+      modeCentral: { key: 'M', label: 'Modo=Central' },
       copyOn: { key: 'C', label: 'Copiar=Sí' },
       copyOff: { key: 'C', label: 'Copiar=No' },
       undo: { key: 'D', label: 'Deshacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
+      modeChanged: ({ label }) => `Modo de simetría: ${label}`,
       mirrored: ({ count, copied, central = false }) =>
         `${copied ? 'Copia simétrica' : 'Simetría aplicada'} ${central ? '(central)' : '(axial)'} (${count === 1 ? '1 entidad' : `${count} entidades`})`,
       copyModeChanged: ({ enabled }) =>
@@ -138,12 +141,15 @@ export const MODIFY_CATALOG = {
       centerPoint: 'Especifique punto de simetría central'
     },
     options: {
+      modeAxial: { key: 'M', label: 'Modo=Axial' },
+      modeCentral: { key: 'M', label: 'Modo=Central' },
       copyOn: { key: 'C', label: 'Copiar=Sí' },
       copyOff: { key: 'C', label: 'Copiar=No' },
       undo: { key: 'D', label: 'Deshacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
+      modeChanged: ({ label }) => `Modo de simetría: ${label}`,
       mirrored: ({ count, copied }) =>
         `${copied ? 'Copia simétrica' : 'Simetría aplicada'} (central) (${count === 1 ? '1 entidad' : `${count} entidades`})`,
       copyModeChanged: ({ enabled }) =>
@@ -276,15 +282,17 @@ export const MODIFY_CATALOG = {
       selectedSummary: (count) => count === 1
         ? '1 entidad límite seleccionada.'
         : `${count} entidades límite seleccionadas.`,
-      cut: 'Seleccione o encuadre los tramos a recortar'
+      cut: 'Seleccione o encuadre los tramos a recortar (Shift: extender)'
     },
     options: {
+      all: { key: 'T', label: 'Todos' },
       undo: { key: 'D', label: 'Deshacer' },
       redo: { key: 'R', label: 'Rehacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
       needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
+      allBoundariesSelected: (count) => `${count} entidades límite seleccionadas (todas las visibles).`,
       undone: 'Deshacer: Último recorte revertido.',
       redone: 'Recorte rehecho.'
     }
@@ -303,12 +311,14 @@ export const MODIFY_CATALOG = {
       cut: 'Seleccione o encuadre las entidades a partir'
     },
     options: {
+      all: { key: 'T', label: 'Todos' },
       undo: { key: 'D', label: 'Deshacer' },
       redo: { key: 'R', label: 'Rehacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
       needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
+      allBoundariesSelected: (count) => `${count} entidades límite seleccionadas (todas las visibles).`,
       undone: 'Deshacer: Última partición revertida.',
       redone: 'Partición rehecha.'
     }
@@ -384,6 +394,37 @@ export const MODIFY_CATALOG = {
       invalidDistance: 'La distancia de desfase debe ser mayor a cero.',
       invalidOffset: 'No es posible desfasar la entidad a esa distancia (geometría colapsada).',
       unsupportedEntity: 'La entidad seleccionada no soporta desfase.'
+    }
+  },
+  connect: {
+    id: 'connect',
+    displayName: 'Conectar',
+    aliases: ['CONECTAR', 'CONNECT', 'CN', 'CON'],
+    ui: { buttonId: 'btnConnect' },
+    prompts: {
+      first: 'Seleccione la primera entidad a conectar',
+      second: 'Seleccione la segunda entidad a conectar'
+    },
+    options: {
+      extendOn: { key: 'E', aliases: ['EXTENDER', 'EXT', 'E'], label: 'Extender=Sí' },
+      extendOff: { key: 'E', aliases: ['EXTENDER', 'EXT', 'E'], label: 'Extender=No' },
+      trimOn: { key: 'R', aliases: ['RECORTAR', 'REC', 'TRIM', 'R'], label: 'Recortar=Sí' },
+      trimOff: { key: 'R', aliases: ['RECORTAR', 'REC', 'TRIM', 'R'], label: 'Recortar=No' },
+      showSolutionsOn: { key: 'M', aliases: ['MOSTRARSOLUCIONES', 'SOLUCIONES', 'MOSTRAR', 'M'], label: 'MostrarSoluciones=Sí' },
+      showSolutionsOff: { key: 'M', aliases: ['MOSTRARSOLUCIONES', 'SOLUCIONES', 'MOSTRAR', 'M'], label: 'MostrarSoluciones=No' },
+      nextSolution: { key: 'Siguiente', aliases: ['SIGUIENTE', 'SIG', 'NEXT', 'S'], label: 'Siguiente' }
+    },
+    logs: {
+      connected: ({ nameA, nameB }) => `Entidades conectadas: ${nameA} y ${nameB}.`,
+      extendModeChanged: ({ enabled }) => `Extender en conectar: ${enabled ? 'Sí' : 'No'}.`,
+      trimModeChanged: ({ enabled }) => `Recortar en conectar: ${enabled ? 'Sí' : 'No'}.`,
+      showSolutionsChanged: ({ enabled }) => `Mostrar soluciones alternativas: ${enabled ? 'Sí' : 'No'}.`,
+      invalidEntity: 'La entidad seleccionada no es válida para conectar.',
+      sameEntity: 'Debe seleccionar dos entidades diferentes.',
+      bothClosed: 'No es posible conectar dos figuras cerradas.',
+      noIntersection: 'Las entidades no se cruzan al extenderlas.',
+      operationDisabled: 'No es posible conectar con las opciones actuales de extender/recortar.',
+      cancelled: 'Conexión cancelada.'
     }
   }
 };

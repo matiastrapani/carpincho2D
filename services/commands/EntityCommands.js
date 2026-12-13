@@ -113,7 +113,7 @@ export class ReplaceEntityCommand {
 
   getDescription() {
     return {
-      label: `${this.oldEntity?.name || 'Elipse'} → ${this.newEntity?.name || 'Círculo'}`,
+      label: `${this.oldEntity?.name || 'Entidad'} → ${this.newEntity?.name || 'Entidad'}`,
       skipExecuteLog: true
     };
   }

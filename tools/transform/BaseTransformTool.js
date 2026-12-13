@@ -207,8 +207,9 @@ export class BaseTransformTool extends BaseTool {
     return this.runtime.hud?.resolveSelectionRubberBandColor?.() || null;
   }
 
-  _resolveTargetPoint(rawPoint, isShift = false, { updateHud = true } = {}) {
+  _resolveTargetPoint(rawPoint, isShift = false, { updateHud = true, osnapContext = null } = {}) {
     const resolved = this.runtime.resolveConstrainedPoint(rawPoint, {
+      ...(osnapContext || {}),
       fromPoint: this.basePoint,
       isShift
     });
