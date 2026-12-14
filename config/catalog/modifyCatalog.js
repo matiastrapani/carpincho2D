@@ -308,15 +308,23 @@ export const MODIFY_CATALOG = {
       selectedSummary: (count) => count === 1
         ? '1 entidad límite seleccionada.'
         : `${count} entidades límite seleccionadas.`,
-      cut: 'Seleccione o encuadre las entidades a partir'
+      cut: 'Seleccione o encuadre las entidades a partir',
+      selectPointTarget: 'Seleccione la entidad a partir',
+      pickSplitPoint: 'Especifique puntos de corte sobre la entidad y presione Enter o clic derecho'
     },
     options: {
-      all: { key: 'T', label: 'Todos' },
+      modeObjects: { key: 'M', label: 'Modo=Objetos' },
+      modePoint: { key: 'M', label: 'Modo=Punto' },
       undo: { key: 'D', label: 'Deshacer' },
       redo: { key: 'R', label: 'Rehacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
+      modeChanged: ({ modeLabel }) => `Modo de partición: ${modeLabel}.`,
+      needPointTarget: 'Seleccione primero una entidad para partir por punto.',
+      needSplitPoints: 'Marque al menos un punto de corte (o dos puntos en una figura cerrada).',
+      duplicateSplitPoint: 'Ya existe un punto de corte marcado en esa posición.',
+      invalidSplitPoint: 'El punto debe ubicarse sobre el interior de la entidad (no en sus extremos).',
       needBoundaries: 'Seleccione al menos una entidad límite antes de continuar.',
       allBoundariesSelected: (count) => `${count} entidades límite seleccionadas (todas las visibles).`,
       undone: 'Deshacer: Última partición revertida.',

@@ -314,6 +314,10 @@ export class CADService {
     return this.geometryEngine.performSplit(targetPath, clickPt, renderBezierFn);
   }
 
+  performSplitAtPoint(targetPath, splitPt, renderBezierFn) {
+    return this.geometryEngine.performSplitAtPoint(targetPath, splitPt, renderBezierFn);
+  }
+
   performBoxSplit(boxBounds, isWindowSelection, renderBezierFn) {
     return this.geometryEngine.performBoxSplit(boxBounds, isWindowSelection, renderBezierFn);
   }

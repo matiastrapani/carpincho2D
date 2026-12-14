@@ -185,6 +185,21 @@ export class ChamferTool extends BaseTool {
     this.paper.view.update();
   }
 
+  _applyFirstTargetStyle(bevelEntity) {
+    if (!bevelEntity) return;
+    const firstItem = BaseEntity.toPaperItem(this.firstTarget?.item || this.firstTarget?.entity);
+    const secondItem = BaseEntity.toPaperItem(this.secondTarget?.item || this.secondTarget?.entity);
+    const useSecondStyle = Boolean(firstItem && secondItem && isClosedEntity(firstItem) && !isClosedEntity(secondItem));
+    const sourceEntity = useSecondStyle
+      ? (this.secondTarget?.item || this.secondTarget?.entity)
+      : (this.firstTarget?.item || this.firstTarget?.entity);
+    if (typeof this.runtime.propertyManager?.copyEntityStyle === 'function') {
+      this.runtime.propertyManager.copyEntityStyle(sourceEntity, bevelEntity);
+    } else {
+      this.runtime.propertyManager?.applyDefaultSettings?.(bevelEntity);
+    }
+  }
+
   _commitSolution(solution) {
     const { logs } = CAD_CATALOG.tools.chamfer;
     if (!solution?.cutPtA || !solution?.cutPtB) {
@@ -203,7 +218,7 @@ export class ChamferTool extends BaseTool {
         const bevelName = this.runtime.generateNextEntityName('Línea');
         bevelEntity.name = bevelName;
         bevelEntity.data = { ...(bevelEntity.data || {}), name: bevelName };
-        this.runtime.propertyManager.applyDefaultSettings(bevelEntity);
+        this._applyFirstTargetStyle(bevelEntity);
       }
     }
 

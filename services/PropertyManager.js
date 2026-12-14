@@ -222,6 +222,73 @@ export class PropertyManager {
     this._notify({ reason: 'previewEntitiesProperty', render: true });
   }
   
+  /**
+   * Copia capa, color, transparencia y espesor lógicos desde una entidad origen
+   * hacia una entidad destino (reutilizable en Chamfer, Fillet, Offset, etc.).
+   */
+  copyEntityStyle(sourceEntityOrItem, targetEntityOrItem, { notify = false } = {}) {
+    const sourceItem = this._resolveItem(sourceEntityOrItem);
+    const targetItem = this._resolveItem(targetEntityOrItem);
+    if (!sourceItem || !targetItem) return false;
+
+    this.applyDefaultSettings(targetEntityOrItem);
+
+    const srcData = sourceItem.data || {};
+    const dstData = targetItem.data || (targetItem.data = {});
+    const layerId = String(srcData.layerId || sourceEntityOrItem?.layerId || '');
+
+    // 1. Capa
+    if (layerId) {
+      dstData.layerId = layerId;
+      if (typeof targetEntityOrItem?.setLayer === 'function') {
+        targetEntityOrItem.setLayer(layerId);
+      } else {
+        this.runtime?.layerManager?.assignEntityToLayer?.(targetItem, layerId);
+      }
+    }
+
+    // 2. Color (Por Capa o personalizado)
+    const colorByLayer = srcData.colorByLayer !== undefined ? Boolean(srcData.colorByLayer) : true;
+    dstData.colorByLayer = colorByLayer;
+    const resolvedColor = this.getResolvedColor(sourceItem);
+    if (colorByLayer) {
+      delete dstData.origStrokeColor;
+    } else if (resolvedColor) {
+      dstData.origStrokeColor = resolvedColor.clone ? resolvedColor.clone() : resolvedColor;
+    }
+    if (resolvedColor) {
+      targetItem.strokeColor = resolvedColor.clone ? resolvedColor.clone() : resolvedColor;
+    }
+
+    // 3. Transparencia
+    const opacityByLayer = srcData.opacityByLayer !== undefined ? Boolean(srcData.opacityByLayer) : true;
+    dstData.opacityByLayer = opacityByLayer;
+    const resolvedOpacity = this.getResolvedOpacity(sourceItem);
+    if (opacityByLayer) {
+      delete dstData.origOpacity;
+    } else {
+      dstData.origOpacity = resolvedOpacity;
+    }
+    targetItem.opacity = resolvedOpacity;
+
+    // 4. Espesor lógico (nunca el strokeWidth visual escalado por selección/zoom)
+    const widthByLayer = srcData.widthByLayer !== undefined ? Boolean(srcData.widthByLayer) : true;
+    dstData.widthByLayer = widthByLayer;
+    const resolvedWidth = this.getResolvedStrokeWidth(sourceItem);
+    if (widthByLayer) {
+      delete dstData.baseStrokeWidth;
+    } else {
+      dstData.baseStrokeWidth = resolvedWidth;
+    }
+    targetItem.strokeWidth = resolvedWidth;
+
+    this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+    if (notify) {
+      this._notify({ reason: 'copyEntityStyle', render: true });
+    }
+    return true;
+  }
+
   resetDefaultSettings() {
     this.defaultSettings = {
       color: 'BYLAYER',

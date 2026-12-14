@@ -164,4 +164,147 @@ export class TrimPreviewController {
     hudLayer.addChild(group);
     this.trimPreviewGroup = group;
   }
+
+  updateSplitHoverPreview(splitHoverInfo) {
+    this.clear();
+    const targetItem = splitHoverInfo?.targetItem;
+    const cutPoints = splitHoverInfo?.cutPoints;
+    if (!targetItem || !targetItem.parent || targetItem.visible === false) return;
+    if (targetItem.data?.isPointEntity) return;
+    if (!Array.isArray(cutPoints) || cutPoints.length === 0) return;
+
+    const p = this.paper;
+    if (!p) return;
+
+    const hudLayer = this.tool.getHudLayer();
+    if (!hudLayer) return;
+
+    const isSelected = this._isItemSelected(targetItem) ||
+      (this.service.trimCuttingBoundaries || []).some((entry) => BaseEntity.toPaperItem(entry) === targetItem);
+
+    const baseStyle = this.tool.resolvePreviewStyle();
+    const resolved = resolveExtendPreviewStyle(baseStyle, targetItem, {
+      propertyManager: this.service?.propertyManager || this.runtime?.propertyManager,
+      layerManager: this.runtime.layerManager,
+      defaultLayerId: DEFAULT_LAYER_ID
+    });
+
+    const isCircle = Boolean(targetItem.data?.isCircleEntity);
+    const selStyle = isCircle
+      ? (CAD_THEME.selection?.circle || CAD_THEME.selection?.line || {})
+      : (CAD_THEME.selection?.line || {});
+    const selMult = selStyle.widthMultiplier || 1.5;
+    const selColor = selStyle.strokeColor || '#88ff00';
+
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
+    const zoom = p.view?.zoom || 1;
+    const effectiveBaseWidth = propertyManager
+      ? propertyManager.getResolvedStrokeWidth(targetItem)
+      : (targetItem.data?.baseStrokeWidth !== undefined ? targetItem.data.baseStrokeWidth : 0);
+    const normalWidth = effectiveBaseWidth === 0 ? (1 / zoom) : effectiveBaseWidth;
+    const highlightWidth = effectiveBaseWidth === 0
+      ? (1 * selMult) / zoom
+      : effectiveBaseWidth * selMult;
+
+    const strokeColor = isSelected ? resolved.color : selColor;
+    const strokeWidth = isSelected ? normalWidth : highlightWidth;
+    const entityWidth = Number(targetItem.data?.origStrokeWidth ?? targetItem.strokeWidth) || 1;
+    const maskWidth = Math.max(entityWidth, entityWidth * selMult, Number(targetItem.strokeWidth) || 0, highlightWidth) + 2;
+
+    const nodeTheme = CAD_THEME.node || {};
+    const selNodeTheme = CAD_THEME.selection?.node || {};
+    const ptRadius = (isSelected
+      ? (nodeTheme.normalRadiusPx || 3.5)
+      : (selNodeTheme.selectedRadiusPx || nodeTheme.selectedRadiusPx || 4.0)) / zoom;
+    const ptFillColor = isSelected
+      ? (nodeTheme.defaultFillColor || CAD_THEME.canvas.backgroundColor)
+      : (selNodeTheme.fillColor || nodeTheme.defaultFillColor || CAD_THEME.canvas.backgroundColor);
+    const ptStrokeColor = isSelected
+      ? (resolved.color || nodeTheme.defaultStrokeColor)
+      : (selNodeTheme.strokeColor || CAD_THEME.selection?.strokeColor || '#88ff00');
+    const ptStrokeWidth = (isSelected
+      ? (nodeTheme.strokeWidthPx || 1.0)
+      : (selNodeTheme.selectedWidthPx || nodeTheme.selectedStrokeWidthPx || 2.0)) / zoom;
+
+    const group = new p.Group({ guide: true, data: { isAuxiliary: true }, insert: false });
+
+    if (isSelected) {
+      const maskPath = targetItem.clone({ insert: false });
+      maskPath.data = { isAuxiliary: true };
+      maskPath.guide = true;
+      maskPath.fillColor = null;
+      maskPath.strokeColor = CAD_THEME.canvas.backgroundColor;
+      maskPath.strokeWidth = maskWidth;
+      maskPath.dashArray = null;
+      maskPath.opacity = 1;
+      group.addChild(maskPath);
+    }
+
+    const previewEntity = targetItem.clone({ insert: false });
+    previewEntity.data = { isAuxiliary: true };
+    previewEntity.guide = true;
+    previewEntity.fillColor = null;
+    previewEntity.strokeColor = strokeColor;
+    previewEntity.strokeWidth = strokeWidth;
+    previewEntity.dashArray = null;
+    previewEntity.opacity = 1.0;
+    group.addChild(previewEntity);
+
+    cutPoints.forEach((pt) => {
+      if (!pt) return;
+      group.addChild(new p.Path.Circle({
+        center: pt,
+        radius: ptRadius,
+        fillColor: ptFillColor,
+        strokeColor: ptStrokeColor,
+        strokeWidth: ptStrokeWidth,
+        data: { isAuxiliary: true },
+        guide: true,
+        insert: false
+      }));
+    });
+
+    hudLayer.addChild(group);
+    this.trimPreviewGroup = group;
+  }
+
+  updateSplitPointMarkers(points = []) {
+    if (this.trimPreviewGroup) {
+      this.trimPreviewGroup.remove();
+      this.trimPreviewGroup = null;
+    }
+    if (!Array.isArray(points) || points.length === 0) return;
+
+    const p = this.paper;
+    if (!p) return;
+    const hudLayer = this.tool.getHudLayer();
+    if (!hudLayer) return;
+
+    const zoom = p.view?.zoom || 1;
+    const nodeTheme = CAD_THEME.node || {};
+    const selTheme = CAD_THEME.selection?.node || {};
+    const radius = (selTheme.selectedRadiusPx || nodeTheme.selectedRadiusPx || 4.0) / zoom;
+    const fillColor = selTheme.fillColor || nodeTheme.defaultFillColor || CAD_THEME.canvas.backgroundColor;
+    const strokeColor = selTheme.strokeColor || CAD_THEME.selection?.strokeColor || '#88ff00';
+    const strokeWidth = (selTheme.selectedWidthPx || nodeTheme.selectedStrokeWidthPx || 2.0) / zoom;
+
+    const group = new p.Group({ guide: true, data: { isAuxiliary: true }, insert: false });
+
+    points.forEach((pt) => {
+      if (!pt) return;
+      group.addChild(new p.Path.Circle({
+        center: pt,
+        radius,
+        fillColor,
+        strokeColor,
+        strokeWidth,
+        data: { isAuxiliary: true },
+        guide: true,
+        insert: false
+      }));
+    });
+
+    hudLayer.addChild(group);
+    this.trimPreviewGroup = group;
+  }
 }

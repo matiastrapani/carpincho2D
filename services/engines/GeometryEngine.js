@@ -218,6 +218,10 @@ export class GeometryEngine {
     return this.trimEngine.performSplit(targetPath, clickPt, renderBezierFn);
   }
 
+  performSplitAtPoint(targetPath, splitPt, renderBezierFn) {
+    return this.trimEngine.performSplitAtPoint(targetPath, splitPt, renderBezierFn);
+  }
+
   performBoxSplit(boxBounds, isWindowSelection, renderBezierFn) {
     return this.trimEngine.performBoxSplit(boxBounds, isWindowSelection, renderBezierFn);
   }

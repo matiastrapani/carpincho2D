@@ -13,6 +13,7 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
+import { isClosedEntity } from '../../services/engines/ConnectEngine.js';
 import { resolveExtendPreviewStyle } from '../../services/engines/ExtendMath.js';
 import { buildSubPathSegmentsBetweenPoints } from '../../services/engines/ChamferEngine.js';
 
@@ -215,16 +216,20 @@ export class ChamferPreviewController {
     this._renderLegAntiMoire(group, corner.legA, defaultSolution?.legA || null, interactiveSolution?.legA || null);
     this._renderLegAntiMoire(group, corner.legB, defaultSolution?.legB || null, interactiveSolution?.legB || null);
 
-    // 2. Línea de chaflán por defecto (50% transparencia, si D > 0)
+    const bevelSourceItem = (isClosedEntity(corner.legA?.item) && !isClosedEntity(corner.legB?.item))
+      ? corner.legB.item
+      : corner.legA.item;
+
+    // 2. Línea de chaflán por defecto (50% transparencia, con el color/estilo de la entidad activa)
     if (defaultSolution && !defaultSolution.isConnectMode) {
-      const defStyle = this.tool.resolvePreviewStyle({ valid: defaultSolution.isValid });
+      const defStyle = this._resolveEntityStyle(bevelSourceItem, { valid: defaultSolution.isValid });
       this._addBevelLine(group, defaultSolution.cutPtA, defaultSolution.cutPtB, defStyle, defStyle.opacity * 0.5);
     }
 
-    // 3. Línea de chaflán interactiva / fijada (100% opacidad, en rojo si isValid === false)
+    // 3. Línea de chaflán interactiva / fijada (100% opacidad, con el color/estilo de la entidad activa; rojo si isValid === false)
     const activeSol = interactiveSolution || defaultSolution;
     if (interactiveSolution && !interactiveSolution.isConnectMode) {
-      const intStyle = this.tool.resolvePreviewStyle({ valid: interactiveSolution.isValid });
+      const intStyle = this._resolveEntityStyle(bevelSourceItem, { valid: interactiveSolution.isValid });
       this._addBevelLine(group, interactiveSolution.cutPtA, interactiveSolution.cutPtB, intStyle, intStyle.opacity);
     }
 
