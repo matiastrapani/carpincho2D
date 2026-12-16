@@ -240,6 +240,15 @@ canvas.tool-trim { cursor: cell; }
   white-space: nowrap;
   pointer-events: none;
   z-index: 15;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px var(--cad-bg-canvas);
+  stroke-linejoin: round;
+}
+
+.hud-feedback-label > span {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px var(--cad-bg-canvas);
+  stroke-linejoin: round;
 }
 
 .hud-feedback-primary {

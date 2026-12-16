@@ -47,8 +47,23 @@ export class TooltipManager {
   }
 
   _syncAlignment(target) {
-    const isLeft = target.classList.contains('tooltip-align-left');
-    const isRight = !isLeft && target.classList.contains('tooltip-align-right');
+    const explicitLeft = target.classList.contains('tooltip-align-left');
+    const explicitRight = target.classList.contains('tooltip-align-right');
+    const isCentered =
+      target.classList.contains('tooltip-top') ||
+      target.classList.contains('tooltip-bottom');
+    const isRightSide =
+      target.classList.contains('tooltip-top-right') ||
+      target.classList.contains('tooltip-bottom-right') ||
+      Boolean(target.closest('.dock-right, .dock-panel-left'));
+    const isLeftSide =
+      !isCentered &&
+      !isRightSide &&
+      (target.classList.contains('tooltip-top-left') ||
+        Boolean(target.closest('.dock-left, .toolbar-floating')));
+
+    const isLeft = explicitLeft || (!explicitRight && isLeftSide);
+    const isRight = !isLeft && (explicitRight || isRightSide);
     this.tooltipEl.classList.toggle('align-left', isLeft);
     this.tooltipEl.classList.toggle('align-right', isRight);
   }

@@ -47,6 +47,8 @@ export class RectangleTool extends BaseTool {
   onActivate() {
     this.creationMode = this._resolveInitialMode();
     this.hasCreatedInSession = false;
+    this.cursorMode = 'draw';
+    this.refreshCursorMode();
     this.resetTool(true);
   }
 

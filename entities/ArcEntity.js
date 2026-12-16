@@ -556,6 +556,28 @@ export class ArcEntity extends BaseEntity {
     this._initialArcState = null;
   }
 
+  toPolyCurveSubCurves() {
+    if (!this.paperItem || !Array.isArray(this.paperItem.segments) || this.paperItem.segments.length < 2) {
+      return [];
+    }
+    const c = this.center;
+    return [{
+      domainType: 'arc',
+      segments: this.paperItem.segments.map((seg) => ({
+        point: seg.point.clone(),
+        handleIn: seg.handleIn ? seg.handleIn.clone() : null,
+        handleOut: seg.handleOut ? seg.handleOut.clone() : null
+      })),
+      params: {
+        center: c ? { x: c.x, y: c.y } : null,
+        radius: this.radius,
+        startAngle: this.startAngle,
+        endAngle: this.endAngle,
+        anticlockwise: this.anticlockwise
+      }
+    }];
+  }
+
   toJSON() {
     const base = super.toJSON();
     const c = this.center;

@@ -41,21 +41,8 @@ export class MoveSubElementSession {
       const paperItem = rectEnt?.paperItem;
       if (!paperItem) continue;
       excludeEntities.push(paperItem);
-
-      if (mode === 'move') {
-        extraIgnoreEntities.push(paperItem);
-      } else if (mode === 'edge' && rectEnt._editSession) {
-        const segs = paperItem.segments || [];
-        const { i0, i1 } = rectEnt._editSession;
-        if (segs[i0]) extraIgnoreSegments.push(segs[i0]);
-        if (segs[i1]) extraIgnoreSegments.push(segs[i1]);
-      } else if (mode === 'vertex' && rectEnt._editSession) {
-        const segs = paperItem.segments || [];
-        const { vIdx, uIdx, vAdjIdx } = rectEnt._editSession;
-        if (segs[vIdx]) extraIgnoreSegments.push(segs[vIdx]);
-        if (segs[uIdx]) extraIgnoreSegments.push(segs[uIdx]);
-        if (segs[vAdjIdx]) extraIgnoreSegments.push(segs[vAdjIdx]);
-      }
+      // Ignorar el rectángulo en transformación para evitar auto-snap sobre sus propios bordes/vértices
+      extraIgnoreEntities.push(paperItem);
     }
 
     for (const entry of this._parametricGripEntries) {
@@ -78,6 +65,9 @@ export class MoveSubElementSession {
       this._updateParametricGripSessions(delta);
     }
     this._syncSubElementDisplacementBand(delta);
+    if (this._rectEditEntries.length > 0 || this._parametricGripEntries.length > 0) {
+      this.runtime?.selectionRenderer?.renderBezierHandles?.();
+    }
   }
 
   commit(destPoint, delta) {
@@ -205,39 +195,40 @@ export class MoveSubElementSession {
       );
       if (rectSegs.length === 0) continue;
 
-      const pathSegs = rectPaperItem.segments || [];
+      const cornerIndices = Array.from(
+        new Set(
+          rectSegs
+            .map((s) => rectEnt.getSegmentCornerIndex?.(s))
+            .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < 4)
+        )
+      );
+      if (cornerIndices.length === 0) continue;
+
       const selectedCurvesCount = Array.isArray(rectPaperItem.curves)
         ? rectPaperItem.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
         : 0;
 
       const hasOppositePair =
-        rectSegs.length === 2 &&
-        pathSegs.indexOf(rectSegs[0]) >= 0 &&
-        pathSegs.indexOf(rectSegs[1]) >= 0 &&
-        ((pathSegs.indexOf(rectSegs[0]) + 2) % 4) === pathSegs.indexOf(rectSegs[1]);
+        cornerIndices.length === 2 &&
+        ((cornerIndices[0] + 2) % 4) === cornerIndices[1];
 
       const hasConsecutiveEdgesOrMulti =
-        selectedCurvesCount >= 2 || rectSegs.length >= 3;
+        selectedCurvesCount >= 2 || cornerIndices.length >= 3;
 
       let mode = null;
       let target = null;
 
       if (hasOppositePair || hasConsecutiveEdgesOrMulti) {
         mode = 'move';
-        target = { segment: rectSegs[0] };
-      } else if (rectSegs.length === 1) {
+        target = { cornerIndex: cornerIndices[0], segment: rectSegs[0] };
+      } else if (cornerIndices.length === 1) {
         mode = 'vertex';
-        target = { segment: rectSegs[0] };
-      } else if (rectSegs.length === 2 && Array.isArray(rectPaperItem.curves)) {
-        const matchingCurve = rectPaperItem.curves.find(
-          (c) =>
-            (c.segment1 === rectSegs[0] && c.segment2 === rectSegs[1]) ||
-            (c.segment1 === rectSegs[1] && c.segment2 === rectSegs[0])
-        );
-        if (matchingCurve) {
-          mode = 'edge';
-          target = { curve: matchingCurve, segment: rectSegs[0] };
-        }
+        target = { cornerIndex: cornerIndices[0], segment: rectSegs[0] };
+      } else if (cornerIndices.length === 2) {
+        const [cA, cB] = cornerIndices;
+        const edgeIndex = ((cA + 1) % 4) === cB ? cA : cB;
+        mode = 'edge';
+        target = { edgeIndex, segment: rectSegs[0] };
       }
 
       if (mode && rectEnt.beginRectEdit(mode, target, startPt)) {
@@ -476,10 +467,10 @@ export class MoveSubElementSession {
       }
     } else if (mode === 'edge') {
       const { i0, i1, startPoints } = editSession;
-      const segs = rectEnt?.paperItem?.segments || [];
-      if (startPoints?.[i0] && startPoints?.[i1] && segs[i0]?.point && segs[i1]?.point) {
+      const liveCorners = rectEnt?._getCorners?.() || [];
+      if (startPoints?.[i0] && startPoints?.[i1] && liveCorners[i0] && liveCorners[i1]) {
         fromPt = startPoints[i0].add(startPoints[i1]).multiply(0.5);
-        toPt = segs[i0].point.add(segs[i1].point).multiply(0.5);
+        toPt = liveCorners[i0].add(liveCorners[i1]).multiply(0.5);
       }
     }
 

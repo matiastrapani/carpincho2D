@@ -128,3 +128,13 @@ si en modo edicion los focos se llevan al centro convertir en circulos
 
 opciones en chanfle con tab solo en arcos
 dos elipses o circulos superpuestos y cortados chaflan falla al salir de los contornos
+
+convertir a bezier en boton a parte
+explotar elementos en click derecho sobre herramienta explotar
+
+agregar radio en polilineas
+agregar radio en beziers
+agregar poligonos regulares
+agregar radio en poligonos
+
+copia de rectangulo en modo edicion

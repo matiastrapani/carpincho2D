@@ -629,6 +629,30 @@ export class EllipticalArcEntity extends BaseEntity {
     super.applyTransformState(state);
   }
 
+  toPolyCurveSubCurves() {
+    if (!this.paperItem || !Array.isArray(this.paperItem.segments) || this.paperItem.segments.length < 2) {
+      return [];
+    }
+    const c = this.center;
+    return [{
+      domainType: 'elliptical_arc',
+      segments: this.paperItem.segments.map((seg) => ({
+        point: seg.point.clone(),
+        handleIn: seg.handleIn ? seg.handleIn.clone() : null,
+        handleOut: seg.handleOut ? seg.handleOut.clone() : null
+      })),
+      params: {
+        center: c ? { x: c.x, y: c.y } : null,
+        radiusX: this.radiusX,
+        radiusY: this.radiusY,
+        rotationAngle: this.rotationAngle,
+        startAngle: this.startAngle,
+        endAngle: this.endAngle,
+        anticlockwise: this.anticlockwise
+      }
+    }];
+  }
+
   toJSON() {
     const base = super.toJSON();
     const c = this.center;

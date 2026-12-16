@@ -174,13 +174,16 @@ export class ReplaceEntitiesTransformCommand {
 
   execute() {
     this._batchDelegate?.execute();
-    this.replacements.forEach(({ oldEntity, newEntity, layerId, wasSelected }) => {
-      if (!oldEntity || !newEntity) return;
+    this.replacements.forEach(({ oldEntity, newEntity, newEntities, layerId, wasSelected }) => {
+      const targets = Array.isArray(newEntities) ? newEntities : (newEntity ? [newEntity] : []);
+      if (!oldEntity || targets.length === 0) return;
       if (wasSelected) this.service.deselectEntity(oldEntity);
       this.service.removeEntity(oldEntity, { dispose: false });
-      this.service.registerEntity(newEntity);
-      this.service.restoreEntity(newEntity, layerId);
-      if (wasSelected) this.service.selectEntity(newEntity, true);
+      targets.forEach((ent) => {
+        this.service.registerEntity(ent);
+        this.service.restoreEntity(ent, layerId);
+        if (wasSelected) this.service.selectEntity(ent, true);
+      });
     });
     this.service?.runtime?.layerManager?.syncZOrder();
     refreshBatchViewport(this.service);
@@ -188,10 +191,13 @@ export class ReplaceEntitiesTransformCommand {
 
   undo() {
     for (let i = this.replacements.length - 1; i >= 0; i -= 1) {
-      const { oldEntity, newEntity, layerId, wasSelected } = this.replacements[i];
-      if (!oldEntity || !newEntity) continue;
-      if (wasSelected) this.service.deselectEntity(newEntity);
-      this.service.removeEntity(newEntity, { dispose: false });
+      const { oldEntity, newEntity, newEntities, layerId, wasSelected } = this.replacements[i];
+      const targets = Array.isArray(newEntities) ? newEntities : (newEntity ? [newEntity] : []);
+      if (!oldEntity || targets.length === 0) continue;
+      targets.forEach((ent) => {
+        if (wasSelected) this.service.deselectEntity(ent);
+        this.service.removeEntity(ent, { dispose: false });
+      });
       this.service.registerEntity(oldEntity);
       this.service.restoreEntity(oldEntity, layerId);
       if (wasSelected) this.service.selectEntity(oldEntity, true);

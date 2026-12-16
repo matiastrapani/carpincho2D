@@ -175,12 +175,6 @@ export class MirrorGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'rectangle') {
-      targetDomain.bakeTransformMatrix?.();
-      MirrorGeometryHelper.mirrorPaperItemInPlace(item, spec, paperInst);
-      return;
-    }
-
     if (targetDomain.type === 'image' && item && paperInst) {
       const matrix = MirrorGeometryHelper.buildPaperReflectionMatrix(paperInst, spec);
       if (matrix && typeof item.transform === 'function') {
@@ -189,8 +183,8 @@ export class MirrorGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'point' && targetDomain.position) {
-      targetDomain.position = MirrorGeometryHelper.mirrorPoint(targetDomain.position, spec, Ctor);
+    if (targetDomain.type !== 'entity' && typeof targetDomain.mirror === 'function' && targetDomain.mirror !== Object.getPrototypeOf(Object.getPrototypeOf(targetDomain))?.mirror) {
+      targetDomain.mirror(spec);
       return;
     }
 

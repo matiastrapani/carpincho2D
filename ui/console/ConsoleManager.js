@@ -150,6 +150,20 @@ export class ConsoleManager {
       this.state === 'COMMAND_ACTIVE' &&
       this.runtime.currentToolMode !== 'select' &&
       this.runtime.currentToolMode !== 'pan';
+    const cornerRadiusSession = this.runtime.rectCornerRadiusSession;
+
+    if (!isCommandRunning && this.runtime.currentToolMode === 'select' && cornerRadiusSession?.hasSelection?.()) {
+      const handled = cornerRadiusSession.handleConsoleInput(trimmed);
+      if (handled) {
+        this.focusInput();
+        return;
+      }
+      if (trimmed !== '' && !resolveCatalogEntry(trimmed) && !toolManager?.resolveCommand?.(trimmed)) {
+        this.logSystem(`[RADIO ESQUINA] Entrada no válida: "${trimmed}"`, { grouped: false });
+        this.focusInput();
+        return;
+      }
+    }
 
     if (!trimmed) {
       if (isCommandRunning) {

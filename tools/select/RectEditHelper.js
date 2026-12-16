@@ -24,12 +24,20 @@ export function resolveRectEditSpec(service, ownerPath, { anchorSegment = null, 
     ? segmentsOverride
     : (service?.selectedSegments || []).filter((s) => s?.path === ownerPath);
 
+  const domain = ownerPath.data?.entity;
+  const getCornerIndex = (seg) => {
+    if (!seg) return -1;
+    if (typeof domain?.getSegmentCornerIndex === 'function') return domain.getSegmentCornerIndex(seg);
+    const rawIdx = pathSegs.indexOf(seg);
+    return rawIdx;
+  };
+
   const selectedCurvesCount = Array.isArray(ownerPath.curves)
     ? ownerPath.curves.filter((c) => service?.isSelectedCurve?.(c)).length
     : 0;
 
-  const idx0 = selSegs[0] ? pathSegs.indexOf(selSegs[0]) : -1;
-  const idx1 = selSegs[1] ? pathSegs.indexOf(selSegs[1]) : -1;
+  const idx0 = getCornerIndex(selSegs[0]);
+  const idx1 = getCornerIndex(selSegs[1]);
   const hasOppositePair =
     selSegs.length === 2 &&
     idx0 >= 0 &&
@@ -43,19 +51,26 @@ export function resolveRectEditSpec(service, ownerPath, { anchorSegment = null, 
   }
 
   if (anchorCurve) {
-    return { mode: 'edge', target: { curve: anchorCurve, segment: fallbackSeg } };
+    return {
+      mode: 'edge',
+      target: { curve: anchorCurve, edgeIndex: anchorCurve.edgeIndex, segment: fallbackSeg }
+    };
   }
 
   if (selSegs.length === 1 && (!anchorSegment || selSegs[0] === anchorSegment)) {
-    return { mode: 'vertex', target: { segment: selSegs[0] } };
+    return { mode: 'vertex', target: { segment: selSegs[0], cornerIndex: idx0 >= 0 ? idx0 : undefined } };
   }
 
-  if (selSegs.length === 2 && (!anchorSegment || selSegs.includes(anchorSegment)) && Array.isArray(ownerPath.curves)) {
-    const matchingCurve = ownerPath.curves.find(
+  if (selSegs.length === 2 && (!anchorSegment || selSegs.includes(anchorSegment))) {
+    if (idx0 >= 0 && idx1 >= 0 && (((idx0 + 1) % 4) === idx1 || ((idx1 + 1) % 4) === idx0)) {
+      const edgeIndex = ((idx0 + 1) % 4) === idx1 ? idx0 : idx1;
+      return { mode: 'edge', target: { edgeIndex, segment: fallbackSeg } };
+    }
+    const matchingCurve = Array.isArray(ownerPath.curves) ? ownerPath.curves.find(
       (c) =>
         (c.segment1 === selSegs[0] && c.segment2 === selSegs[1]) ||
         (c.segment1 === selSegs[1] && c.segment2 === selSegs[0])
-    );
+    ) : null;
     if (matchingCurve) {
       return { mode: 'edge', target: { curve: matchingCurve, segment: fallbackSeg } };
     }
@@ -80,9 +95,23 @@ export function updateRectEditFeedback(
     rectEntity.updateRectEdit(finalPoint);
   } else {
     const isVertexShift = mode === 'vertex' && isShift;
-    finalPoint = (startPt && session)
-      ? session.resolveSnappedPoint(startPt, rawTargetPoint, false, { updateRubberBand: !isVertexShift })
-      : rawTargetPoint;
+    if (startPt && session) {
+      const rectItem = rectEntity.paperItem;
+      const prevIgnored = session.ignoreEntities;
+      session.ignoreEntities = Array.isArray(prevIgnored)
+        ? [...prevIgnored, rectItem]
+        : [rectItem];
+      try {
+        finalPoint = session.resolveSnappedPoint(startPt, rawTargetPoint, false, {
+          updateRubberBand: !isVertexShift,
+          ignoreEntities: [rectItem]
+        });
+      } finally {
+        session.ignoreEntities = prevIgnored;
+      }
+    } else {
+      finalPoint = rawTargetPoint;
+    }
     rectEntity.updateRectEdit(finalPoint, { isShiftPressed: isShift });
   }
 
@@ -127,7 +156,7 @@ export function finishRectEdit(service, runtime, rectEntity, shouldCommit = fals
   if (shouldCommit && isValidSize && initialState && finalState) {
     const cmd = new TransformEntityCommand(service, rectEntity, initialState, finalState);
     service.executeCommand(cmd);
-  } else if (initialState) {
+  } else if (!shouldCommit && initialState && rectEntity._editSession?.hasMoved) {
     rectEntity.applyTransformState(initialState);
   }
 

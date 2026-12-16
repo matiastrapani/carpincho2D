@@ -157,7 +157,11 @@ export function getEllipticalArcKeyPoints(paperInst, spec) {
   const sweep = spec.anticlockwise
     ? (((start - end) % TWO_PI) + TWO_PI) % TWO_PI
     : (((end - start) % TWO_PI) + TWO_PI) % TWO_PI;
-  const midRad = spec.anticlockwise ? (start - sweep * 0.5) : (start + sweep * 0.5);
+  const theta0 = start;
+  const theta1 = spec.anticlockwise ? (start - sweep) : (start + sweep);
+  const totalArcLen = Math.abs(integrateEllipticArcLength(spec.rx, spec.ry, theta0, theta1));
+  const halfDeltaS = (spec.anticlockwise ? -0.5 : 0.5) * totalArcLen;
+  const midRad = invertEllipticArcLength(spec.rx, spec.ry, theta0, halfDeltaS);
   const midPt = evalPointOnEllipseSpec(p, spec, midRad);
   return { startPoint: startPt, endPoint: endPt, midPoint: midPt };
 }
@@ -327,7 +331,7 @@ export function collectPrimitiveOsnapCandidates({
       if (distToCenter <= snapRadius) {
         candidates.push({ point: center.clone(), type: 'center', entity: circle, dist: distToCenter, priority: 0 });
       } else if (distToEdge <= snapRadius && onEdgeArc) {
-        candidates.push({ point: center.clone(), type: 'center', entity: circle, dist: distToEdge + (5 / zoom), priority: 1 });
+        candidates.push({ point: center.clone(), type: 'center', entity: circle, dist: distToEdge + (5 / zoom), priority: 3 });
       }
     }
   });
@@ -379,7 +383,7 @@ export function collectPrimitiveOsnapCandidates({
         const nearestOnContour = getNearestPointOnEllipseAnalytic(p, spec, mousePoint);
         const distToEdge = nearestOnContour.getDistance(mousePoint);
         if (distToEdge <= snapRadius) {
-          candidates.push({ point: center.clone(), type: 'center', entity: ellipse, dist: distToEdge + (5 / zoom), priority: 1 });
+          candidates.push({ point: center.clone(), type: 'center', entity: ellipse, dist: distToEdge + (5 / zoom), priority: 3 });
         }
       }
     }

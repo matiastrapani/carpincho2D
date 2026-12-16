@@ -94,6 +94,12 @@ export class MoveCommand {
       const paperItem = BaseEntity.toPaperItem(item.entity);
       if (!paperItem) return;
       const domain = BaseEntity.fromItem(paperItem);
+      const transformState = useFinal ? item.finalTransformState : item.initialTransformState;
+      if (domain && transformState && typeof domain.applyTransformState === 'function') {
+        domain.applyTransformState(transformState);
+        return;
+      }
+
       const isParametricCircular = Boolean(domain?.usesCenterTransform?.());
 
       if (item.isPath && !isParametricCircular && item.initialSegments && item.finalSegments) {
@@ -105,6 +111,16 @@ export class MoveCommand {
             seg.handleOut = segments[idx].handleOut.clone();
           }
         });
+        if (domain?.type === 'rectangle' && Array.isArray(domain.paperItem?.data?.corners)) {
+          const p0Init = item.initialPos || item.initialSegments[0]?.point;
+          const p0Final = item.finalPos || item.finalSegments[0]?.point;
+          if (p0Init && p0Final) {
+            const delta = useFinal ? p0Final.subtract(p0Init) : p0Init.subtract(p0Final);
+            const Ctor = p0Init.constructor;
+            domain.paperItem.data.corners = domain.paperItem.data.corners.map((c) => new Ctor(c.x + delta.x, c.y + delta.y));
+            domain._rebuildGeometry?.();
+          }
+        }
       } else {
         const pos = useFinal ? item.finalPos : item.initialPos;
         if (pos) {

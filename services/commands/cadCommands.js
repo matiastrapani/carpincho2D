@@ -8,3 +8,4 @@ export * from './TransformCommands.js';
 export * from './BatchTransformCommands.js';
 export * from './EditCommands.js';
 export * from './StyleCommands.js';
+export * from './CompositeCommands.js';

@@ -242,28 +242,37 @@ export class CADRuntime {
       }
     }
 
-    // 1. Limpiar y cerrar la herramienta saliente ANTES de abrir el grupo de consola de la entrante
-    this.toolManager.setTool(toolName, options);
-
-    // 2. Actualizar grupos de consola para la herramienta entrante
+    // 1. Abrir grupo y registrar el comando en consola ANTES de activar la herramienta
     if (this.consoleManager) {
       if (toolName === 'select' || isPanMode) {
         this.consoleManager.endCommandGroup?.();
         this.consoleManager.setPrompt('Comando:');
-
-      } else {
-        if (previousTool !== toolName) {
-          this.consoleManager.endCommandGroup?.();
-          if (!this.consoleManager._skipNextToolEcho) {
-            const rawLabel = this.toolManager?.getToolDisplayName(toolName) || toolName;
-            const cmdLabel = typeof this.consoleManager.formatCommandName === 'function'
-              ? this.consoleManager.formatCommandName(rawLabel)
-              : String(rawLabel).trim().charAt(0).toUpperCase() + String(rawLabel).trim().slice(1).toLowerCase();
-            this.consoleManager.logUser(cmdLabel, 'Comando: ', { grouped: false });
-          }
-          this.consoleManager.beginCommandGroup?.();
+      } else if (previousTool !== toolName) {
+        this.consoleManager.endCommandGroup?.();
+        if (!this.consoleManager._skipNextToolEcho) {
+          const rawLabel = this.toolManager?.getToolDisplayName(toolName) || toolName;
+          const cmdLabel = typeof this.consoleManager.formatCommandName === 'function'
+            ? this.consoleManager.formatCommandName(rawLabel)
+            : String(rawLabel).trim().charAt(0).toUpperCase() + String(rawLabel).trim().slice(1).toLowerCase();
+          this.consoleManager.logUser(cmdLabel, 'Comando: ', { grouped: false });
         }
-        this.consoleManager._skipNextToolEcho = false;
+        this.consoleManager.beginCommandGroup?.();
+      }
+      this.consoleManager._skipNextToolEcho = false;
+    }
+
+    // 1. Limpiar y cerrar la herramienta saliente ANTES de abrir el grupo de consola de la entrante
+    this.toolManager.setTool(toolName, options);
+
+    // 2. Si onActivate() completó o redirigió a otra herramienta (ej. Join/Explode con preselección),
+    // no sobrescribir el estado final de consola, toolbar ni cursor.
+    if (this.currentToolMode !== toolName) {
+      this.isChangingTool = false;
+      return;
+    }
+
+    if (this.consoleManager) {
+      if (toolName !== 'select' && !isPanMode) {
         this.consoleManager.state = 'COMMAND_ACTIVE';
         this.consoleManager.focusInput?.();
       }

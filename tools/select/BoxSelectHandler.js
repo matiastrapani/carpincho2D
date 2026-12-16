@@ -225,6 +225,36 @@ export class BoxSelectHandler {
           !entity.data?.isPointEntity &&
           !entity.data?.controller
         ) {
+          if (domainEntity?.type === 'rectangle' && typeof domainEntity.isOrthogonalRectangle === 'function' && domainEntity.isOrthogonalRectangle()) {
+            const corners = domainEntity.corners;
+            const getCornerSeg = (idx) => domainEntity.getRepresentativeSegmentForCorner(idx);
+
+            for (let c = 0; c < 4; c++) {
+              const seg = getCornerSeg(c);
+              if (seg && boxBounds.contains(corners[c]) && !seenSegments.has(seg)) {
+                seenSegments.add(seg);
+                segmentsToSelect.push(seg);
+              }
+            }
+
+            if (!isWindowSelection) {
+              for (let e = 0; e < 4; e++) {
+                const pA = corners[e];
+                const pB = corners[(e + 1) % 4];
+                const tempLine = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+                const hitEdge = tempLine.curves?.[0] ? curveIntersectsRect(tempLine.curves[0], boxBounds) : false;
+                tempLine.remove();
+                if (hitEdge) {
+                  const s1 = getCornerSeg(e);
+                  const s2 = getCornerSeg((e + 1) % 4);
+                  if (s1 && !seenSegments.has(s1)) { seenSegments.add(s1); segmentsToSelect.push(s1); }
+                  if (s2 && !seenSegments.has(s2)) { seenSegments.add(s2); segmentsToSelect.push(s2); }
+                }
+              }
+            }
+            return;
+          }
+
           this._collectHandlesInBox(entity, boxBounds, seenHandles, handlesToSelect);
 
           if (entity.bounds && !boxBounds.intersects(entity.bounds)) return;
@@ -255,6 +285,31 @@ export class BoxSelectHandler {
           }
         }
       });
+
+      const hasControlPointsCaptured =
+        segmentsToSelect.length > 0 ||
+        handlesToSelect.length > 0 ||
+        parametricGripsToSelect.length > 0 ||
+        curvesToSelect.length > 0;
+
+      if (!hasControlPointsCaptured) {
+        const cornerGripsInBox = [];
+        this.service.editingEntities.forEach((rawEntity) => {
+          const domainEntity = BaseEntity.fromItem(rawEntity);
+          if (!domainEntity || typeof domainEntity.getCornerRadiusGrips !== 'function') return;
+          const grips = domainEntity.getCornerRadiusGrips(zoom) || [];
+          grips.forEach((g) => {
+            if (g?.point && boxBounds.contains(g.point)) {
+              cornerGripsInBox.push({ entity: domainEntity, cornerIndex: g.cornerIndex });
+            }
+          });
+        });
+        if (cornerGripsInBox.length > 0) {
+          this.runtime?.rectCornerRadiusSession?.selectMultiple?.(cornerGripsInBox, { additive: isShift });
+          this.clean();
+          return;
+        }
+      }
 
       if (!isShift) {
         this.service.selectionManager.deselectAllEntities();

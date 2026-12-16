@@ -271,6 +271,23 @@ export class SelectionRenderer {
     const activeEntities = this._filterUnlockedEntities(service.editingEntities, layerManager);
     const selectableEntities = this._filterUnlockedEntities(service.selectedEntities, layerManager);
 
+    // Re-enlazar segmentos seleccionados de rectángulos si _rebuildGeometry regeneró el Path
+    if (Array.isArray(service.selectedSegments) && service.selectedSegments.length > 0) {
+      activeEntities.forEach((ent) => {
+        const domain = this._getDomainEntity(ent);
+        if (domain?.type !== 'rectangle' || typeof domain.getRepresentativeSegmentForCorner !== 'function') return;
+        const savedIndices = ent.data?._rectSelectedCornerIndices;
+        const hasOrphanSegs = service.selectedSegments.some((s) => s && !s.path);
+        if (hasOrphanSegs && Array.isArray(savedIndices) && savedIndices.length > 0) {
+          const aliveSegs = service.selectedSegments.filter((s) => s && s.path && s.path !== ent);
+          const reboundSegs = savedIndices
+            .map((cIdx) => domain.getRepresentativeSegmentForCorner(cIdx))
+            .filter(Boolean);
+          service.selectedSegments = [...aliveSegs, ...reboundSegs];
+        }
+      });
+    }
+
     const styleHelpers = {
       getSelectionStyleConfig: (ent) => this._getSelectionStyleConfig(ent),
       getSelectionMultiplier: (ent) => this._getSelectionMultiplier(ent),

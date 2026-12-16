@@ -119,8 +119,8 @@ const TOOLBAR_ENTRIES = [
   { id: 'btnTrim', tooltip: 'Recortar', icon: 'custom:recortar' },
   { id: 'btnSplit', tooltip: 'Partir', icon: 'custom:partir' },
   { id: 'btnExtend', tooltip: 'Extender', icon: 'custom:extender' },
-  { id: 'btnJoin', tooltip: 'Unir', icon: 'custom:unir', disabled: true },
-  { id: 'btnExplode', tooltip: 'Explotar', icon: 'custom:explotar', disabled: true },
+  { id: 'btnJoin', tooltip: 'Unir', icon: 'custom:unir' },
+  { id: 'btnExplode', tooltip: '{icon:lucide:mouse-left} Explotar selección\n{icon:lucide:mouse-right} Convertir a curva libre', icon: 'custom:explotar' },
   {
     id: 'btnFillet', defaultTool: 'chamfer', tooltip: 'Redondear / Chanfle', icon: 'custom:chamfer', iconId: 'currentFilletIcon',
     items: [

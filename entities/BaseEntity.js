@@ -240,8 +240,279 @@ export class BaseEntity {
     this.paperItem.scale(hor, ver, center);
   }
 
+  mirror(spec) {
+    if (!this.paperItem || !spec) return;
+    if (spec.mode === 'central') {
+      this.paperItem.scale(-1, -1, spec.center);
+      return;
+    }
+    if (spec.origin && Number.isFinite(spec.angleDeg)) {
+      this.paperItem.rotate(-spec.angleDeg, spec.origin);
+      this.paperItem.scale(1, -1, spec.origin);
+      this.paperItem.rotate(spec.angleDeg, spec.origin);
+    }
+  }
+
+  scaleNU(factor1, factor2, frame) {
+    if (!this.paperItem || !frame) return;
+    const angleDeg = Math.atan2(frame.uy, frame.ux) * (180 / Math.PI);
+    this.paperItem.rotate(-angleDeg, frame.origin);
+    this.paperItem.scale(factor1, factor2, frame.origin);
+    this.paperItem.rotate(angleDeg, frame.origin);
+  }
+
   getGrips() {
     return { grips: [], outlineSegments: [] };
+  }
+
+  /**
+   * Contrato polimórfico opcional para candidatos de OSNAP personalizados.
+   * Devuelve un array de candidatos { point, type, entity, dist, priority } o null para usar el solver estándar.
+   */
+  getOsnapCandidates(_context) {
+    return null;
+  }
+
+  /**
+   * Contrato polimórfico opcional para renderizar controles de edición personalizados.
+   * Devuelve true si la entidad manejó su propio renderizado en modo edición.
+   */
+  renderEditOverlay(_controlHandlesGroup, _context) {
+    return false;
+  }
+
+  /**
+   * Indica si la entidad puede participar en una operación Unir (Join).
+   */
+  canJoin() {
+    if (!this.paperItem || this.isPointEntity || this.isLocked || !this.isVisible) return false;
+    if (this.paperItem.closed) return false;
+    return Array.isArray(this.paperItem.segments) && this.paperItem.segments.length >= 2;
+  }
+
+  /**
+   * Devuelve la lista ordenada de sub-tramos normalizados para componer una PolyCurveEntity.
+   * Cada sub-tramo tiene forma: { domainType, segments, params }.
+   */
+  toPolyCurveSubCurves() {
+    if (!this.paperItem || !Array.isArray(this.paperItem.segments) || this.paperItem.segments.length < 2) {
+      return [];
+    }
+    return [{
+      domainType: this.type,
+      segments: this.paperItem.segments.map((seg) => ({
+        point: seg.point.clone(),
+        handleIn: seg.handleIn ? seg.handleIn.clone() : null,
+        handleOut: seg.handleOut ? seg.handleOut.clone() : null
+      })),
+      params: this._serializePlainData()
+    }];
+  }
+
+  /**
+   * Descompone la entidad en primitivas elementales (para Explode).
+   * Devuelve null si la entidad no es descomponible.
+   */
+  _isTangentialJoint(prevCurve, nextCurve, jointSeg) {
+    if (!prevCurve || !nextCurve || !jointSeg) return false;
+    if (prevCurve.isStraight() || nextCurve.isStraight()) return false;
+    const hIn = jointSeg.handleIn;
+    const hOut = jointSeg.handleOut;
+    if (!hIn || !hOut || hIn.length <= 1e-4 || hOut.length <= 1e-4) return false;
+    const inDir = hIn.multiply(-1).normalize();
+    const outDir = hOut.normalize();
+    return (1 - inDir.dot(outDir)) <= 1e-4;
+  }
+
+  _copyExplodedChildStyles(childItem, item, layerId, isDynamic, baseWidth) {
+    if (!childItem || !item) return;
+    childItem.data = {
+      ...(childItem.data || {}),
+      layerId,
+      colorByLayer: item.data?.colorByLayer ?? true,
+      opacityByLayer: item.data?.opacityByLayer ?? true,
+      widthByLayer: item.data?.widthByLayer ?? true,
+      isDynamicStroke: isDynamic,
+      baseStrokeWidth: baseWidth,
+      origStrokeColor: item.data?.origStrokeColor ?? null,
+      origFillColor: item.data?.origFillColor ?? null,
+      origStrokeWidth: item.data?.origStrokeWidth ?? item.strokeWidth
+    };
+    if (item.strokeColor) childItem.strokeColor = item.strokeColor.clone();
+    childItem.strokeWidth = item.strokeWidth;
+    childItem.opacity = item.opacity;
+    if (Array.isArray(item.dashArray) && item.dashArray.length > 0) {
+      childItem.dashArray = [...item.dashArray];
+    }
+  }
+
+  _explodeCurvesByContinuity(curves, {
+    paper: p,
+    item,
+    layerManager,
+    layerId,
+    isDynamic,
+    baseWidth,
+    LineEntityClass,
+    BezierEntityClass,
+    splitAllSmooth = false
+  }) {
+    const validCurves = (curves || []).filter((c) => c && c.length > 1e-6);
+    if (validCurves.length === 0) return [];
+
+    const buildResult = (forceSplitAll) => {
+      const out = [];
+      let activeBezierChain = null;
+
+      const flushBezierChain = () => {
+        if (!activeBezierChain || !BezierEntityClass?.create) {
+          activeBezierChain = null;
+          return;
+        }
+        const anchors = activeBezierChain.map((seg, idx) => ({
+          point: seg.point,
+          handleIn: idx === 0 ? null : seg.handleIn,
+          handleOut: idx === activeBezierChain.length - 1 ? null : seg.handleOut
+        }));
+        const bezEnt = BezierEntityClass.create(anchors, {
+          paper: p,
+          layerManager,
+          layerId,
+          closed: false,
+          isDynamic,
+          baseWidth
+        });
+        if (bezEnt?.paperItem) {
+          this._copyExplodedChildStyles(bezEnt.paperItem, item, layerId, isDynamic, baseWidth);
+          out.push(bezEnt);
+        }
+        activeBezierChain = null;
+      };
+
+      for (let i = 0; i < validCurves.length; i++) {
+        const curve = validCurves[i];
+        if (curve.isStraight()) {
+          flushBezierChain();
+          if (LineEntityClass?.create) {
+            const lineEnt = LineEntityClass.create(curve.point1, curve.point2, {
+              paper: p,
+              layerManager,
+              layerId,
+              isDynamic,
+              baseWidth
+            });
+            if (lineEnt?.paperItem) {
+              this._copyExplodedChildStyles(lineEnt.paperItem, item, layerId, isDynamic, baseWidth);
+              out.push(lineEnt);
+            }
+          }
+          continue;
+        }
+
+        const s1 = curve.segment1;
+        const s2 = curve.segment2;
+        if (!s1 || !s2) continue;
+
+        const prevCurve = i > 0 ? validCurves[i - 1] : null;
+        const canContinueChain =
+          !forceSplitAll &&
+          activeBezierChain !== null &&
+          prevCurve &&
+          prevCurve.segment2 === s1 &&
+          this._isTangentialJoint(prevCurve, curve, s1);
+
+        if (canContinueChain) {
+          activeBezierChain.push(s2);
+        } else {
+          flushBezierChain();
+          activeBezierChain = [s1, s2];
+        }
+      }
+
+      flushBezierChain();
+      return out;
+    };
+
+    const firstPass = buildResult(splitAllSmooth);
+    if (!splitAllSmooth && firstPass.length <= 1 && validCurves.length > 1) {
+      return buildResult(true);
+    }
+    return firstPass;
+  }
+
+  explode(options = {}) {
+    const p = options.paper || this.paper;
+    const item = this.paperItem;
+    const LineEntityClass = options.LineEntityClass || null;
+    const BezierEntityClass = options.BezierEntityClass || null;
+    if (!p || !item || this.isPointEntity) return null;
+    if (this.type === 'circle' || this.type === 'ellipse') return null;
+    if (!Array.isArray(item.curves) || item.curves.length < 1) return null;
+
+    const layerId = options.layerId ?? this.layerId;
+    const layerManager = options.layerManager || this.layerManager;
+    const isDynamic = item.data?.isDynamicStroke ?? true;
+    const baseWidth = item.data?.baseStrokeWidth ?? 1;
+    const created = this._explodeCurvesByContinuity(item.curves, {
+      paper: p,
+      item,
+      layerManager,
+      layerId,
+      isDynamic,
+      baseWidth,
+      LineEntityClass,
+      BezierEntityClass,
+      splitAllSmooth: false
+    });
+
+    return created.length > 0 ? created : null;
+  }
+
+  /**
+   * Convierte la entidad en una BezierEntity libre conservando su trazado geométrico.
+   */
+  toBezierEntity(options = {}) {
+    const p = options.paper || this.paper;
+    if (!p || !this.paperItem) return null;
+
+    let sourcePath = null;
+    if (this.paperItem instanceof p.Path && Array.isArray(this.paperItem.segments) && this.paperItem.segments.length >= 2) {
+      sourcePath = this.paperItem.clone({ insert: false });
+    } else if (typeof this.paperItem.toPath === 'function') {
+      sourcePath = this.paperItem.toPath(false);
+      sourcePath?.remove();
+    }
+    if (!sourcePath || !Array.isArray(sourcePath.segments) || sourcePath.segments.length < 2) {
+      sourcePath?.remove();
+      return null;
+    }
+
+    const bezierPath = new p.Path({
+      segments: sourcePath.segments.map((s) => s.clone()),
+      closed: Boolean(sourcePath.closed),
+      strokeColor: this.paperItem.strokeColor ? this.paperItem.strokeColor.clone() : null,
+      fillColor: this.paperItem.fillColor ? this.paperItem.fillColor.clone() : null,
+      strokeWidth: this.paperItem.strokeWidth,
+      opacity: this.paperItem.opacity,
+      dashArray: Array.isArray(this.paperItem.dashArray) ? [...this.paperItem.dashArray] : [],
+      insert: false
+    });
+    sourcePath.remove();
+
+    bezierPath.data = {
+      isBezier: true,
+      layerId: this.layerId,
+      colorByLayer: this.data?.colorByLayer ?? true,
+      opacityByLayer: this.data?.opacityByLayer ?? true,
+      widthByLayer: this.data?.widthByLayer ?? true,
+      isDynamicStroke: this.data?.isDynamicStroke ?? true,
+      baseStrokeWidth: this.data?.baseStrokeWidth ?? 1,
+      origStrokeColor: this.data?.origStrokeColor ?? null,
+      origFillColor: this.data?.origFillColor ?? null,
+      origStrokeWidth: this.data?.origStrokeWidth ?? bezierPath.strokeWidth
+    };
+
+    return bezierPath;
   }
 
   getTransformState() {

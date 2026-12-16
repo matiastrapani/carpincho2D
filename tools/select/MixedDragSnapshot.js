@@ -72,13 +72,16 @@ export class MixedDragSnapshot {
       const isPoint = isPointEntityItem(paperItem);
       const isParametricCircular = Boolean(domain?.usesCenterTransform?.());
       const isPath = Boolean(paperInst && paperItem instanceof paperInst.Path && !isPoint && !isParametricCircular);
+      const hasDomainTransform = Boolean(domain && typeof domain.getTransformState === 'function' && typeof domain.applyTransformState === 'function');
       return {
         entity: domain || ent,
         paperItem,
         isPath,
+        hasDomainTransform,
         initialPos: isPoint
           ? (paperItem.bounds ? paperItem.bounds.center.clone() : paperItem.position.clone())
           : (domain ? domain.position.clone() : paperItem.position.clone()),
+        initialTransformState: hasDomainTransform ? domain.getTransformState() : null,
         initialSegments: isPath
           ? paperItem.segments.map((s) => ({
               point: s.point.clone(),
@@ -104,8 +107,7 @@ export class MixedDragSnapshot {
         if (
           !hasHandlesOnPath &&
           ownerEntity?.type === 'rectangle' &&
-          typeof ownerEntity.beginRectEdit === 'function' &&
-          ownerEntity.isOrthogonalRectangle?.()
+          typeof ownerEntity.beginRectEdit === 'function'
         ) {
           if (!rectSegmentsByEntity.has(ownerEntity)) {
             rectSegmentsByEntity.set(ownerEntity, {
@@ -141,8 +143,23 @@ export class MixedDragSnapshot {
     this.rectanglesStart = [];
     rectSegmentsByEntity.forEach(({ entity, paperItem, segments: selSegs }) => {
       const spec = resolveRectEditSpec(this.service, paperItem, { segmentsOverride: selSegs });
+      if (!spec) return;
+      if (spec.mode === 'move') {
+        this.entitiesStart.push({
+          entity,
+          paperItem,
+          isPath: false,
+          initialPos: entity.position.clone(),
+          initialSegments: null
+        });
+        if (!paperItem.data) paperItem.data = {};
+        paperItem.data._rectSelectedCornerIndices = [0, 1, 2, 3];
+        return;
+      }
+      if (!entity.isOrthogonalRectangle?.()) return;
+
       const startPt = selSegs[0]?.point ? selSegs[0].point.clone() : null;
-      if (spec && startPt && entity.beginRectEdit(spec.mode, spec.target, startPt)) {
+      if (startPt && entity.beginRectEdit(spec.mode, spec.target, startPt)) {
         this.rectanglesStart.push({
           entity,
           paperItem,
@@ -231,10 +248,26 @@ export class MixedDragSnapshot {
     const segmentPaths = (this.segmentsStart || []).map((i) => i.path).filter(Boolean);
     const handlePaths = (this.handlesStart || []).map((i) => i.path).filter(Boolean);
     const rectSegments = (this.rectanglesStart || []).flatMap((i) => i.segments || []);
+    const expandedRectCornerSegs = [];
+    (this.segmentsStart || []).forEach((i) => {
+      const rectEnt = i.path?.data?.entity;
+      if (rectEnt?.type === 'rectangle' && Array.isArray(i.path.segments)) {
+        const cIdx = rectEnt.getSegmentCornerIndex(i.segment);
+        if (cIdx >= 0) {
+          i.path.segments.forEach((s) => {
+            if (rectEnt.getSegmentCornerIndex(s) === cIdx) {
+              expandedRectCornerSegs.push(s);
+            }
+          });
+        }
+      }
+    });
+
     const ignoreSegments = Array.from(
       new Set([
         ...(this.segmentsStart || []).map((i) => i.segment).filter(Boolean),
         ...rectSegments.filter(Boolean),
+        ...expandedRectCornerSegs,
         ...(this.extraIgnoreSegments || [])
       ])
     );
@@ -399,7 +432,11 @@ export class MixedDragSnapshot {
       .filter((i) => i.entity)
       .map((item) => {
         const paperItem = item.paperItem || item.entity?.paperItem || item.entity;
+        const domain = item.entity?.paperItem ? item.entity : paperItem?.data?.entity;
         const isPath = item.isPath;
+        const finalTransformState = item.hasDomainTransform && typeof domain?.getTransformState === 'function'
+          ? domain.getTransformState()
+          : null;
         const finalPos = isPath
           ? null
           : isPointEntityItem(paperItem)
@@ -438,6 +475,8 @@ export class MixedDragSnapshot {
           isPath,
           initialPos: item.initialPos ? item.initialPos.clone() : null,
           finalPos,
+          initialTransformState: item.initialTransformState || null,
+          finalTransformState,
           initialSegments: item.initialSegments,
           finalSegments
         };

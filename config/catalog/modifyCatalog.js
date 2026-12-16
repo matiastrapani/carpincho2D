@@ -491,5 +491,65 @@ export const MODIFY_CATALOG = {
       noDefault: 'No hay una distancia de chanfle por defecto guardada todavía.',
       cancelled: 'Chanfle cancelado.'
     }
+  },
+  join: {
+    id: 'join',
+    displayName: 'Unir',
+    aliases: ['UNIR', 'JOIN', 'J', 'U'],
+    ui: { buttonId: 'btnJoin' },
+    prompts: {
+      select: 'Seleccione curvas o tramos abiertos a unir y presione Enter o clic derecho',
+      selectedCount: (count) => `Tramos seleccionados: ${count}. Presione Enter o clic derecho para unir`
+    },
+    logs: {
+      joined: ({ sourceCount, resultCount, unjoinedCount }) => {
+        const srcText = sourceCount === 1 ? '1 entidad' : `${sourceCount} entidades`;
+        const resText = resultCount === 1 ? '1 entidad' : `${resultCount} entidades`;
+        const extra = unjoinedCount > 0
+          ? ` (${unjoinedCount} sin extremos coincidentes)`
+          : '';
+        return `Se unieron ${srcText} para formar ${resText}${extra}.`;
+      },
+      needAtLeastTwo: 'Seleccione al menos dos entidades abiertas para unir.',
+      noConnectedEndpoints: 'Ninguno de los tramos seleccionados comparte extremos coincidentes.',
+      cancelled: 'Unión cancelada.'
+    }
+  },
+  explode: {
+    id: 'explode',
+    displayName: 'Explotar',
+    aliases: ['EXPLOTAR', 'EXPLODE', 'EXP', 'X'],
+    ui: { buttonId: 'btnExplode' },
+    prompts: {
+      select: 'Seleccione policurvas, polilíneas o rectángulos a explotar y presione Enter o clic derecho',
+      selectedCount: (count) => `Objetos seleccionados: ${count}. Presione Enter o clic derecho para explotar`
+    },
+    logs: {
+      done: ({ sourceCount, resultCount }) => {
+        const srcText = sourceCount === 1 ? '1 entidad' : `${sourceCount} entidades`;
+        const resText = resultCount === 1 ? '1 entidad' : `${resultCount} entidades`;
+        return `Se explotaron ${srcText} en ${resText}.`;
+      },
+      needSelection: 'Seleccione al menos una policurva, polilínea o rectángulo para explotar.',
+      nothingExploded: 'Las entidades seleccionadas no se pueden descomponer.',
+      cancelled: 'Operación explotar cancelada.'
+    }
+  },
+  convert_bezier: {
+    id: 'convert_bezier',
+    displayName: 'Convertir a Bézier',
+    aliases: ['CONVERTIR', 'CONVERT', 'BEZIERCONVERT', 'CV'],
+    ui: { buttonId: 'btnExplode' },
+    prompts: {
+      select: 'Seleccione entidades a convertir en curvas Bézier libres y presione Enter o clic derecho',
+      selectedCount: (count) => `Objetos seleccionados: ${count}. Presione Enter o clic derecho para convertir`
+    },
+    logs: {
+      done: ({ sourceCount, resultCount }) =>
+        `Convertidas ${sourceCount} ${sourceCount === 1 ? 'entidad' : 'entidades'} a ${resultCount === 1 ? 'curva Bézier libre' : `${resultCount} curvas Bézier libres`}.`,
+      needSelection: 'Seleccione al menos una entidad válida para convertir.',
+      nothingExploded: 'No fue posible convertir las entidades seleccionadas.',
+      cancelled: 'Conversión cancelada.'
+    }
   }
 };

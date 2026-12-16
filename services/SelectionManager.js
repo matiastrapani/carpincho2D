@@ -161,6 +161,7 @@ export class SelectionManager {
     if (!addToSelection) {
       this._selectedEntities = [];
       this._subSelection.clearAll({ clearExplicitCurves: false });
+      this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     }
 
     if (!this._selectedEntities.includes(target)) {
@@ -234,12 +235,14 @@ export class SelectionManager {
   deselectAllEntities() {
     this._selectedEntities = [];
     this._subSelection.clearAll({ clearExplicitCurves: true });
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
 
     this._refreshRender();
     this._notify();
   }
 
   selectHandle(segment, type, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -251,6 +254,7 @@ export class SelectionManager {
   }
 
   selectHandles(handles, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -311,10 +315,12 @@ export class SelectionManager {
   deselectAllEditingEntities() {
     this.editingEntities = [];
     this._subSelection.deselectAllParametricGrips();
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     this.deselectAllEntities();
   }
 
   selectSegment(segment, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -326,6 +332,7 @@ export class SelectionManager {
   }
 
   selectSegments(segments, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -351,6 +358,7 @@ export class SelectionManager {
   }
 
   selectCurve(curve, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -377,6 +385,7 @@ export class SelectionManager {
   }
 
   selectParametricGrip(entity, gripId, addToSelection = false) {
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     if (!addToSelection) {
       this._clearSelectedEntitiesOnly(false);
     }
@@ -625,6 +634,7 @@ export class SelectionManager {
     const newlyAdded = [];
     editableTargets.forEach((target) => {
       const paperItem = this._resolvePaperItem(target);
+      if (paperItem?.data && this.service) paperItem.data.service = this.service;
       const alreadyEditing = this.editingEntities.some((e) => this._resolvePaperItem(e) === paperItem);
       if (!alreadyEditing) {
         this.editingEntities.push(target);
@@ -664,6 +674,7 @@ export class SelectionManager {
 
     this.editingEntities = [];
     this._subSelection.clearAll({ clearExplicitCurves: true });
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
 
     const runtime = this._getRuntime();
     if (runtime) {

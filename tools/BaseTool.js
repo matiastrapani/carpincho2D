@@ -421,6 +421,9 @@ export class BaseTool {
 
   completeTool() {
     //this.logTagged(CAD_CATALOG.system?.completed || 'Terminado.');
+    if (this.runtime?.hud?.clear) {
+      this.runtime.hud.clear();
+    }
     this.exitToSelect('completed');
   }
 

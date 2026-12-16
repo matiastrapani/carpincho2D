@@ -7,6 +7,7 @@ import { ArcEntity } from '../../entities/ArcEntity.js';
 import { CircleEntity } from '../../entities/CircleEntity.js';
 import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
+import { RectCornerRadiusConsoleSession } from './RectCornerRadiusConsoleSession.js';
 import { MixedDragSession } from './MixedDragSession.js';
 import {
   intersectEllipseEllipse,
@@ -27,6 +28,10 @@ export class ParametricGripHandler {
     this._isShiftOnDown = false;
     this._isMultiSelectionDrag = false;
     this._destGripMarker = null;
+    if (this.runtime && !this.runtime.rectCornerRadiusSession) {
+      this.runtime.rectCornerRadiusSession = new RectCornerRadiusConsoleSession(cadService, cadRuntime);
+    }
+    this.cornerRadiusSession = this.runtime?.rectCornerRadiusSession || new RectCornerRadiusConsoleSession(cadService, cadRuntime);
   }
 
   _getPaper() {
@@ -150,7 +155,7 @@ export class ParametricGripHandler {
 
   _isParametricDomainEntity(target) {
     if (typeof target?.hasParametricGrips === 'function') return target.hasParametricGrips();
-    return target?.type === 'circle' || target?.type === 'arc' || target?.type === 'ellipse' || target?.type === 'elliptical_arc';
+    return target?.type === 'circle' || target?.type === 'arc' || target?.type === 'ellipse' || target?.type === 'elliptical_arc' || target?.type === 'rectangle';
   }
 
   _isWholeParametricSelected(target) {
@@ -181,9 +186,44 @@ export class ParametricGripHandler {
     const target = this._resolveDomainTarget(itemData.entity);
     const isParametric = this._isParametricDomainEntity(target);
     const isShift = Boolean(event.event?.shiftKey);
+    const isRectCornerGrip = Boolean(target?.type === 'rectangle' && itemData.isRectCornerRadiusGrip);
     const isParametricEdge = Boolean(isParametric && itemData.isParametricEdge);
     const isGripMarker = Boolean(isParametric && !itemData.isParametricEdge && itemData.gripId);
     const sm = this.service.selectionManager;
+
+    if (isRectCornerGrip) {
+      const cornerIndex = Number.isInteger(itemData.cornerIndex) ? itemData.cornerIndex : 0;
+      const isCmd = Boolean(event.event?.ctrlKey || event.event?.metaKey);
+      const isShift = Boolean(event.event?.shiftKey);
+      const wasSelectedBefore = this.cornerRadiusSession.isSelected(target, cornerIndex);
+
+      if (isCmd) {
+        this.cornerRadiusSession.selectAllCornersOfRect(target);
+      } else if (isShift) {
+        if (!wasSelectedBefore) {
+          this.cornerRadiusSession.select(target, cornerIndex, { additive: true });
+        }
+      } else if (!wasSelectedBefore) {
+        this.cornerRadiusSession.select(target, cornerIndex);
+      }
+
+      target.beginCornerRadiusEdit?.(cornerIndex);
+      this.activeGripEntity = target;
+      this.activeGripId = itemData.gripId;
+      this.gripStartPoint = point.clone();
+      this._isRectCornerDrag = true;
+      this._rectCornerIndex = cornerIndex;
+      this._rectCornerShiftToggleOnUp = Boolean(isShift && wasSelectedBefore);
+      this._rectCornerIsolateOnUp = Boolean(!isCmd && !isShift && wasSelectedBefore);
+      this._rectCornerUsedCmdDuringDrag = isCmd;
+      this._lastRectCornerDragPt = point.clone();
+      this._isDraggingEdge = false;
+      this._isMultiSelectionDrag = false;
+      this.session.begin(point, event.event || null);
+      this.runtime.activeParametricGrip = { entity: target, gripId: itemData.gripId };
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      return;
+    }
 
     this._isShiftOnDown = isShift;
     this._wasWholeEntitySelectedOnDown = this._isWholeParametricSelected(target);
@@ -353,6 +393,35 @@ export class ParametricGripHandler {
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const hasDomainDrag = typeof target?.onGripDrag === 'function';
     const controller = target?.data?.controller;
+
+    if (this._isRectCornerDrag && target?.type === 'rectangle') {
+      this.runtime.hud.clear();
+      const isCmd = Boolean(event.event?.ctrlKey || event.event?.metaKey);
+      if (isCmd) this._rectCornerUsedCmdDuringDrag = true;
+      const selectedCorners = this.cornerRadiusSession.getSelectedCornersForEntity(target);
+      const activeCorners = isCmd
+        ? [0, 1, 2, 3]
+        : (selectedCorners.length > 0 ? selectedCorners : [this._rectCornerIndex]);
+      const targetPt = event.point.clone();
+      this._lastRectCornerDragPt = targetPt;
+      const appliedRadius = target.updateCornerRadiusEdit(targetPt, { allCorners: isCmd, cornerIndices: activeCorners });
+      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
+      this.runtime.hud.updateHUD(targetPt);
+      this.runtime.hud.updateFeedbackLabels(this.gripStartPoint, targetPt, {
+        primaryLabel: 'R',
+        primaryValue: appliedRadius,
+        secondaryText: activeCorners.length > 1 ? `${activeCorners.length} esquinas` : 'Esquina',
+        color: rbColor,
+        hideAngle: true,
+        force: true
+      });
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      const paperInst = this._getPaper();
+      if (paperInst?.view) paperInst.view.update();
+      return true;
+    }
+
     if (!hasDomainDrag && (!controller || typeof controller.onGripDrag !== 'function')) {
       return false;
     }
@@ -754,6 +823,38 @@ export class ParametricGripHandler {
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     const activeGripId = this.activeGripId;
+
+    if (this._isRectCornerDrag && target?.type === 'rectangle') {
+      const cornerIndex = this._rectCornerIndex;
+      const shiftToggleOnUp = Boolean(this._rectCornerShiftToggleOnUp);
+      const isolateOnUp = Boolean(this._rectCornerIsolateOnUp);
+      const usedCmdDuringDrag = Boolean(this._rectCornerUsedCmdDuringDrag);
+      const initialState = target.endCornerRadiusEdit(this.session.isConfirmed);
+      const finalState = target.getTransformState();
+      if (this.session.isConfirmed && initialState && finalState) {
+        if (usedCmdDuringDrag) {
+          this.cornerRadiusSession.selectAllCornersOfRect(target);
+        }
+        const cmd = new TransformEntityCommand(this.service, target, initialState, finalState);
+        this.service.executeCommand(cmd);
+        this.cornerRadiusSession.syncPrompt();
+      } else {
+        if (initialState) {
+          target.applyTransformState(initialState);
+        }
+        if (shiftToggleOnUp) {
+          this.cornerRadiusSession.select(target, cornerIndex, { toggle: true });
+        } else if (isolateOnUp) {
+          this.cornerRadiusSession.select(target, cornerIndex);
+        }
+      }
+      this.reset();
+      this.runtime?.hud?.clearDragRubberBand?.();
+      this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+      this.runtime?.selectionRenderer?.renderBezierHandles?.();
+      return true;
+    }
+
     if (this.session.isConfirmed) {
       const initialState = typeof target?.getInitialTransformState === 'function'
         ? target.getInitialTransformState()
@@ -809,6 +910,17 @@ export class ParametricGripHandler {
     const target = this._resolveDomainTarget(this.activeGripEntity);
     const controller = target?.data?.controller;
     if (this.session?.isConfirmed) {
+      if (this._isRectCornerDrag && target?.type === 'rectangle') {
+        target.cancelCornerRadiusEdit?.();
+        this.reset();
+        this.runtime?.hud?.clearDragRubberBand?.();
+        this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+        this.runtime?.selectionRenderer?.renderBezierHandles?.();
+        const paperInst = this._getPaper();
+        if (paperInst?.view) paperInst.view.update();
+        return true;
+      }
+
       if (typeof target?.cancelTransform === 'function') {
         target.cancelTransform();
       } else if (typeof controller?.cancelTransform === 'function') {
@@ -848,6 +960,12 @@ export class ParametricGripHandler {
     this.activeGripEntity = null;
     this.activeGripId = null;
     this.gripStartPoint = null;
+    this._isRectCornerDrag = false;
+    this._rectCornerIndex = null;
+    this._rectCornerShiftToggleOnUp = false;
+    this._rectCornerIsolateOnUp = false;
+    this._rectCornerUsedCmdDuringDrag = false;
+    this._lastRectCornerDragPt = null;
     this._isDraggingEdge = false;
     this._wasAlreadySelectedOnDown = false;
     this._wasWholeEntitySelectedOnDown = false;
@@ -857,5 +975,13 @@ export class ParametricGripHandler {
       this.runtime.activeParametricGrip = null;
       this.runtime.hoveredParametricGrip = null;
     }
+  }
+
+  refreshRectCornerDragModifiers(nativeEvent) {
+    if (!this._isRectCornerDrag || !this._lastRectCornerDragPt) return false;
+    return this.onMouseDrag({
+      point: this._lastRectCornerDragPt,
+      event: nativeEvent
+    });
   }
 }

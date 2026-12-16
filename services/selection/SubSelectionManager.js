@@ -39,11 +39,33 @@ export class SubSelectionManager {
     );
   }
 
+  _syncRectangleCornersFromSegments(affectedPaths = null) {
+    const paths = affectedPaths
+      ? Array.from(affectedPaths)
+      : Array.from(new Set((this.selectedSegments || []).map((s) => s?.path).filter(Boolean)));
+
+    paths.forEach((path) => {
+      const domain = this._resolveEntity(path);
+      if (domain?.type !== 'rectangle' || typeof domain.setSelectedCorners !== 'function') return;
+      const cornerIndices = Array.from(
+        new Set(
+          this.selectedSegments
+            .filter((s) => s?.path === path)
+            .map((s) => domain.getSegmentCornerIndex(s))
+            .filter((idx) => idx >= 0 && idx < 4)
+        )
+      );
+      domain.setSelectedCorners(cornerIndices);
+    });
+  }
+
   clearAll({ clearExplicitCurves = true } = {}) {
+    const prevPaths = new Set((this.selectedSegments || []).map((s) => s?.path).filter(Boolean));
     this.selectedSegments = [];
     this.selectedHandles = [];
     this.selectedParametricGrips = [];
     this.deselectAllCurves({ clearExplicit: clearExplicitCurves });
+    this._syncRectangleCornersFromSegments(prevPaths);
   }
 
   // --- HANDLES (TIRADORES BÉZIER) ---
@@ -157,6 +179,7 @@ export class SubSelectionManager {
     if (!this._isEntityInteractive(segment.path)) return false;
     if (this._isParametricPath(segment.path)) return false;
 
+    const prevPaths = new Set((this.selectedSegments || []).map((s) => s?.path).filter(Boolean));
     if (!addToSelection) {
       this.selectedSegments = [];
       this.selectedParametricGrips = [];
@@ -166,14 +189,17 @@ export class SubSelectionManager {
     if (!this.selectedSegments.includes(segment)) {
       this.selectedSegments.push(segment);
     }
+    prevPaths.add(segment.path);
 
     this._clearExplicitDeselectionForSegment(segment);
     this._syncCurvesForSelectedSegments(segment.path);
+    this._syncRectangleCornersFromSegments(prevPaths);
     return true;
   }
 
   selectSegments(segments, addToSelection = false) {
     const list = Array.isArray(segments) ? segments : [];
+    const prevPaths = new Set((this.selectedSegments || []).map((s) => s?.path).filter(Boolean));
 
     if (!addToSelection) {
       this.selectedSegments = [];
@@ -198,12 +224,16 @@ export class SubSelectionManager {
       changed = true;
     }
 
+    affectedPaths.forEach((p) => prevPaths.add(p));
     affectedPaths.forEach((path) => this._syncCurvesForSelectedSegments(path));
+    this._syncRectangleCornersFromSegments(prevPaths);
     return changed;
   }
 
   deselectSegment(segment) {
     let changed = false;
+    const affectedPaths = new Set();
+    if (segment?.path) affectedPaths.add(segment.path);
     const index = this.selectedSegments.indexOf(segment);
     if (index !== -1) {
       this.selectedSegments.splice(index, 1);
@@ -265,12 +295,17 @@ export class SubSelectionManager {
       }
     }
 
+    if (changed) {
+      this._syncRectangleCornersFromSegments(affectedPaths);
+    }
     return changed;
   }
 
   deselectAllSegments() {
+    const prevPaths = new Set((this.selectedSegments || []).map((s) => s?.path).filter(Boolean));
     this.selectedSegments = [];
     this.deselectAllCurves();
+    this._syncRectangleCornersFromSegments(prevPaths);
   }
 
   isSelectedCurve(curve) {

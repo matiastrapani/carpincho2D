@@ -35,13 +35,13 @@ export class ToolFlyoutController {
       { id: 'btnExtend', tool: 'extend' },
       { id: 'btnConnect', tool: 'connect' },
       { id: 'btnJoin', tool: 'join' },
-      { id: 'btnExplode', tool: 'explode' },
+      { id: 'btnExplode', tool: 'explode', rightClickTool: 'convert_bezier' },
       { id: 'btnGroup', tool: 'group' },
       { id: 'btnUngroup', tool: 'ungroup' },
       { id: 'btnList', tool: 'list' }
     ];
 
-    simpleTools.forEach(({ id, tool }) => {
+    simpleTools.forEach(({ id, tool, rightClickTool }) => {
       const el = document.getElementById(id);
       if (!el) return;
 
@@ -63,6 +63,12 @@ export class ToolFlyoutController {
         e.preventDefault();
         e.stopPropagation();
         this.closeAllFlyouts();
+
+        if (el.disabled || el.classList.contains('disabled')) return;
+
+        if (rightClickTool && typeof this.runtime?.setTool === 'function') {
+          this.runtime.setTool(rightClickTool);
+        }
       });
     });
   }

@@ -64,6 +64,23 @@ export class BezierHandlesRenderer {
     // 2. RENDERIZADO DE NODOS BÉZIER, SEGMENTOS SELECCIONADOS/HOVER Y VÉRTICES
     activeEntities.forEach((entity) => {
       if (!entity.visible || this._isParametricEntity(entity)) return;
+      const domainEntity = entity.data?.entity || (entity.paperItem ? entity : null);
+
+      if (typeof domainEntity?.renderEditOverlay === 'function') {
+        const handled = domainEntity.renderEditOverlay(controlHandlesGroup, {
+          paperInst,
+          service,
+          selectedSegmentsSet,
+          zoom,
+          cfg,
+          propertyManager,
+          hoveredCurve,
+          hoveredHandle,
+          highlightWidth: getResolvedStrokeWidth(entity, getSelectionMultiplier(entity), zoom),
+          isEntitySelected: selectedEntitiesSet.has(entity)
+        });
+        if (handled) return;
+      }
 
       if (entity instanceof paperInst.Path && entity.segments && entity.segments.length >= 2 && !entity.data?.isPointEntity) {
         const isEntitySelected = selectedEntitiesSet.has(entity);

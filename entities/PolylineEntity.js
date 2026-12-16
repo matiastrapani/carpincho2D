@@ -4,6 +4,7 @@
  */
 
 import { BaseEntity } from './BaseEntity.js';
+import { LineEntity } from './LineEntity.js';
 import { CAD_THEME } from '../config/cadTheme.js';
 
 export class PolylineEntity extends BaseEntity {
@@ -153,6 +154,52 @@ export class PolylineEntity extends BaseEntity {
     }
     super.cancelTransform();
     this._initialVertices = null;
+  }
+
+  explode(options = {}) {
+    const p = options.paper || this.paper;
+    if (!p || !this.paperItem) return null;
+
+    const verts = this.vertices;
+    if (verts.length < 2) return null;
+
+    const edgeCount = this.closed ? verts.length : verts.length - 1;
+    const created = [];
+
+    for (let i = 0; i < edgeCount; i++) {
+      const p1 = verts[i];
+      const p2 = verts[(i + 1) % verts.length];
+      const lineEnt = LineEntity.create(p1, p2, {
+        paper: p,
+        layerManager: options.layerManager || this.layerManager,
+        layerId: options.layerId ?? this.layerId,
+        isDynamic: this.data?.isDynamicStroke ?? true,
+        baseWidth: this.data?.baseStrokeWidth ?? 1
+      });
+      if (!lineEnt?.paperItem) continue;
+
+      lineEnt.paperItem.data = {
+        ...(lineEnt.paperItem.data || {}),
+        layerId: this.layerId,
+        colorByLayer: this.data?.colorByLayer ?? true,
+        opacityByLayer: this.data?.opacityByLayer ?? true,
+        widthByLayer: this.data?.widthByLayer ?? true,
+        isDynamicStroke: this.data?.isDynamicStroke ?? true,
+        baseStrokeWidth: this.data?.baseStrokeWidth ?? 1,
+        origStrokeColor: this.data?.origStrokeColor ?? null,
+        origFillColor: this.data?.origFillColor ?? null,
+        origStrokeWidth: this.data?.origStrokeWidth ?? this.paperItem.strokeWidth
+      };
+      if (this.paperItem.strokeColor) lineEnt.paperItem.strokeColor = this.paperItem.strokeColor.clone();
+      lineEnt.paperItem.strokeWidth = this.paperItem.strokeWidth;
+      lineEnt.paperItem.opacity = this.paperItem.opacity;
+      if (Array.isArray(this.paperItem.dashArray) && this.paperItem.dashArray.length > 0) {
+        lineEnt.paperItem.dashArray = [...this.paperItem.dashArray];
+      }
+      created.push(lineEnt);
+    }
+
+    return created.length > 0 ? created : null;
   }
 
   toJSON() {

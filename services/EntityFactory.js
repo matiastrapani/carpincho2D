@@ -14,6 +14,7 @@ import { RectangleEntity } from '../entities/RectangleEntity.js';
 import { PolylineEntity } from '../entities/PolylineEntity.js';
 import { SplineEntity } from '../entities/SplineEntity.js';
 import { BezierEntity } from '../entities/BezierEntity.js';
+import { PolyCurveEntity } from '../entities/PolyCurveEntity.js';
 import { ImageEntity } from '../entities/ImageEntity.js';
 
 const EPSILON = 0.001;
@@ -93,6 +94,12 @@ export class EntityFactory {
       entity
     };
     return entity.paperItem;
+  }
+
+  createPolyCurveEntity(subCurves = [], options = {}) {
+    if (!Array.isArray(subCurves) || subCurves.length === 0) return null;
+    const entity = PolyCurveEntity.create(subCurves, this._buildBaseOptions(options));
+    return entity ? entity.paperItem : null;
   }
 
   createImageEntity(source, options = {}) {

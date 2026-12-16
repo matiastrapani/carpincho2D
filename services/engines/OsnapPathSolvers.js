@@ -24,9 +24,11 @@ export function collectPathGeometryCandidates({
   paperInst,
   snapFilters,
   snapTargets,
+  editingEntities = [],
   activePath,
   draggedPath,
   draggedSegment,
+  ignoreEntities = [],
   ignoreSegments,
   isDynamicCurve,
   isSelfPoint,
@@ -35,10 +37,38 @@ export function collectPathGeometryCandidates({
 }) {
   const p = requirePaper(paperInst, 'collectPathGeometryCandidates');
   const candidates = [];
+  const editingPaperSet = new Set(
+    (editingEntities || []).map((e) => BaseEntity.toPaperItem(e)).filter(Boolean)
+  );
+  const customHandledPaths = new Set();
+
+  snapTargets.forEach((path) => {
+    const domain = path?.data?.entity;
+    if (typeof domain?.getOsnapCandidates === 'function') {
+      const customCandidates = domain.getOsnapCandidates({
+        paperInst: p,
+        snapFilters,
+        isEditing: editingPaperSet.has(path),
+        activePath,
+        draggedPath,
+        draggedSegment,
+        ignoreEntities,
+        ignoreSegments,
+        isDynamicCurve,
+        isSelfPoint,
+        mousePoint,
+        snapRadius
+      });
+      if (Array.isArray(customCandidates)) {
+        customHandledPaths.add(path);
+        candidates.push(...customCandidates);
+      }
+    }
+  });
 
   if (snapFilters.endpoint) {
     snapTargets.forEach((path) => {
-      if (!path?.segments) return;
+      if (customHandledPaths.has(path) || !path?.segments) return;
       path.segments.forEach((seg, idx) => {
         if (path === activePath && idx === path.segments.length - 1) return;
         if (path === draggedPath && seg === draggedSegment) return;
@@ -54,7 +84,7 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.midpoint) {
     snapTargets.forEach((path) => {
-      if (!path?.curves) return;
+      if (customHandledPaths.has(path) || !path?.curves) return;
       path.curves.forEach((curve) => {
         if (!curve || curve.length <= 0 || isDynamicCurve(curve)) return;
         const mid = curve.getPointAt(curve.length * 0.5);
@@ -70,6 +100,7 @@ export function collectPathGeometryCandidates({
 
   if (snapFilters.center) {
     snapTargets.forEach((path) => {
+      if (customHandledPaths.has(path)) return;
       const domain = path?.data?.entity;
       if (domain?.type === 'ellipse' && domain.center) {
         if (draggedPath && path === draggedPath) return;
@@ -88,25 +119,12 @@ export function collectPathGeometryCandidates({
         }
         return;
       }
-      if (path?.data?.entity?.type !== 'rectangle') return;
-      if (!Array.isArray(path.segments) || path.segments.length < 4) return;
-      if (draggedPath && path === draggedPath) return;
-      if (draggedSegment && path.segments.includes(draggedSegment)) return;
-      if (path.segments.some((seg) => ignoreSegments.includes(seg))) return;
-
-      const center = path.segments[0].point.add(path.segments[2].point).multiply(0.5);
-      if (!isSelfPoint(center)) {
-        const edgePt = path.getNearestPoint(mousePoint);
-        const distToEdge = edgePt ? edgePt.getDistance(mousePoint) : Infinity;
-        if (distToEdge <= snapRadius) {
-          candidates.push({ point: center, type: 'center', entity: path, dist: distToEdge, priority: 3 });
-        }
-      }
     });
   }
 
   if (snapFilters.quadrant) {
     snapTargets.forEach((path) => {
+      if (customHandledPaths.has(path) && editingPaperSet.has(path)) return;
       const domain = path?.data?.entity;
       if (domain?.type === 'ellipse' && typeof domain.getGrips === 'function') {
         if (draggedPath && path === draggedPath) return;
@@ -269,6 +287,9 @@ export function collectEditingHandleCandidates({
     if (layerManager && !layerManager.isEntityInteractive(ent)) return;
 
     const domain = rawEnt?.paperItem ? rawEnt : ent.data?.entity;
+    if (domain?.type === 'rectangle') {
+      return;
+    }
     if (domain?.hasParametricGrips?.() && typeof domain.getGrips === 'function') {
       const { grips } = domain.getGrips();
       (grips || []).forEach((g) => {

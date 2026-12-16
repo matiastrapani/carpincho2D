@@ -2,6 +2,8 @@
  * tools/select/SelectKeyHandler.js - Gestión de teclado, menú contextual y cancelación en SelectTool
  */
 
+import { TransformEntityCommand } from '../../services/commands/cadCommands.js';
+
 export class SelectKeyHandler {
   constructor(tool) {
     this.tool = tool;
@@ -13,11 +15,31 @@ export class SelectKeyHandler {
     return this.runtime?.paper || this.service?.runtime?.paper || null;
   }
 
-  onContextMenu() {
+  onContextMenu(event) {
     const { selectionMenuHandler } = this.tool;
     if (selectionMenuHandler.isOpen()) {
       selectionMenuHandler.close();
       return true;
+    }
+
+    const hoveredGrip = this.runtime?.hoveredParametricGrip;
+    if (hoveredGrip?.entity?.type === 'rectangle' && typeof hoveredGrip.entity.applyLastCornerRadius === 'function') {
+      const rectEntity = hoveredGrip.entity;
+      const cornerIdx = Number.parseInt(String(hoveredGrip.gripId || '').replace('corner_', ''), 10);
+      if (Number.isInteger(cornerIdx)) {
+        const isCmd = Boolean(event?.ctrlKey || event?.metaKey || event?.event?.ctrlKey || event?.event?.metaKey);
+        const initialState = rectEntity.getTransformState();
+        rectEntity.applyLastCornerRadius(cornerIdx, { allCorners: isCmd });
+        const finalState = rectEntity.getTransformState();
+        if (initialState && finalState) {
+          const cmd = new TransformEntityCommand(this.service, rectEntity, initialState, finalState);
+          this.service.executeCommand(cmd);
+        }
+        this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+        this.runtime?.selectionRenderer?.renderBezierHandles?.();
+        this._getPaper()?.view?.update?.();
+        return true;
+      }
     }
 
     if (this.service.hoveredEntity) {
@@ -47,6 +69,10 @@ export class SelectKeyHandler {
     const isOtherInputFocused = !isConsoleInput && (
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag) || event.target?.isContentEditable
     );
+
+    if (key === 'Meta' || key === 'Control') {
+      this.tool.parametricGripHandler?.refreshRectCornerDragModifiers?.(event);
+    }
 
     if (!isOtherInputFocused && (event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'a' || event.code === 'KeyA')) {
       if (isConsoleInput && event.target.value.length > 0) return false;
@@ -84,6 +110,14 @@ export class SelectKeyHandler {
       }
     }
 
+    return false;
+  }
+
+  onKeyUp(event) {
+    const key = event?.key || event?.code;
+    if (key === 'Meta' || key === 'Control') {
+      this.tool.parametricGripHandler?.refreshRectCornerDragModifiers?.(event);
+    }
     return false;
   }
 

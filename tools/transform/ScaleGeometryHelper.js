@@ -108,12 +108,6 @@ export class ScaleGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'rectangle') {
-      targetDomain.bakeTransformMatrix?.();
-      ScaleGeometryHelper.scalePaperItemInPlace(item, factor, basePoint, paperInst);
-      return;
-    }
-
     if (targetDomain.type === 'image' && item) {
       if (typeof item.scale === 'function') {
         item.scale(factor, basePoint);
@@ -121,10 +115,8 @@ export class ScaleGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'point' && targetDomain.position) {
-      const currentPos = targetDomain.position.clone();
-      const nextPos = ScaleGeometryHelper.scalePoint(currentPos, factor, basePoint, Ctor);
-      targetDomain.position = nextPos;
+    if (targetDomain.type !== 'entity' && typeof targetDomain.scale === 'function' && targetDomain.scale !== Object.getPrototypeOf(Object.getPrototypeOf(targetDomain))?.scale) {
+      targetDomain.scale(factor, basePoint);
       return;
     }
 

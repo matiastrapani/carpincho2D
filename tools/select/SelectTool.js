@@ -347,11 +347,14 @@ export class SelectTool extends BaseTool {
     this._refreshView();
   }
 
-  onContextMenu() {
-    return this.keyHandler.onContextMenu();
+  onContextMenu(event) {
+    return this.keyHandler.onContextMenu(event);
   }
 
   onKeyDown(event) {
+    if ((event.key || event.code) === 'Escape' && this.runtime?.rectCornerRadiusSession?.hasSelection?.()) {
+      return this.runtime.rectCornerRadiusSession.clear();
+    }
     if (this.keyHandler.onKeyDown(event)) return true;
     if ((event.key || event.code) === 'Escape') {
       return super.onKeyDown(event);

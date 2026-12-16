@@ -76,6 +76,57 @@ export class EditModeMenuResolver {
       const color = this._getEntityColor(ent);
       const isRect = domain?.type === 'rectangle';
 
+      if (isRect && typeof domain.isAffineRectangle === 'function' && domain.isAffineRectangle()) {
+        const corners = domain.corners;
+        const getCornerSeg = (idx) => domain.getRepresentativeSegmentForCorner(idx);
+
+        for (let edgeIdx = 0; edgeIdx < 4; edgeIdx++) {
+          const pA = corners[edgeIdx];
+          const pB = corners[(edgeIdx + 1) % 4];
+          const tempLine = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+          const nearestPt = tempLine.getNearestPoint(point);
+          tempLine.remove();
+          const dist = nearestPt ? nearestPt.getDistance(point) : Infinity;
+          if (dist > tolerance) continue;
+
+          const s1 = getCornerSeg(edgeIdx);
+          const s2 = getCornerSeg((edgeIdx + 1) % 4);
+          const isSelected = Boolean(s1 && s2 && this.service.selectedSegments?.includes(s1) && this.service.selectedSegments?.includes(s2));
+          const virtualCurve = {
+            isVirtualRectEdge: true,
+            path: ent,
+            entity: ent,
+            edgeIndex: edgeIdx,
+            segment1: s1,
+            segment2: s2,
+            getNearestPoint: (pt) => {
+              const l = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+              const np = l.getNearestPoint(pt);
+              l.remove();
+              return np || pA.add(pB).multiply(0.5);
+            }
+          };
+
+          candidates.push({
+            kind: 'curve',
+            curve: virtualCurve,
+            entity: ent,
+            label: `Arista ${edgeIdx + 1}–${((edgeIdx + 1) % 4) + 1}`,
+            sublabel: entityName,
+            color,
+            isSelected,
+            distance: dist,
+            onPreview: () => {
+              this.runtime.hoveredParametricGrip = null;
+              this.runtime.hoveredHandle = null;
+              this.runtime.hoveredCurve = virtualCurve;
+              this.runtime.selectionRenderer?.renderBezierHandles?.();
+            }
+          });
+        }
+        continue;
+      }
+
       for (const curve of ent.curves) {
         const loc = curve.getNearestLocation(point);
         if (!loc?.point) continue;
@@ -193,6 +244,20 @@ export class EditModeMenuResolver {
     const pointLevelCandidates = [...handleCandidates, ...parametricPointGrips];
     if (pointLevelCandidates.length > 0) {
       pointLevelCandidates.sort((a, b) => a.distance - b.distance);
+
+      // Evitar menú de colisión innecesario entre un tirador de radio de esquina y el vértice de su propio rectángulo
+      const top = pointLevelCandidates[0];
+      const isRectRadiusGrip = Boolean(top?.parametricHit?.item?.data?.isRectCornerRadiusGrip);
+      const maxDirectRadiusDist = tolerance * 0.65;
+      if (isRectRadiusGrip && top.distance <= maxDirectRadiusDist) {
+        const nonSiblingCandidates = pointLevelCandidates.filter(
+          (c) => c !== top && !(c.kind === 'anchor' && c.entity === top.entity)
+        );
+        if (nonSiblingCandidates.length === 0) {
+          return [top];
+        }
+      }
+
       return pointLevelCandidates;
     }
 
@@ -223,12 +288,16 @@ export class EditModeMenuResolver {
       dist = targetPt.getDistance(point);
     }
 
-    const segNumber = (seg.index ?? 0) + 1;
     const domain = this._resolveDomainEntity(parentPath);
+    const isAffineRect = Boolean(domain?.type === 'rectangle' && domain?.isAffineRectangle?.());
+    const rectCornerIdx = isAffineRect
+      ? (Number.isInteger(data.cornerIndex) ? data.cornerIndex : domain.getSegmentCornerIndex(seg))
+      : -1;
+    const segNumber = rectCornerIdx >= 0 ? (rectCornerIdx + 1) : ((seg.index ?? 0) + 1);
     const entityName = this._getEntityName(parentPath);
     const color = this._getEntityColor(parentPath);
 
-    let label = domain?.type === 'rectangle' ? `Vértice ${segNumber}` : `Nodo ${segNumber}`;
+    let label = isAffineRect ? `Vértice ${segNumber}` : `Nodo ${segNumber}`;
     if (data.type === 'handleIn') {
       label = `Tirador entrada (Nodo ${segNumber})`;
     } else if (data.type === 'handleOut') {

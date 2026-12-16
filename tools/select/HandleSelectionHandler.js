@@ -120,9 +120,12 @@ export class HandleSelectionHandler {
 
     if (enableDrag) {
       if (rawType === 'arm' || rawType === 'anchor') {
-        this.handleDragStartPt = seg.point.clone();
+        const anchorStartPt = (rawType === 'anchor' && handleData.vertexPoint)
+          ? handleData.vertexPoint.clone()
+          : seg.point.clone();
+        this.handleDragStartPt = anchorStartPt;
         this.grabOffset = this.handleDragStartPt.subtract(point);
-        this.activeHandleData = { segment: seg, type: 'anchor' };
+        this.activeHandleData = { segment: seg, type: 'anchor', cornerIndex: handleData.cornerIndex };
         this.dragTargetMeta = rawType === 'arm'
           ? {
               kind: 'arm',
@@ -154,6 +157,9 @@ export class HandleSelectionHandler {
         !hasOtherEntitySubSelection(this.service, ownerPath)
       ) {
         const spec = resolveRectEditSpec(this.service, ownerPath, { anchorSegment: seg });
+        if (spec?.mode === 'vertex' && Number.isInteger(handleData.cornerIndex)) {
+          spec.target.cornerIndex = handleData.cornerIndex;
+        }
         if (spec && ownerEntity.beginRectEdit(spec.mode, spec.target, this.handleDragStartPt)) {
           this.activeRectEntity = ownerEntity;
           this.activeRectMode = spec.mode;

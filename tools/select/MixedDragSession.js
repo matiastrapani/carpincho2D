@@ -90,7 +90,7 @@ export class MixedDragSession {
     return this.snapshot.getIgnoreContext();
   }
 
-  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true } = {}) {
+  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true, ignoreEntities = [] } = {}) {
     if (!startPt || !rawTargetPt) return rawTargetPt;
 
     const paperInst = this._getPaper();
@@ -107,13 +107,16 @@ export class MixedDragSession {
         : pt;
 
     const { movedEntities, ignoreSegments, ignoreHandles, customSnapPoints } = this.getIgnoreContext();
+    const combinedIgnoreEntities = Array.isArray(ignoreEntities) && ignoreEntities.length > 0
+      ? [...(movedEntities || []), ...ignoreEntities]
+      : movedEntities;
 
     const osnap = this.service.calculateOsnap(
       constrainedTarget,
       null,
       {
         fromPoint: startPt,
-        ignoreEntities: movedEntities,
+        ignoreEntities: combinedIgnoreEntities,
         ignoreSegments,
         ignoreHandles,
         customSnapPoints

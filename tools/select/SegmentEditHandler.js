@@ -160,7 +160,10 @@ export class SegmentEditHandler {
       const layer = this.runtime.layerManager?.layers?.get(layerId);
       if (layer && (layer.locked || layer.visible === false)) return;
 
-      if (paperInst && entity instanceof paperInst.Path && !entity.data?.isPointEntity) {
+      if (domain?.type === 'rectangle' && typeof domain.setSelectedCorners === 'function') {
+        domain.setSelectedCorners([0, 1, 2, 3], this.service);
+        return;
+      } else if (paperInst && entity instanceof paperInst.Path && !entity.data?.isPointEntity) {
         entity.segments.forEach(collectSegmentAndHandles);
       } else if (paperInst && entity instanceof paperInst.CompoundPath && entity.children) {
         entity.children.forEach((child) => {
@@ -345,6 +348,45 @@ export class SegmentEditHandler {
       return false;
     }
 
+    if (domainEntity?.type === 'rectangle' && typeof domainEntity.isAffineRectangle === 'function' && domainEntity.isAffineRectangle()) {
+      const corners = domainEntity.corners;
+      const getCornerSeg = (idx) => domainEntity.getRepresentativeSegmentForCorner(idx);
+      const zoom = paperInst.view?.zoom || 1;
+      const tol = 8 / zoom;
+      let bestEdge = null;
+      let bestDist = tol;
+
+      for (let edgeIdx = 0; edgeIdx < 4; edgeIdx++) {
+        const pA = corners[edgeIdx];
+        const pB = corners[(edgeIdx + 1) % 4];
+        const tempLine = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+        const np = tempLine.getNearestPoint(event.point);
+        tempLine.remove();
+        const d = np ? np.getDistance(event.point) : Infinity;
+        if (d <= bestDist) {
+          bestDist = d;
+          bestEdge = {
+            isVirtualRectEdge: true,
+            path: rawTarget,
+            entity: rawTarget,
+            edgeIndex: edgeIdx,
+            segment1: getCornerSeg(edgeIdx),
+            segment2: getCornerSeg((edgeIdx + 1) % 4),
+            getNearestPoint: (pt) => {
+              const l = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+              const res = l.getNearestPoint(pt);
+              l.remove();
+              return res || pA.add(pB).multiply(0.5);
+            }
+          };
+        }
+      }
+
+      if (bestEdge) {
+        return this.selectCurveAndPrepareDrag(bestEdge, event.point, Boolean(event.event?.shiftKey), true, event.event);
+      }
+    }
+
     const location = hitEntity?.location || rawTarget.getNearestLocation(event.point);
     if (!location || !location.curve) return false;
 
@@ -476,7 +518,8 @@ export class SegmentEditHandler {
       const seg = handleData.segment;
       const hType = handleData.type;
       const snapFilters = this.service?.snapFilters || {};
-      if (seg && this.service?.isSnapMasterEnabled !== false) {
+      const isRectVirtualAnchor = Boolean(handleData.entity?.type === 'rectangle' && handleData.vertexPoint);
+      if (seg && !isRectVirtualAnchor && this.service?.isSnapMasterEnabled !== false) {
         if ((hType === 'handleIn' || hType === 'handleOut') && seg[hType] && !seg[hType].isZero() && snapFilters.node !== false) {
           this.runtime?.hud?.renderSnapMarker?.(seg.point.add(seg[hType]), 'node');
         } else if ((hType === 'anchor' || hType === 'arm') && snapFilters.endpoint !== false) {
@@ -498,6 +541,43 @@ export class SegmentEditHandler {
     for (const rawEnt of this.service.editingEntities) {
       const ent = this._resolvePaperItem(rawEnt);
       const domain = ent?.data?.entity || (rawEnt?.paperItem ? rawEnt : null);
+      if (domain?.type === 'rectangle' && typeof domain.isAffineRectangle === 'function' && domain.isAffineRectangle()) {
+        const corners = domain.corners;
+        const getCornerSeg = (idx) => domain.getRepresentativeSegmentForCorner(idx);
+        let bestEdge = null;
+        let bestDist = 8 / zoom;
+        for (let edgeIdx = 0; edgeIdx < 4; edgeIdx++) {
+          const pA = corners[edgeIdx];
+          const pB = corners[(edgeIdx + 1) % 4];
+          const tempLine = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+          const np = tempLine.getNearestPoint(point);
+          tempLine.remove();
+          const d = np ? np.getDistance(point) : Infinity;
+          if (d <= bestDist) {
+            bestDist = d;
+            bestEdge = {
+              isVirtualRectEdge: true,
+              path: ent,
+              entity: ent,
+              edgeIndex: edgeIdx,
+              segment1: getCornerSeg(edgeIdx),
+              segment2: getCornerSeg((edgeIdx + 1) % 4),
+              getNearestPoint: (pt) => {
+                const l = new paperInst.Path.Line({ from: pA, to: pB, insert: false });
+                const res = l.getNearestPoint(pt);
+                l.remove();
+                return res || pA.add(pB).multiply(0.5);
+              }
+            };
+          }
+        }
+        if (bestEdge) {
+          hitCurve = bestEdge;
+          break;
+        }
+        continue;
+      }
+
       const isParametric = Boolean(domain?.hasParametricGrips?.() || ent?.data?.controller);
       if (ent instanceof paperInst.Path && ent.curves && !ent.data?.isPointEntity && !isParametric) {
         if (ent.bounds && !ent.bounds.intersects(mouseBox)) continue;

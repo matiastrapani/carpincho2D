@@ -418,11 +418,11 @@ function extractExactSvgPrimitivesMap(svgString) {
     const height = Number(el.getAttribute('height') ?? 0);
     const rx = Number(el.getAttribute('rx') ?? 0);
     const ry = Number(el.getAttribute('ry') ?? 0);
-    if (rx > 1e-6 || ry > 1e-6) return;
     const rotationAngle = parseRotateTransformDeg(el.getAttribute('transform'));
     if (![x, y, width, height, rotationAngle].every(Number.isFinite) || width <= 1e-6 || height <= 1e-6) return;
+    const cornerRadius = Math.max(0, Number.isFinite(rx) && rx > 0 ? rx : (Number.isFinite(ry) ? ry : 0));
     const markerId = `__carpincho_exact_prim_${counter++}__`;
-    primitiveSpecsById.set(markerId, { kind: 'rect', x, y, width, height, rotationAngle });
+    primitiveSpecsById.set(markerId, { kind: 'rect', x, y, width, height, rotationAngle, cornerRadius });
     el.setAttribute('id', markerId);
   });
 
@@ -748,12 +748,22 @@ export class IOService {
               baseLabel = 'Elipse';
             }
           } else if (exactSpec?.kind === 'rect') {
-            const rectPts = Array.isArray(ent.segments) && ent.segments.length >= 4
-              ? ent.segments.slice(0, 4).map((s) => s.point.clone())
-              : null;
+            const b = ent.bounds;
+            const rectPts = b && b.width > 1e-6 && b.height > 1e-6
+              ? [
+                  new p.Point(b.left, b.bottom),
+                  new p.Point(b.left, b.top),
+                  new p.Point(b.right, b.top),
+                  new p.Point(b.right, b.bottom)
+                ]
+              : (Array.isArray(ent.segments) && ent.segments.length >= 4
+                ? ent.segments.slice(0, 4).map((s) => s.point.clone())
+                : null);
+            const rVal = exactSpec.cornerRadius || 0;
             const rectDomain = rectPts
               ? RectangleEntity.create(null, null, {
                   points: rectPts,
+                  cornerRadii: rVal > 0 ? [rVal, rVal, rVal, rVal] : [0, 0, 0, 0],
                   paper: p,
                   layerManager,
                   layerId: activeLayerId

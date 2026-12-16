@@ -101,9 +101,11 @@ export class OsnapEngine {
             paperInst: p,
             snapFilters,
             snapTargets,
+            editingEntities: this.service.editingEntities || [],
             activePath,
             draggedPath,
             draggedSegment,
+            ignoreEntities,
             ignoreSegments,
             isDynamicCurve,
             isSelfPoint,
@@ -355,7 +357,7 @@ export class OsnapEngine {
       if (draggedPath && ent === draggedPath) return false;
       if (excludedPaper && ent === excludedPaper) return false;
       if (ignoredSet && ignoredSet.has(ent)) return false;
-      const centerPt = ent.data?.centerPt || ent.data?.entity?.center;
+      const centerPt = ent.data?.centerPt || ent.data?.entity?.center || ent.data?.entity?.position;
       if (centerPt && centerPt.getDistance(mousePoint) <= snapRadius) {
         return true;
       }

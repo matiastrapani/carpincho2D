@@ -145,6 +145,18 @@ export class SelectionDragHandler {
     const globalDelta = finalTargetPivot.subtract(pivotPoint);
     this.session.applyDelta(globalDelta);
 
+    // Sincronizar esquinas virtuales de rectángulos arrastrados como entidad completa
+    for (const rawEnt of this.service.selectedEntities) {
+      const domain = rawEnt?.paperItem ? rawEnt : rawEnt?.data?.entity;
+      if (domain?.type === 'rectangle' && Array.isArray(domain.paperItem?.data?.corners)) {
+        const stepDelta = globalDelta.subtract(this._lastAppliedRectDelta || globalDelta.subtract(globalDelta));
+        if (stepDelta.length > 0) {
+          domain.paperItem.data.corners = domain.paperItem.data.corners.map((c) => ({ x: c.x + stepDelta.x, y: c.y + stepDelta.y }));
+        }
+      }
+    }
+    this._lastAppliedRectDelta = globalDelta.clone();
+
     this.runtime.selectionRenderer?.renderBezierHandles?.();
     if (!this.isPivotFromPoint) {
       this.runtime.renderPivotMarker?.(finalTargetPivot);
@@ -163,10 +175,12 @@ export class SelectionDragHandler {
       if (pendingMenu && pendingMenu.hits?.length > 1) {
         return { handled: true, pendingMenu };
       }
+      this._lastAppliedRectDelta = null;
       return { handled: true, pendingMenu: null };
     }
 
     this.session.commitMoveCommand();
+    this._lastAppliedRectDelta = null;
     return { handled: true, pendingMenu: null };
   }
 

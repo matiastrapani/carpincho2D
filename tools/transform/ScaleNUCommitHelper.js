@@ -52,10 +52,13 @@ export class ScaleNUCommitHelper {
     cm.logInteractive(`${prefixHtml}${valueHtml}`);
   }
 
-  _shouldPromoteConicToEllipse(domain, factor1, factor2) {
+  _shouldPromoteConicToEllipse(domain, factor1, factor2, frame = null) {
     if (!domain) return false;
     if (domain.type === 'circle' || domain.type === 'arc') {
       return !ScaleNUGeometryHelper.isUniformIsoFactor(factor1, factor2);
+    }
+    if (domain.type === 'rectangle') {
+      return ScaleNUGeometryHelper.shouldDegradeRectangleNU(domain, factor1, factor2, frame);
     }
     return false;
   }
@@ -70,7 +73,14 @@ export class ScaleNUCommitHelper {
       const srcName = paperItem?.name || paperItem?.data?.name || 'Entidad';
       const nextName = this._buildUniqueCloneName(srcName);
 
-      if (this._shouldPromoteConicToEllipse(domain, factor1, factor2)) {
+      if (domain?.type === 'rectangle' && ScaleNUGeometryHelper.shouldDegradeRectangleNU(domain, factor1, factor2, frame)) {
+        const decomposed = ScaleNUGeometryHelper.decomposeRectangleNU(
+          domain, paperItem, factor1, factor2, frame, paperInst, nextName
+        );
+        if (decomposed.length > 0) createdClones.push(...decomposed);
+        return;
+      }
+      if (this._shouldPromoteConicToEllipse(domain, factor1, factor2, frame)) {
         const promoted = ScaleNUGeometryHelper.promoteConicToEllipseEntityNU(
           domain, paperItem, factor1, factor2, frame, paperInst, nextName
         );
@@ -151,7 +161,27 @@ export class ScaleNUCommitHelper {
     const replacements = [];
 
     allTransformTargets.forEach((entry) => {
-      if (!entry.segments && !entry.handles && !entry.gripId && this._shouldPromoteConicToEllipse(entry.domain, factor1, factor2)) {
+      if (!entry.segments && !entry.handles && !entry.gripId && entry.domain?.type === 'rectangle' && ScaleNUGeometryHelper.shouldDegradeRectangleNU(entry.domain, factor1, factor2, frame)) {
+        const oldDomain = entry.domain;
+        const oldItem = entry.paperItem || oldDomain.paperItem;
+        const layerId = oldItem?.layer?.data?.id || oldItem?.data?.layerId || null;
+        const wasSelected = Boolean(
+          (this.service.selectedEntities || []).some((sel) => (sel?.paperItem || sel) === oldItem)
+        );
+        const decomposed = ScaleNUGeometryHelper.decomposeRectangleNU(
+          oldDomain, oldItem, factor1, factor2, frame, paperInst, oldDomain.name
+        );
+        if (decomposed.length > 0) {
+          replacements.push({
+            oldEntity: oldDomain,
+            newEntities: decomposed,
+            layerId,
+            wasSelected
+          });
+          return;
+        }
+      }
+      if (!entry.segments && !entry.handles && !entry.gripId && this._shouldPromoteConicToEllipse(entry.domain, factor1, factor2, frame)) {
         const oldDomain = entry.domain;
         const oldItem = entry.paperItem || oldDomain.paperItem;
         const layerId = oldItem?.layer?.data?.id || oldItem?.data?.layerId || null;

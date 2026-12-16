@@ -4,6 +4,8 @@
 
 import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
+import { LineEntity } from '../../entities/LineEntity.js';
+import { RectangleGeometryHelper } from '../../entities/RectangleGeometryHelper.js';
 import { Scale1DGeometryHelper } from './Scale1DGeometryHelper.js';
 
 const MIN_SCALE_ABS = 1e-6;
@@ -179,6 +181,103 @@ export class ScaleNUGeometryHelper {
 
   static isUniformIsoFactor(factor1, factor2) {
     return Math.abs(Math.abs(factor1) - Math.abs(factor2)) <= 1e-6;
+  }
+
+  static shouldDegradeRectangleNU(_domain, _factor1, _factor2, _frame) {
+    return false;
+  }
+
+  static decomposeRectangleNU(domain, paperItem, factor1, factor2, frame, paperInst, baseName = null) {
+    if (!domain || !frame || !paperInst || !ScaleNUGeometryHelper.isValidFactor(factor1) || !ScaleNUGeometryHelper.isValidFactor(factor2)) {
+      return [];
+    }
+    const Ctor = paperInst.Point;
+    const corners = domain.corners;
+    if (!Array.isArray(corners) || corners.length < 4) return [];
+
+    const srcItem = paperItem || domain.paperItem;
+    const layerId = srcItem?.data?.layerId;
+    const isDynamic = srcItem?.data?.isDynamicStroke !== false;
+    const baseWidth = srcItem?.data?.baseStrokeWidth ?? 1;
+    const cornerData = RectangleGeometryHelper.computeCornerArcData(corners, domain.cornerRadii, Ctor);
+    const createdEntities = [];
+
+    for (let i = 0; i < 4; i++) {
+      const c = cornerData[i];
+      const next = cornerData[(i + 1) % 4];
+
+      // 1. Arco de esquina -> EllipticalArcEntity paramétrico
+      if (c.radius > 1e-6) {
+        const arcCenter = new Ctor(
+          c.vertex.x + c.bisectorDir.x * (c.radius * Math.SQRT2),
+          c.vertex.y + c.bisectorDir.y * (c.radius * Math.SQRT2)
+        );
+        const nextCenter = ScaleNUGeometryHelper.scalePointNU(arcCenter, factor1, factor2, frame, Ctor);
+        const startPt = ScaleNUGeometryHelper.scalePointNU(c.entryPt, factor1, factor2, frame, Ctor);
+        const midPt = ScaleNUGeometryHelper.scalePointNU(c.throughPt, factor1, factor2, frame, Ctor);
+        const endPt = ScaleNUGeometryHelper.scalePointNU(c.exitPt, factor1, factor2, frame, Ctor);
+        const solved = ScaleNUGeometryHelper.solveTransformedEllipseNU(
+          c.radius,
+          c.radius,
+          0,
+          factor1,
+          factor2,
+          frame
+        );
+        const nextStart = EllipticalArcEntity.parametricAngleOfPoint(
+          nextCenter, solved.radiusX, solved.radiusY, solved.rotationAngle, startPt
+        );
+        const nextMid = EllipticalArcEntity.parametricAngleOfPoint(
+          nextCenter, solved.radiusX, solved.radiusY, solved.rotationAngle, midPt
+        );
+        const nextEnd = EllipticalArcEntity.parametricAngleOfPoint(
+          nextCenter, solved.radiusX, solved.radiusY, solved.rotationAngle, endPt
+        );
+        const cwSweep = EllipticalArcEntity.computeSweep(nextStart, nextEnd, false);
+        const cwMidOffset = EllipticalArcEntity.computeSweep(nextStart, nextMid, false);
+        const nextAnti = cwMidOffset > cwSweep;
+
+        const arcEnt = EllipticalArcEntity.create(
+          nextCenter,
+          solved.radiusX,
+          solved.radiusY,
+          solved.rotationAngle,
+          nextStart,
+          nextEnd,
+          {
+            paper: paperInst,
+            anticlockwise: nextAnti,
+            isDynamic,
+            baseWidth,
+            layerId,
+            name: baseName ? `${baseName} (Arco ${i + 1})` : undefined
+          }
+        );
+        if (arcEnt) {
+          Scale1DGeometryHelper._copyVisualStyle(srcItem, arcEnt.paperItem);
+          createdEntities.push(arcEnt);
+        }
+      }
+
+      // 2. Tramo recto -> LineEntity
+      if (next.entryPt.getDistance(c.exitPt) >= LineEntity.MIN_LENGTH) {
+        const pFrom = ScaleNUGeometryHelper.scalePointNU(c.exitPt, factor1, factor2, frame, Ctor);
+        const pTo = ScaleNUGeometryHelper.scalePointNU(next.entryPt, factor1, factor2, frame, Ctor);
+        const lineEnt = LineEntity.create(pFrom, pTo, {
+          paper: paperInst,
+          isDynamic,
+          baseWidth,
+          layerId,
+          name: baseName ? `${baseName} (Lado ${i + 1})` : undefined
+        });
+        if (lineEnt) {
+          Scale1DGeometryHelper._copyVisualStyle(srcItem, lineEnt.paperItem);
+          createdEntities.push(lineEnt);
+        }
+      }
+    }
+
+    return createdEntities;
   }
 
   static promoteConicToEllipseEntityNU(domain, paperItem, factor1, factor2, frame, paperInst, name = null) {
@@ -359,9 +458,8 @@ export class ScaleNUGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'rectangle') {
-      targetDomain.bakeTransformMatrix?.();
-      ScaleNUGeometryHelper.scalePaperItemNUInPlace(item, factor1, factor2, frame, paperInst);
+    if (targetDomain.type === 'rectangle' && typeof targetDomain.scaleNU === 'function') {
+      targetDomain.scaleNU(factor1, factor2, frame);
       return;
     }
 
@@ -373,10 +471,8 @@ export class ScaleNUGeometryHelper {
       return;
     }
 
-    if (targetDomain.type === 'point' && targetDomain.position) {
-      const currentPos = targetDomain.position.clone();
-      const nextPos = ScaleNUGeometryHelper.scalePointNU(currentPos, factor1, factor2, frame, Ctor);
-      targetDomain.position = nextPos;
+    if (targetDomain.type !== 'entity' && typeof targetDomain.scaleNU === 'function' && targetDomain.scaleNU !== Object.getPrototypeOf(Object.getPrototypeOf(targetDomain))?.scaleNU) {
+      targetDomain.scaleNU(factor1, factor2, frame);
       return;
     }
 

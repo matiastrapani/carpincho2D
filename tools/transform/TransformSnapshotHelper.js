@@ -64,26 +64,31 @@ export class TransformSnapshotHelper {
 
     rectSegmentsByPath.forEach((rectSegs, rectPaperItem) => {
       const rectEnt = this.resolveRectDomain(rectPaperItem);
-      if (!rectEnt || !rectEnt.isOrthogonalRectangle?.()) return;
+      if (!rectEnt || !(rectEnt.isAffineRectangle?.() || rectEnt.isOrthogonalRectangle?.())) return;
 
       const hasHandlesOnRect = plan.allSelectedHandles.some(
         (h) => h?.segment?.path === rectPaperItem
       );
       if (hasHandlesOnRect) return;
 
-      const pathSegs = rectPaperItem.segments || [];
+      const cornerIndices = Array.from(
+        new Set(
+          rectSegs
+            .map((s) => rectEnt.getSegmentCornerIndex(s))
+            .filter((idx) => idx >= 0 && idx < 4)
+        )
+      );
+      const corners = rectEnt.corners || [];
       const selectedCurvesCount = Array.isArray(rectPaperItem.curves)
         ? rectPaperItem.curves.filter((c) => this.service.isSelectedCurve?.(c)).length
         : 0;
 
       const hasOppositePair =
-        rectSegs.length === 2 &&
-        pathSegs.indexOf(rectSegs[0]) >= 0 &&
-        pathSegs.indexOf(rectSegs[1]) >= 0 &&
-        ((pathSegs.indexOf(rectSegs[0]) + 2) % 4) === pathSegs.indexOf(rectSegs[1]);
+        cornerIndices.length === 2 &&
+        ((cornerIndices[0] + 2) % 4) === cornerIndices[1];
 
       const hasConsecutiveEdgesOrMulti =
-        selectedCurvesCount >= 2 || rectSegs.length >= 3;
+        selectedCurvesCount >= 2 || cornerIndices.length >= 3;
 
       if (hasOppositePair || hasConsecutiveEdgesOrMulti) {
         const initialState = this.buildSnapshotState(rectEnt, rectPaperItem);
@@ -97,9 +102,12 @@ export class TransformSnapshotHelper {
         return;
       }
 
-      if (rectSegs.length === 1) {
-        const initialAnchorPt = rectSegs[0].point.clone();
-        if (rectEnt.beginRectEdit('vertex', { segment: rectSegs[0] }, initialAnchorPt)) {
+      if (!rectEnt.isOrthogonalRectangle?.()) return;
+
+      if (cornerIndices.length === 1) {
+        const cIdx = cornerIndices[0];
+        const initialAnchorPt = (corners[cIdx] || rectSegs[0].point).clone();
+        if (rectEnt.beginRectEdit('vertex', { segment: rectSegs[0], cornerIndex: cIdx }, initialAnchorPt)) {
           rectSubElementTargets.push({
             domain: rectEnt,
             paperItem: rectPaperItem,
@@ -109,17 +117,15 @@ export class TransformSnapshotHelper {
           });
           handledRectPaperItems.add(rectPaperItem);
         }
-      } else if (rectSegs.length === 2 && Array.isArray(rectPaperItem.curves)) {
-        const matchingCurve = rectPaperItem.curves.find(
-          (c) =>
-            (c.segment1 === rectSegs[0] && c.segment2 === rectSegs[1]) ||
-            (c.segment1 === rectSegs[1] && c.segment2 === rectSegs[0])
-        );
-        if (matchingCurve) {
-          const initialAnchorPt = matchingCurve.segment1.point
-            .add(matchingCurve.segment2.point)
-            .multiply(0.5);
-          if (rectEnt.beginRectEdit('edge', { curve: matchingCurve, segment: rectSegs[0] }, initialAnchorPt)) {
+      } else if (cornerIndices.length === 2) {
+        const [c0, c1] = cornerIndices;
+        const isAdjacent = ((c0 + 1) % 4) === c1 || ((c1 + 1) % 4) === c0;
+        if (isAdjacent) {
+          const edgeIndex = ((c0 + 1) % 4) === c1 ? c0 : c1;
+          const pA = corners[edgeIndex] || rectSegs[0].point;
+          const pB = corners[(edgeIndex + 1) % 4] || rectSegs[1].point;
+          const initialAnchorPt = pA.add(pB).multiply(0.5);
+          if (rectEnt.beginRectEdit('edge', { edgeIndex, segment: rectSegs[0] }, initialAnchorPt)) {
             rectSubElementTargets.push({
               domain: rectEnt,
               paperItem: rectPaperItem,

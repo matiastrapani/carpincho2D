@@ -41,6 +41,7 @@ export class BaseTransformTool extends BaseTool {
     this.preservesEditMode = allowSubElements;
     this.clearsHudOnActivate = true;
     this.highlightGripsOnSelect = true;
+    this.runtime?.rectCornerRadiusSession?.clear?.();
 
     const displayName = CAD_CATALOG.tools[toolId]?.displayName || '';
     this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
