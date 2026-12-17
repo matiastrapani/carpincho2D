@@ -145,13 +145,26 @@ export class SelectionDragHandler {
     const globalDelta = finalTargetPivot.subtract(pivotPoint);
     this.session.applyDelta(globalDelta);
 
-    // Sincronizar esquinas virtuales de rectángulos arrastrados como entidad completa
+    // Sincronizar metadatos virtuales de rectángulos y policurvas arrastradas como entidad completa
+    const stepDelta = globalDelta.subtract(this._lastAppliedRectDelta || globalDelta.subtract(globalDelta));
     for (const rawEnt of this.service.selectedEntities) {
       const domain = rawEnt?.paperItem ? rawEnt : rawEnt?.data?.entity;
       if (domain?.type === 'rectangle' && Array.isArray(domain.paperItem?.data?.corners)) {
-        const stepDelta = globalDelta.subtract(this._lastAppliedRectDelta || globalDelta.subtract(globalDelta));
         if (stepDelta.length > 0) {
           domain.paperItem.data.corners = domain.paperItem.data.corners.map((c) => ({ x: c.x + stepDelta.x, y: c.y + stepDelta.y }));
+        }
+      } else if (domain?.type === 'polycurve' && Array.isArray(domain.paperItem?.data?.subCurves)) {
+        if (stepDelta.length > 0) {
+          domain.paperItem.data.subCurves = domain.paperItem.data.subCurves.map((sub) => {
+            if (!sub?.params?.center) return sub;
+            return {
+              ...sub,
+              params: {
+                ...sub.params,
+                center: { x: sub.params.center.x + stepDelta.x, y: sub.params.center.y + stepDelta.y }
+              }
+            };
+          });
         }
       }
     }

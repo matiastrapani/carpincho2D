@@ -2,7 +2,7 @@
  * services/engines/GeometryEngine.js - Motor de operaciones geométricas y topológicas (Trim, División)
  */
 
-import { TrimEngine } from './TrimEngine.js';
+import { TrimEngine } from './modify/TrimEngine.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import {
   resolveEllipseSpec,
@@ -10,7 +10,7 @@ import {
   projectAngleOnEllipseAnalytic,
   integrateEllipticArcLength,
   invertEllipticArcLength
-} from './OsnapPrimitiveSolvers.js';
+} from './osnap/OsnapPrimitiveSolvers.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const TWO_PI = Math.PI * 2;

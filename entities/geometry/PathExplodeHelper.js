@@ -7,12 +7,14 @@
 import { LineEntity } from '../LineEntity.js';
 import { ArcEntity } from '../ArcEntity.js';
 import { EllipticalArcEntity } from '../EllipticalArcEntity.js';
+import { CornerFilletHelper } from './CornerFilletHelper.js';
 
 const KAPPA = 0.5522847498307936;
 
 export class PathExplodeHelper {
   static explodePaperPath(sourceEntity, { paper, layerManager, layerId, preferCircularArcs = true } = {}) {
     const paperItem = sourceEntity?.paperItem || sourceEntity;
+    const domainEntity = sourceEntity?.paperItem ? sourceEntity : (paperItem?.data?.entity || null);
     const p = paper || sourceEntity?.paper;
     if (!p || !paperItem || !Array.isArray(paperItem.curves)) return null;
 
@@ -24,6 +26,69 @@ export class PathExplodeHelper {
       isDynamic: data.isDynamicStroke ?? true,
       baseWidth: data.baseStrokeWidth ?? 1
     };
+
+    // Rectángulo isotrópico con esquinas redondeadas: emitir líneas y arcos analíticos exactos
+    // (evita el error radial de ~0.027% de muestrear midPt sobre la Bézier cúbica).
+    if (domainEntity?.type === 'rectangle' && domainEntity.hasRoundedCorners?.() && preferCircularArcs) {
+      const corners = domainEntity.corners;
+      const radii = domainEntity.effectiveCornerRadii || domainEntity.cornerRadii || [0, 0, 0, 0];
+      const cornerData = CornerFilletHelper.computeCornerArcData(corners, radii, {
+        closed: true,
+        PointCtor: p.Point
+      });
+      const exactCreated = [];
+      for (let i = 0; i < 4; i++) {
+        const c = cornerData[i];
+        const nextC = cornerData[(i + 1) % 4];
+        if (c && c.radius > 1e-6) {
+          const prevV = corners[(i - 1 + 4) % 4];
+          const nextV = corners[(i + 1) % 4];
+          const u1 = prevV.subtract(c.vertex).normalize();
+          const u2 = nextV.subtract(c.vertex).normalize();
+          const cosTheta = Math.max(-0.9999, Math.min(0.9999, u1.dot(u2)));
+          const sinHalf = Math.sin(Math.acos(cosTheta) * 0.5);
+          if (Math.abs(sinHalf) > 1e-6) {
+            const center = c.vertex.add(c.bisectorDir.multiply(c.radius / sinHalf));
+            const startDeg = Math.atan2(c.entryPt.y - center.y, c.entryPt.x - center.x) * (180 / Math.PI);
+            const endDeg = Math.atan2(c.exitPt.y - center.y, c.exitPt.x - center.x) * (180 / Math.PI);
+            const cross = (c.entryPt.x - center.x) * (c.exitPt.y - center.y) -
+                          (c.entryPt.y - center.y) * (c.exitPt.x - center.x);
+            const arcEnt = ArcEntity.create(center, c.radius, startDeg, endDeg, {
+              ...baseOpts,
+              anticlockwise: cross < 0
+            });
+            if (arcEnt?.paperItem) exactCreated.push(arcEnt);
+          }
+        }
+        const lineStart = c && c.radius > 1e-6 ? c.exitPt : corners[i];
+        const lineEnd = nextC && nextC.radius > 1e-6 ? nextC.entryPt : corners[(i + 1) % 4];
+        if (lineStart.getDistance(lineEnd) > 1e-6) {
+          const lineEnt = LineEntity.create(lineStart, lineEnd, baseOpts);
+          if (lineEnt?.paperItem) exactCreated.push(lineEnt);
+        }
+      }
+      for (const childEnt of exactCreated) {
+        childEnt.paperItem.data = {
+          ...(childEnt.paperItem.data || {}),
+          layerId: baseOpts.layerId,
+          colorByLayer: data.colorByLayer ?? true,
+          opacityByLayer: data.opacityByLayer ?? true,
+          widthByLayer: data.widthByLayer ?? true,
+          isDynamicStroke: data.isDynamicStroke ?? true,
+          baseStrokeWidth: data.baseStrokeWidth ?? 1,
+          origStrokeColor: data.origStrokeColor ?? null,
+          origFillColor: data.origFillColor ?? null,
+          origStrokeWidth: data.origStrokeWidth ?? paperItem.strokeWidth
+        };
+        if (paperItem.strokeColor) childEnt.paperItem.strokeColor = paperItem.strokeColor.clone();
+        childEnt.paperItem.strokeWidth = paperItem.strokeWidth;
+        childEnt.paperItem.opacity = paperItem.opacity;
+        if (Array.isArray(paperItem.dashArray) && paperItem.dashArray.length > 0) {
+          childEnt.paperItem.dashArray = [...paperItem.dashArray];
+        }
+      }
+      if (exactCreated.length > 0) return exactCreated;
+    }
 
     const created = [];
     for (const curve of paperItem.curves) {

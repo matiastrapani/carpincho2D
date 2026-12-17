@@ -3,7 +3,7 @@
  */
 
 import { ConstrainedLineToolBase } from './ConstrainedLineToolBase.js';
-import { TangentSolver } from '../../services/engines/TangentSolver.js';
+import { TangentSolver } from '../../services/engines/osnap/TangentSolver.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class TangentLineTool extends ConstrainedLineToolBase {

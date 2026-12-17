@@ -120,6 +120,24 @@ export class MoveCommand {
             domain.paperItem.data.corners = domain.paperItem.data.corners.map((c) => new Ctor(c.x + delta.x, c.y + delta.y));
             domain._rebuildGeometry?.();
           }
+        } else if (domain?.type === 'polycurve' && Array.isArray(domain.paperItem?.data?.subCurves)) {
+          const p0Init = item.initialPos || item.initialSegments[0]?.point;
+          const p0Final = item.finalPos || item.finalSegments[0]?.point;
+          if (p0Init && p0Final) {
+            const delta = useFinal ? p0Final.subtract(p0Init) : p0Init.subtract(p0Final);
+            if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.y) > 1e-9) {
+              domain.paperItem.data.subCurves = domain.paperItem.data.subCurves.map((sub) => {
+                if (!sub?.params?.center) return sub;
+                return {
+                  ...sub,
+                  params: {
+                    ...sub.params,
+                    center: { x: sub.params.center.x + delta.x, y: sub.params.center.y + delta.y }
+                  }
+                };
+              });
+            }
+          }
         }
       } else {
         const pos = useFinal ? item.finalPos : item.initialPos;

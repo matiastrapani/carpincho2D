@@ -15,6 +15,19 @@ function refreshEditViewport(service, { updateStrokes = false } = {}) {
   paperInst?.view?.update?.();
 }
 
+function cloneSubCurvesMeta(subCurves) {
+  if (!Array.isArray(subCurves)) return null;
+  return subCurves.map((s) => ({
+    ...s,
+    params: s?.params
+      ? {
+          ...s.params,
+          ...(s.params.center ? { center: { x: s.params.center.x, y: s.params.center.y } } : {})
+        }
+      : {}
+  }));
+}
+
 export function applyPathSegmentsSnapshot(paperInst, path, segmentsData) {
   const pathItem = BaseEntity.toPaperItem(path);
   if (!pathItem || !Array.isArray(segmentsData)) return;
@@ -137,12 +150,13 @@ export class TrimCommand {
 }
 
 export class ExtendCommand {
-  constructor(cadService, path, initialSegments, finalSegments, arcPayload = null) {
+  constructor(cadService, path, initialSegments, finalSegments, arcPayload = null, subCurvesPayload = null) {
     this.service = cadService;
     this.path = BaseEntity.fromItem(path) || path;
     this.initialSegments = initialSegments;
     this.finalSegments = finalSegments;
     this.arcPayload = arcPayload;
+    this.subCurvesPayload = subCurvesPayload;
   }
 
   getDescription() {
@@ -175,6 +189,10 @@ export class ExtendCommand {
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
+    if (this.subCurvesPayload?.finalSubCurves) {
+      const paperItem = BaseEntity.toPaperItem(this.path);
+      if (paperItem?.data) paperItem.data.subCurves = cloneSubCurvesMeta(this.subCurvesPayload.finalSubCurves);
+    }
     this.applySegments(this.finalSegments);
   }
 
@@ -202,6 +220,10 @@ export class ExtendCommand {
       this.path?.setEllipticalArcParameters?.(this.arcPayload.initialArcState);
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
+    }
+    if (this.subCurvesPayload?.initialSubCurves) {
+      const paperItem = BaseEntity.toPaperItem(this.path);
+      if (paperItem?.data) paperItem.data.subCurves = cloneSubCurvesMeta(this.subCurvesPayload.initialSubCurves);
     }
     this.applySegments(this.initialSegments);
   }

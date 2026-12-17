@@ -137,4 +137,14 @@ agregar radio en beziers
 agregar poligonos regulares
 agregar radio en poligonos
 
-copia de rectangulo en modo edicion
+te cuento que faltan algunas cosas por corregir (bugs)
+y por desarrollar en la app, herramientas de creacion
+y algunas entidades.
+Bspline, arcos parabolicos e hiperbolicos,
+puentes curvos, poligonos, agrupar/desagrupar,
+fillets, booleanas, edicion de beziers y polilineas,
+cotas y auditoria de entidades,
+luego guardado y apertura de archivos,
+modo colaborativo, guardado de sesion y app
+offline para descargar. Más que nada que sepas
+por donde se va a desarrollar lo que falta

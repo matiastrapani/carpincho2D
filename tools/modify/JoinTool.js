@@ -5,7 +5,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
-import { PolyCurveJoinEngine } from '../../services/engines/PolyCurveJoinEngine.js';
+import { PolyCurveJoinEngine } from '../../services/engines/curves/PolyCurveJoinEngine.js';
 import { JoinEntitiesCommand } from '../../services/commands/cadCommands.js';
 import { MODIFY_CATALOG } from '../../config/catalog/modifyCatalog.js';
 
@@ -70,17 +70,34 @@ export class JoinTool extends BaseTool {
     this.service.executeCommand(cmd);
     this.runtime?.cadUI?.updateUndoRedoUI?.();
 
-    this.service.deselectAllEntities?.();
-    this.service.deselectAllSegments?.();
-    this.service.deselectAllHandles?.();
+    const joinedSet = new Set();
+    for (const group of groups) {
+      for (const srcEnt of group.sourceEntities) {
+        joinedSet.add(srcEnt);
+        this.service.deselectEntity?.(srcEnt);
+      }
+    }
+    const unjoinedEntities = targets.filter((ent) => !joinedSet.has(ent));
 
     const totalJoined = groups.reduce((acc, g) => acc + g.sourceEntities.length, 0);
+    const closedCount = groups.filter((g) => Boolean(g.resultEntity?.closed)).length;
+    const openCount = groups.length - closedCount;
     this.logTagged(this.cfg.logs.joined({
       sourceCount: totalJoined,
       resultCount: groups.length,
+      openCount,
+      closedCount,
       unjoinedCount
     }));
-    return true;
+    return { ok: true, unjoinedEntities };
+  }
+
+  _restoreUnjoinedSelection(unjoinedEntities) {
+    if (!Array.isArray(unjoinedEntities) || unjoinedEntities.length === 0) return;
+    for (const ent of unjoinedEntities) {
+      this.service.selectEntity?.(ent);
+    }
+    this._refreshView();
   }
 
   onActivate() {
@@ -93,8 +110,11 @@ export class JoinTool extends BaseTool {
 
     const preSelected = this._getValidTargets();
     if (preSelected.length >= 2) {
-      this._executeJoin(preSelected);
+      const res = this._executeJoin(preSelected);
       this.completeTool();
+      if (res && res.unjoinedEntities?.length > 0) {
+        this._restoreUnjoinedSelection(res.unjoinedEntities);
+      }
       return;
     }
 
@@ -110,12 +130,16 @@ export class JoinTool extends BaseTool {
       return false;
     }
 
-    if (!this._executeJoin(targets)) {
+    const res = this._executeJoin(targets);
+    if (!res) {
       this._announceStep();
       return false;
     }
 
     this.completeTool();
+    if (res.unjoinedEntities?.length > 0) {
+      this._restoreUnjoinedSelection(res.unjoinedEntities);
+    }
     return true;
   }
 

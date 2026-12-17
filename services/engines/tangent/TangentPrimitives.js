@@ -8,9 +8,9 @@ import {
   resolveEllipseSpec,
   getNearestPointOnEllipseAnalytic,
   isAngleOnEllipticalArc
-} from '../OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter } from '../CircleIntersectionMath.js';
-import { isTrulyCurved } from '../TangentMath.js';
+} from '../osnap/OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter } from '../modify/CircleIntersectionMath.js';
+import { isTrulyCurved } from '../osnap/TangentMath.js';
 
 export const EPS = 1e-6;
 const TWO_PI = Math.PI * 2;

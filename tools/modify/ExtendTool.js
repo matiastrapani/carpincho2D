@@ -11,6 +11,7 @@ import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
+import { ArcEntity } from '../../entities/ArcEntity.js';
 import { ExtendPreviewController } from './ExtendPreviewController.js';
 import { ExtendBoundarySnapResolver } from './ExtendBoundarySnapResolver.js';
 import {
@@ -28,7 +29,7 @@ import {
   applyEllipticalArcExtensionGeometry,
   createClosedEllipseFromArc,
   applyBezierExtension
-} from '../../services/engines/ExtendMath.js';
+} from '../../services/engines/modify/ExtendMath.js';
 
 export class ExtendTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -158,11 +159,67 @@ export class ExtendTool extends BaseTool {
   _activatePickedEntity(entity, pickPoint) {
     const pathItem = this._resolvePaperItem(entity);
     if (!pathItem || !pickPoint) return false;
-    const extendInfo = pathItem.data?.isEllipticalArcEntity
+
+    let extendInfo = null;
+    if (pathItem.data?.isPolyCurve && !pathItem.closed && Array.isArray(pathItem.data.subCurves) && pathItem.data.subCurves.length > 0) {
+      const nearestLoc = pathItem.getNearestLocation(pickPoint);
+      const isStart = (nearestLoc && pathItem.length > 0)
+        ? nearestLoc.offset < (pathItem.length * 0.5)
+        : pathItem.firstSegment.point.getDistance(pickPoint) < pathItem.lastSegment.point.getDistance(pickPoint);
+      const subIdx = isStart ? 0 : (pathItem.data.subCurves.length - 1);
+      const sub = pathItem.data.subCurves[subIdx];
+
+      if (sub?.domainType === 'arc' && sub.params?.center && Number.isFinite(sub.params?.radius)) {
+        const center = new this.paper.Point(sub.params.center.x, sub.params.center.y);
+        const radius = sub.params.radius;
+        const startAngle = sub.params.startAngle ?? 0;
+        const endAngle = sub.params.endAngle ?? 90;
+        const anticlockwise = Boolean(sub.params.anticlockwise);
+
+        const startPt = ArcEntity._pointOnCircle(center, radius, startAngle, this.paper.Point);
+        const endPt = ArcEntity._pointOnCircle(center, radius, endAngle, this.paper.Point);
+        const cloneMeta = (arr) => arr.map((s) => ({
+          ...s,
+          params: s?.params
+            ? {
+                ...s.params,
+                ...(s.params.center ? { center: { x: s.params.center.x, y: s.params.center.y } } : {})
+              }
+            : {}
+        }));
+
+        extendInfo = {
+          path: pathItem,
+          isArc: true,
+          isPolyCurveArc: true,
+          polySubIndex: subIdx,
+          isStart,
+          startPt,
+          endPt,
+          initialArcState: {
+            center: center.clone(),
+            radius,
+            startAngle,
+            endAngle,
+            anticlockwise
+          },
+          initialSegmentsBackup: pathItem.segments.map((s) => ({
+            point: s.point.clone(),
+            handleIn: s.handleIn.clone(),
+            handleOut: s.handleOut.clone()
+          })),
+          initialSubCurvesBackup: cloneMeta(pathItem.data.subCurves)
+        };
+      }
+    }
+
+    if (!extendInfo) {
+      extendInfo = pathItem.data?.isEllipticalArcEntity
       ? computeEllipticalArcExtendInfo(this.paper, pathItem, pickPoint)
       : pathItem.data?.isArcEntity
       ? computeArcExtendInfo(this.paper, pathItem, pickPoint)
       : computeExtendInfo(this.paper, pathItem, pickPoint);
+    }
     if (!extendInfo) return false;
 
     this.extendData = extendInfo;
@@ -211,6 +268,62 @@ export class ExtendTool extends BaseTool {
     return tangentVector;
   }
 
+  _applyPolyCurveArcState(extendInfo, nextState) {
+    const { path, polySubIndex, isStart, initialSegmentsBackup, initialSubCurvesBackup } = extendInfo;
+    const sub = initialSubCurvesBackup[polySubIndex];
+    if (!sub || !nextState) return;
+
+    const rebuiltArc = ArcEntity.create(
+      nextState.center,
+      nextState.radius,
+      nextState.startAngle,
+      nextState.endAngle,
+      { paper: this.paper, anticlockwise: nextState.anticlockwise }
+    );
+    const newArcSegs = rebuiltArc?.paperItem?.segments
+      ? rebuiltArc.paperItem.segments.map((s) => ({
+          point: s.point.clone(),
+          handleIn: s.handleIn ? s.handleIn.clone() : new this.paper.Point(0, 0),
+          handleOut: s.handleOut ? s.handleOut.clone() : new this.paper.Point(0, 0)
+        }))
+      : [];
+    rebuiltArc?.paperItem?.remove?.();
+    if (newArcSegs.length < 2) return;
+
+    const segStart = sub.segmentStart;
+    const segCount = sub.segmentCount;
+    const before = isStart ? [] : initialSegmentsBackup.slice(0, segStart);
+    const after = isStart ? initialSegmentsBackup.slice(segStart + segCount) : [];
+
+    if (!isStart && initialSegmentsBackup[segStart]) {
+      newArcSegs[0].handleIn = initialSegmentsBackup[segStart].handleIn.clone();
+    }
+    const sharedEndIdx = segStart + segCount - 1;
+    if (isStart && initialSegmentsBackup[sharedEndIdx]) {
+      newArcSegs[newArcSegs.length - 1].handleOut = initialSegmentsBackup[sharedEndIdx].handleOut.clone();
+    }
+
+    const merged = [...before, ...newArcSegs, ...after];
+    applyPathSegmentsSnapshot(this.paper, path, merged);
+
+    const nextMeta = initialSubCurvesBackup.map((m) => ({
+      ...m,
+      params: m.params ? { ...m.params, ...(m.params.center ? { center: { x: m.params.center.x, y: m.params.center.y } } : {}) } : {}
+    }));
+    nextMeta[polySubIndex].segmentCount = newArcSegs.length;
+    nextMeta[polySubIndex].params.startAngle = nextState.startAngle;
+    nextMeta[polySubIndex].params.endAngle = nextState.endAngle;
+    if (!isStart) {
+      // segmentStart del último tramo se mantiene; si fuera el primero, desplazaríamos el resto
+    } else {
+      const delta = newArcSegs.length - segCount;
+      for (let i = 1; i < nextMeta.length; i++) {
+        nextMeta[i].segmentStart += delta;
+      }
+    }
+    path.data.subCurves = nextMeta;
+  }
+
   _applyExtensionDistance(projDist, { exactArcLength = false } = {}) {
     if (!this.extendData) return;
     const dist = Math.max(0, projDist);
@@ -225,7 +338,11 @@ export class ExtendTool extends BaseTool {
     if (this.extendData.isArc) {
       const nextState = computeArcExtensionByDistance(this.extendData, dist);
       this.extendData.pendingArcState = nextState;
-      applyArcExtensionGeometry(this.paper, this.extendData.path, nextState);
+      if (this.extendData.isPolyCurveArc) {
+        this._applyPolyCurveArcState(this.extendData, nextState);
+      } else {
+        applyArcExtensionGeometry(this.paper, this.extendData.path, nextState);
+      }
       this.runtime.selectionRenderer?.renderBezierHandles?.();
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       return;
@@ -250,6 +367,9 @@ export class ExtendTool extends BaseTool {
 
     if (this.extendData.isEllipticalArc) {
       applyEllipticalArcExtensionGeometry(this.paper, this.extendData.path, this.extendData.initialArcState);
+    } else if (this.extendData.isPolyCurveArc) {
+      applyPathSegmentsSnapshot(this.paper, this.extendData.path, this.extendData.initialSegmentsBackup);
+      this.extendData.path.data.subCurves = this.extendData.initialSubCurvesBackup;
     } else if (this.extendData.isArc) {
       applyArcExtensionGeometry(this.paper, this.extendData.path, this.extendData.initialArcState);
     } else {
@@ -582,6 +702,31 @@ export class ExtendTool extends BaseTool {
         return;
       }
 
+      if (this.extendData.isPolyCurveArc) {
+        this._applyPolyCurveArcState(this.extendData, pendingArcState);
+        const finalSegments = path.segments.map((s) => ({
+          point: s.point.clone(),
+          handleIn: s.handleIn.clone(),
+          handleOut: s.handleOut.clone()
+        }));
+        const finalSubCurves = path.data.subCurves;
+        const targetDomain = this._resolveDomainEntity(path) || path;
+        const extendCmd = new ExtendCommand(
+          this.service,
+          targetDomain,
+          this.extendData.initialSegmentsBackup,
+          finalSegments,
+          null,
+          {
+            initialSubCurves: this.extendData.initialSubCurvesBackup,
+            finalSubCurves
+          }
+        );
+        this.service.executeCommand(extendCmd);
+        this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Policurva' }));
+        return;
+      }
+
       applyArcExtensionGeometry(this.paper, path, initialArcState);
       const targetDomain = this._resolveDomainEntity(path) || path;
 
@@ -631,8 +776,36 @@ export class ExtendTool extends BaseTool {
       handleOut: s.handleOut.clone()
     }));
 
+    let subCurvesPayload = null;
+    if (path.data?.isPolyCurve && Array.isArray(path.data.subCurves) && path.data.subCurves.length > 0) {
+      const cloneMeta = (arr) => arr.map((s) => ({
+        ...s,
+        params: s?.params
+          ? {
+              ...s.params,
+              ...(s.params.center ? { center: { x: s.params.center.x, y: s.params.center.y } } : {})
+            }
+          : {}
+      }));
+      const initialSubCurves = cloneMeta(path.data.subCurves);
+      const finalSubCurves = cloneMeta(path.data.subCurves);
+      const targetIdx = isStart ? 0 : (finalSubCurves.length - 1);
+      const targetSub = finalSubCurves[targetIdx];
+      if (targetSub?.domainType === 'arc' && targetSub.params?.center && Number.isFinite(targetSub.params?.radius)) {
+        const c = targetSub.params.center;
+        const deg = Math.atan2(anchorAfter.y - c.y, anchorAfter.x - c.x) * (180 / Math.PI);
+        const normDeg = ((deg % 360) + 360) % 360;
+        if (isStart) {
+          targetSub.params.startAngle = normDeg;
+        } else {
+          targetSub.params.endAngle = normDeg;
+        }
+      }
+      subCurvesPayload = { initialSubCurves, finalSubCurves };
+    }
+
     const targetDomain = this._resolveDomainEntity(path) || path;
-    const extendCmd = new ExtendCommand(this.service, targetDomain, initialControls.segmentsBackup, finalSegments);
+    const extendCmd = new ExtendCommand(this.service, targetDomain, initialControls.segmentsBackup, finalSegments, null, subCurvesPayload);
     this.service.executeCommand(extendCmd);
     this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'Entidad' }));
   }
@@ -700,6 +873,9 @@ export class ExtendTool extends BaseTool {
 
     if (this.extendData.isEllipticalArc) {
       applyEllipticalArcExtensionGeometry(this.paper, path, this.extendData.initialArcState);
+    } else if (this.extendData.isPolyCurveArc) {
+      applyPathSegmentsSnapshot(this.paper, path, this.extendData.initialSegmentsBackup);
+      path.data.subCurves = this.extendData.initialSubCurvesBackup;
     } else if (this.extendData.isArc) {
       applyArcExtensionGeometry(this.paper, path, this.extendData.initialArcState);
     } else {

@@ -1,5 +1,5 @@
 /**
- * services/engines/OsnapGeometryMath.js - Cálculos geométricos puros para OSNAP
+ * services/engines/osnap/OsnapGeometryMath.js - Cálculos geométricos puros para OSNAP
  * (Cercano, Perpendicular y Tangente) sin dependencias globales.
  */
 export { getCurveQuadrantCandidates } from './OsnapCurveExtrema.js';
@@ -10,7 +10,7 @@ import {
   getNearestPointOnEllipseAnalytic,
   isAngleOnEllipticalArc
 } from './OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
+import { resolveCircleCenter, isPointOnArc } from '../modify/CircleIntersectionMath.js';
 
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
@@ -476,8 +476,9 @@ export function curveIntersectsRect(curve, boxBounds) {
   };
 
   let prevPt = p0;
-  for (let k = 1; k <= 4; k++) {
-    const currPt = k === 4 ? p1 : getBezierPt(k / 4);
+  const steps = 16;
+  for (let k = 1; k <= steps; k++) {
+    const currPt = k === steps ? p1 : getBezierPt(k / steps);
     if (boxBounds.contains(currPt) || lineIntersectsRect(prevPt, currPt, boxBounds)) return true;
     prevPt = currPt;
   }

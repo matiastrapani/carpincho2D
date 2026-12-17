@@ -3,7 +3,7 @@
  */
 
 import { ConstrainedLineToolBase } from './ConstrainedLineToolBase.js';
-import { PerpendicularSolver } from '../../services/engines/PerpendicularSolver.js';
+import { PerpendicularSolver } from '../../services/engines/osnap/PerpendicularSolver.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class PerpendicularLineTool extends ConstrainedLineToolBase {

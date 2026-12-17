@@ -8,7 +8,7 @@ import {
   resolveExtendPreviewStyle,
   buildArcExtensionPreviewGeometry,
   buildEllipticalArcExtensionPreviewGeometry
-} from '../../services/engines/ExtendMath.js';
+} from '../../services/engines/modify/ExtendMath.js';
 
 export class ExtendPreviewController {
   constructor(tool) {

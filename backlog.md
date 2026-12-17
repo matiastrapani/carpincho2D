@@ -148,19 +148,19 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 ---
 
 ## [OK] OSN-01: Importar `buildRasterContourPath` en `OsnapGeometryMath.js`
-* **Archivo y función afectados:** `services/engines/OsnapGeometryMath.js` -> `collectExtendedOsnapCandidates(...)`.
+* **Archivo y función afectados:** `services/engines/osnap/OsnapGeometryMath.js` -> `collectExtendedOsnapCandidates(...)`.
 * **Problema detectado:** La línea 302 llama a `buildRasterContourPath(raster)` como fallback cuando no se provee `rasterContourMap`, pero la función no está importada desde `./OsnapPrimitiveSolvers.js`, lo que provoca un `ReferenceError` latente si se invoca `collectExtendedOsnapCandidates` de forma aislada.
 * **Solución requerida:** Importar `{ buildRasterContourPath }` desde `./OsnapPrimitiveSolvers.js` en `OsnapGeometryMath.js`.
 * **Criterio de aceptación:** Llamar a `collectExtendedOsnapCandidates` con `rasterTargets` y `rasterContourMap = null` funciona sin errores ni dependencias no declaradas.
 
 ## [OK] OSN-02: Eliminar referencias globales a `paper` inyectando la instancia en el motor OSNAP
-* **Archivos y métodos afectados:** `services/engines/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js`, `OsnapCurveExtrema.js`, `TangentSolver.js` y `ui/SnapMarkerRenderer.js`.
+* **Archivos y métodos afectados:** `services/engines/osnap/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js`, `OsnapCurveExtrema.js`, `TangentSolver.js` y `ui/SnapMarkerRenderer.js`.
 * **Problema detectado:** Todos los módulos del motor usan el global `paper` directamente (`paper.view`, `paper.Point`, `paper.Path`, `paper.Raster`), violando `ARCHITECTURE.md §5` (aislamiento de dependencias por constructor/parámetro).
 * **Solución requerida:** Resolver `this.paper = cadService.paper || cadService.runtime?.paper` en el constructor de `OsnapEngine` (validando su existencia) y pasarlo a los solvers y a `SnapMarkerRenderer.render(group, point, type, zoom, paper)`.
 * **Criterio de aceptación:** Ningún archivo de `services/engines/Osnap*.js`, `TangentSolver.js` ni `SnapMarkerRenderer.js` referencia `paper` como variable global implícita.
 
 ## [OK] OSN-03: Extraer helper compartido `getCircleRadius()` y constante `CANVAS_LAYERS.HUD`
-* **Archivos y métodos afectados:** `services/engines/OsnapGeometryMath.js`, `OsnapPrimitiveSolvers.js`, `TangentSolver.js` y `OsnapEngine.js` (`_collectTargetGroups`).
+* **Archivos y métodos afectados:** `services/engines/osnap/OsnapGeometryMath.js`, `OsnapPrimitiveSolvers.js`, `TangentSolver.js` y `OsnapEngine.js` (`_collectTargetGroups`).
 * **Problema detectado:**
   1. El fallback `circle.data?.radius || (circle.bounds.width / 2)` está duplicado en 6 lugares distintos.
   2. `OsnapEngine._collectTargetGroups` hardcodea el literal `'hudLayer'`.
@@ -168,13 +168,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** Cálculo de radio de círculo unificado en una sola función y cero literales `'hudLayer'` en `OsnapEngine.js`.
 
 ## [OK] OSN-04: Evitar instanciar `paper.Path` temporales en cada `mousemove` para Rasters
-* **Archivo y funciones afectados:** `services/engines/OsnapPrimitiveSolvers.js` (`buildRasterContourPath`, `collectPrimitiveOsnapCandidates`) y `services/engines/OsnapEngine.js` (`calculateOsnap`).
+* **Archivo y funciones afectados:** `services/engines/osnap/OsnapPrimitiveSolvers.js` (`buildRasterContourPath`, `collectPrimitiveOsnapCandidates`) y `services/engines/osnap/OsnapEngine.js` (`calculateOsnap`).
 * **Problema detectado:** En cada movimiento de ratón con imágenes en escena, `buildRasterContourPath` crea y destruye un `new paper.Path` con 4 segmentos solo para evaluar las 4 esquinas y 4 aristas rectas del rectángulo transformado del raster.
 * **Solución requerida:** Representar el contorno del raster como geometría ligera de 4 vértices/segmentos planos (o cachear el `paper.Path` por `raster.id` + `raster.matrix.values` invalidando solo cuando cambie la matriz), evitando alocaciones de Paper.js en cada frame.
 * **Criterio de aceptación:** Mover el cursor sobre imágenes no crea ni destruye objetos `paper.Path` en cada evento `mousemove`.
 
 ## [OK] OSN-05: Limpiar variable muerta en `SnapMarkerRenderer` y acotar `TangentSolver.js` (< 350 líneas)
-* **Archivos afectados:** `ui/SnapMarkerRenderer.js` (`render`) y `services/engines/TangentSolver.js`.
+* **Archivos afectados:** `ui/SnapMarkerRenderer.js` (`render`) y `services/engines/osnap/TangentSolver.js`.
 * **Problema detectado:**
   1. `SnapMarkerRenderer.js` define `const openOutlineWidth = strokeWidth + 2 * outlinePx;` sin usarla.
   2. `TangentSolver.js` tiene 373 líneas, superando el límite de 350 líneas definido en `ARCHITECTURE.md §5`.
@@ -182,13 +182,13 @@ No escribas código de implementación todavía; solo el diagnóstico y el backl
 * **Criterio de aceptación:** Sin variables sin usar en `SnapMarkerRenderer.js` y `TangentSolver.js` por debajo de 300 líneas.
 
 ## [OK] OSN-06: Romper dependencia circular entre `OsnapGeometryMath.js` y `OsnapPrimitiveSolvers.js`
-* **Archivos afectados:** `services/engines/OsnapGeometryMath.js` y `services/engines/OsnapPrimitiveSolvers.js`.
+* **Archivos afectados:** `services/engines/osnap/OsnapGeometryMath.js` y `services/engines/osnap/OsnapPrimitiveSolvers.js`.
 * **Problema detectado:** `OsnapGeometryMath.js` importa `buildRasterContourPath` desde `OsnapPrimitiveSolvers.js` y este último importa `getCircleRadius` desde `OsnapGeometryMath.js`, creando un ciclo de dependencias entre módulos ES.
 * **Solución requerida:** Mover `getCircleRadius(circle)` hacia `OsnapPrimitiveSolvers.js` (donde reside el dominio de primitivas círculos/puntos/rasters) y re-exportarlo si es necesario, eliminando el import inverso.
 * **Criterio de aceptación:** Grafo de imports unidireccional (`OsnapEngine` -> `OsnapGeometryMath` / `OsnapPathSolvers` -> `OsnapPrimitiveSolvers` -> `OsnapCurveExtrema`) sin ciclos.
 
 ## [PARCIAL] OSN-07: Validar `this.paper` en `OsnapEngine.constructor` y eliminar fallbacks `|| globalThis.paper` en solvers
-* **Archivos afectados:** `services/engines/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js` y `TangentSolver.js`.
+* **Archivos afectados:** `services/engines/osnap/OsnapEngine.js`, `OsnapGeometryMath.js`, `OsnapCurveExtrema.js`, `OsnapPathSolvers.js`, `OsnapPrimitiveSolvers.js` y `TangentSolver.js`.
 * **Problema detectado:** `OsnapEngine` difiere la validación de `paper` hasta `calculateOsnap()`, y los solvers encubren parámetros `paperInst` nulos mediante `|| globalThis.paper` (`ARCHITECTURE.md §5`).
 * **Solución requerida:** Resolver y validar `this.paper = cadService.paper || cadService.runtime?.paper` en el `constructor` de `OsnapEngine` (lanzando error explícito si falta) y exigir `paperInst` sin fallback a `globalThis.paper` en los solvers.
 * **Criterio de aceptación:** Ningún archivo de `services/engines/` referencia `globalThis.paper` y `OsnapEngine` falla temprano en `constructor` si no recibe `paper`.
@@ -203,7 +203,7 @@ Qué falta: Como OsnapEngine se instancia antes de que paper esté listo en el a
 ---
 
 ## [OK] DIB-01: Evitar spread superficial de `cadService` en `TangentLineTool` y modularizar `TangentLineTool.js` (< 350 líneas)
-* **Archivo y métodos afectados:** `tools/create/TangentLineTool.js` (`onMouseDown`, `_resolveTangentPair`, `_computeMetrics`) y `services/engines/TangentSolver.js`.
+* **Archivo y métodos afectados:** `tools/create/TangentLineTool.js` (`onMouseDown`, `_resolveTangentPair`, `_computeMetrics`) y `services/engines/osnap/TangentSolver.js`.
 * **Problema detectado:**
   1. `TangentLineTool.js` tiene 449 líneas, superando el límite de 350 líneas de `ARCHITECTURE.md §5`.
   2. En `onMouseDown` se usa `{ ...this.service, entities: [ent] }`, lo que destruye los métodos del prototipo de `CADService`.

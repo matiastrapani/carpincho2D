@@ -4,10 +4,10 @@
  * y construir PolylineEntity, BezierEntity o PolyCurveEntity.
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
-import { PolylineEntity } from '../../entities/PolylineEntity.js';
-import { BezierEntity } from '../../entities/BezierEntity.js';
-import { PolyCurveEntity } from '../../entities/PolyCurveEntity.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
+import { PolylineEntity } from '../../../entities/PolylineEntity.js';
+import { BezierEntity } from '../../../entities/BezierEntity.js';
+import { PolyCurveEntity } from '../../../entities/PolyCurveEntity.js';
 
 export const DEFAULT_JOIN_TOLERANCE = 1e-3;
 
@@ -185,7 +185,7 @@ export class PolyCurveJoinEngine {
           }
         }
       }
-
+    
       if (chainMembers.length < 2) continue;
 
       const templateMember = primaryMember;

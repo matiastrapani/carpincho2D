@@ -7,13 +7,14 @@ import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
-import { TrimEngine } from '../../services/engines/TrimEngine.js';
+import { TrimEngine } from '../../services/engines/modify/TrimEngine.js';
 import { TrimPreviewController } from './TrimPreviewController.js';
 import {
   resolveTrimShiftExtendCandidate,
   executeTrimShiftExtend
 } from './TrimShiftExtendHelper.js';
-import { projectPointOntoDivisibleEntity } from '../../services/engines/GeometryEngine.js';
+import { TrimPointSplitController } from './TrimPointSplitController.js';
+import { TrimStateManager } from './TrimStateManager.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadRuntime, mode = 'trim') {
@@ -24,22 +25,18 @@ export class TrimTool extends BaseTool {
     this.preservesSelection = true;
     this.clearsHudOnActivate = true;
     this.cursorMode = 'pick';
-    this.sessionCutCount = 0;
-    this.redoCount = 0;
-    this._cutSnapshots = [];
     this._previewEngine = new TrimEngine(cadService);
     this._boxCutCache = null;
     this._isShiftPressed = false;
     this._lastHoverPoint = null;
-    this._splitMode = this._loadPersistedSplitMode();
-    this._splitPointTarget = null;
-    this._splitPoints = [];
     this.previewController = new TrimPreviewController(this);
+    this.stateManager = new TrimStateManager(this);
+    this.pointSplit = new TrimPointSplitController(this);
 
     this.selectionPhase = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools[this.toolMode].displayName,
       entitiesOnly: true,
-      entityFilter: (ent) => this._isPointSplitMode()
+      entityFilter: (ent) => this.pointSplit.isActive()
         ? this._isCuttableTarget(ent)
         : this._isBoundarySelectable(ent),
       setPrompt: () => this._syncAndAnnounceBoundaries(),
@@ -57,29 +54,6 @@ export class TrimTool extends BaseTool {
 
   _resolveDomainEntity(entityOrItem) {
     return BaseEntity.fromItem(entityOrItem);
-  }
-
-  _loadPersistedSplitMode() {
-    if (this.service?.splitMode === 'point' || this.service?.splitMode === 'objects') {
-      return this.service.splitMode;
-    }
-    if (this.service) {
-      this.service.splitMode = 'objects';
-    }
-    return 'objects';
-  }
-
-  _persistSplitMode(nextMode) {
-    const normalized = nextMode === 'point' ? 'point' : 'objects';
-    this._splitMode = normalized;
-    if (this.service) {
-      this.service.splitMode = normalized;
-    }
-    return normalized;
-  }
-
-  _isPointSplitMode() {
-    return this.toolMode === 'split' && this._splitMode === 'point';
   }
 
   _isEntityInteractive(entity) {
@@ -124,24 +98,24 @@ export class TrimTool extends BaseTool {
   }
 
   getCursorMode() {
-    if (this._isPointSplitMode()) {
-      return this._splitPointTarget ? 'draw' : 'pick';
+    if (this.pointSplit.isActive()) {
+      return this.pointSplit.target ? 'draw' : 'pick';
     }
     return this.service.isTrimCuttingPhase ? 'trim' : 'pick';
   }
 
   _getCurrentOptions() {
-    if (this._isPointSplitMode()) {
+    if (this.pointSplit.isActive()) {
       const { modeObjects, modePoint, undo, redo, finish } = this._getCatalogEntry().options;
       const options = [];
-      if (!this._splitPointTarget && modePoint) {
+      if (!this.pointSplit.target && modePoint) {
         options.push({ ...modePoint, active: true });
       }
-      if ((this._splitPoints.length > 0 || this.sessionCutCount > 0) && undo) {
+      if ((this.pointSplit.points.length > 0 || this.stateManager.sessionCutCount > 0) && undo) {
         options.push({ ...undo, active: false });
       }
-      if (!this._splitPointTarget && this.redoCount > 0 && redo) options.push({ ...redo, active: false });
-      if ((this._splitPoints.length > 0 || this.sessionCutCount > 0) && finish) options.push({ ...finish, active: false });
+      if (!this.pointSplit.target && this.stateManager.redoCount > 0 && redo) options.push({ ...redo, active: false });
+      if ((this.pointSplit.points.length > 0 || this.stateManager.sessionCutCount > 0) && finish) options.push({ ...finish, active: false });
       return options;
     }
 
@@ -156,10 +130,10 @@ export class TrimTool extends BaseTool {
 
     const { undo, redo, finish } = this._getCatalogEntry().options;
     const options = [];
-    if (this.sessionCutCount > 0) {
+    if (this.stateManager.sessionCutCount > 0) {
       options.push({ ...undo, active: false });
     }
-    if (this.redoCount > 0) {
+    if (this.stateManager.redoCount > 0) {
       options.push({ ...redo, active: false });
     }
     options.push({ ...finish, active: false });
@@ -170,8 +144,8 @@ export class TrimTool extends BaseTool {
     const prompts = this._getCatalogEntry().prompts;
     const options = this._getCurrentOptions();
 
-    if (this._isPointSplitMode()) {
-      const msg = this._splitPointTarget ? prompts.pickSplitPoint : prompts.selectPointTarget;
+    if (this.pointSplit.isActive()) {
+      const msg = this.pointSplit.target ? prompts.pickSplitPoint : prompts.selectPointTarget;
       this.setStep(msg, { options });
       return;
     }
@@ -188,12 +162,11 @@ export class TrimTool extends BaseTool {
 
   toggleSplitMode() {
     if (this.toolMode !== 'split') return;
-    if (this.service.isTrimCuttingPhase || this._splitPointTarget) return;
+    if (this.service.isTrimCuttingPhase || this.pointSplit.target) return;
 
-    const nextMode = this._persistSplitMode(this._splitMode === 'point' ? 'objects' : 'point');
+    const nextMode = this.pointSplit.persistMode(this.pointSplit.mode === 'point' ? 'objects' : 'point');
     this.selectionPhase.reset();
-    this._splitPointTarget = null;
-    this._splitPoints = [];
+    this.pointSplit.reset();
     this.clearTrimPreview();
     this.service.trimCuttingBoundaries = [];
     this.service.isTrimCuttingPhase = false;
@@ -217,27 +190,22 @@ export class TrimTool extends BaseTool {
   onActivate() {
     this.selectionPhase.reset();
     this.clearTrimPreview();
-    this.sessionCutCount = 0;
-    this.redoCount = 0;
-    this._cutSnapshots = [];
+    this.stateManager.reset();
     this._isShiftPressed = false;
     this._lastHoverPoint = null;
-    this._splitPointTarget = null;
-    this._splitPoints = [];
+    this.pointSplit.reset();
     if (this.toolMode === 'split') {
-      this._splitMode = this._loadPersistedSplitMode();
+      this.pointSplit.loadPersistedMode();
     }
 
-    if (this._isPointSplitMode()) {
+    if (this.pointSplit.isActive()) {
       const validSingle = (this.service.selectedEntities || []).filter((ent) => this._isCuttableTarget(ent));
       this.service.trimCuttingBoundaries = [];
       this.service.isTrimCuttingPhase = false;
       this.service.deselectAllEntities();
       this._resetEditOverlays();
       if (validSingle.length === 1) {
-        const domain = this._resolveDomainEntity(validSingle[0]) || validSingle[0];
-        this._splitPointTarget = domain;
-        this.service.selectEntity(domain, false);
+        this.pointSplit.selectTarget(validSingle[0]);
       }
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.refreshCursorMode();
@@ -425,50 +393,8 @@ export class TrimTool extends BaseTool {
     this.previewController.updateTrimBoxPreview(entries);
   }
 
-  _captureTrimStateSnapshot() {
-    const normalizeList = (list = []) => list
-      .map((ent) => this._resolveDomainEntity(ent) || ent)
-      .filter(Boolean);
-
-    return {
-      selectedEntities: normalizeList(this.service.selectedEntities),
-      trimCuttingBoundaries: normalizeList(this.service.trimCuttingBoundaries)
-    };
-  }
-
-  _applyTrimStateSnapshot(snapshot) {
-    if (!snapshot) return;
-
-    const isAlive = (ent) => {
-      const item = this._resolvePaperItem(ent);
-      if (!item || !item.parent) return false;
-      return (this.service.entities || []).some(
-        (entry) => this._resolvePaperItem(entry) === item || entry === ent
-      );
-    };
-
-    const boundaries = (snapshot.trimCuttingBoundaries || [])
-      .filter(isAlive)
-      .map((ent) => this._resolveDomainEntity(ent) || ent);
-    this.service.trimCuttingBoundaries = boundaries;
-
-    const selected = (snapshot.selectedEntities || [])
-      .filter(isAlive)
-      .map((ent) => this._resolveDomainEntity(ent) || ent);
-
-    this.service.deselectAllEntities();
-    selected.forEach((ent) => this.service.selectEntity(ent, true));
-    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-  }
-
-  _recordCutBoundarySnapshots(beforeSnapshot) {
-    this._cutSnapshots = this._cutSnapshots.slice(0, this.sessionCutCount);
-    this._cutSnapshots[this.sessionCutCount - 1] = beforeSnapshot;
-    this._cutSnapshots[this.sessionCutCount] = this._captureTrimStateSnapshot();
-  }
-
   _finishTool() {
-    if (this.sessionCutCount > 0) {
+    if (this.stateManager.sessionCutCount > 0) {
       this.completeTool();
       return;
     }
@@ -476,9 +402,9 @@ export class TrimTool extends BaseTool {
   }
 
   onConfirmDefault() {
-    if (this._isPointSplitMode()) {
-      if (this._splitPointTarget) {
-        this._commitPendingPointSplits();
+    if (this.pointSplit.isActive()) {
+      if (this.pointSplit.target) {
+        this.pointSplit.commitPendingSplits();
         return;
       }
       this._finishTool();
@@ -493,30 +419,11 @@ export class TrimTool extends BaseTool {
   }
 
   onUndo() {
-    if (this._isPointSplitMode()) {
-      if (this._splitPointTarget) {
-        if (this._splitPoints.length > 0) {
-          this._splitPoints.pop();
-          this._renderSplitPointMarkers();
-          this.paper?.view?.update?.();
-          this._announceStep();
-          return true;
-        }
-        this._splitPointTarget = null;
-        this._splitPoints = [];
-        this.clearTrimPreview();
-        this.service.deselectAllEntities();
-        this.runtime.hud.renderSnapMarker(null, 'none');
-        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-        this.paper?.view?.update?.();
-        this.refreshCursorMode();
-        this._announceStep();
-        return true;
+    if (this.pointSplit.isActive()) {
+      if (this.pointSplit.target) {
+        return this.pointSplit.undoPoint();
       }
-      if (this.sessionCutCount <= 0) return false;
-      if (!this.service.undo({ silentLog: true })) return false;
-      this.sessionCutCount = Math.max(0, this.sessionCutCount - 1);
-      this.redoCount += 1;
+      if (!this.stateManager.undoSimple()) return false;
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.paper?.view?.update?.();
       this.logTagged(this._getCatalogEntry().logs.undone);
@@ -525,12 +432,8 @@ export class TrimTool extends BaseTool {
       return true;
     }
 
-    if (!this.service.isTrimCuttingPhase || this.sessionCutCount <= 0) return false;
-    if (!this.service.undo({ silentLog: true })) return false;
+    if (!this.service.isTrimCuttingPhase || !this.stateManager.undoWithSnapshots()) return false;
 
-    this.sessionCutCount = Math.max(0, this.sessionCutCount - 1);
-    this.redoCount += 1;
-    this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this.clearTrimPreview();
     this._resetEditOverlays();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
@@ -542,14 +445,12 @@ export class TrimTool extends BaseTool {
   }
 
   onRedo() {
-    if (this._isPointSplitMode()) {
-      if (this._splitPointTarget || this.redoCount <= 0) {
+    if (this.pointSplit.isActive()) {
+      if (this.pointSplit.target || this.stateManager.redoCount <= 0) {
         this.logTagged(CAD_CATALOG.commands.redo.logs.empty);
         return true;
       }
-      if (!this.service.redo({ silentLog: true })) return false;
-      this.redoCount = Math.max(0, this.redoCount - 1);
-      this.sessionCutCount += 1;
+      if (!this.stateManager.redoSimple()) return false;
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.paper?.view?.update?.();
       this.logTagged(this._getCatalogEntry().logs.redone);
@@ -558,15 +459,12 @@ export class TrimTool extends BaseTool {
       return true;
     }
 
-    if (!this.service.isTrimCuttingPhase || this.redoCount <= 0) {
+    if (!this.service.isTrimCuttingPhase || this.stateManager.redoCount <= 0) {
       this.logTagged(CAD_CATALOG.commands.redo.logs.empty);
       return true;
     }
-    if (!this.service.redo({ silentLog: true })) return false;
+    if (!this.stateManager.redoWithSnapshots()) return false;
 
-    this.redoCount = Math.max(0, this.redoCount - 1);
-    this.sessionCutCount += 1;
-    this._applyTrimStateSnapshot(this._cutSnapshots[this.sessionCutCount]);
     this.clearTrimPreview();
     this._resetEditOverlays();
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
@@ -578,10 +476,10 @@ export class TrimTool extends BaseTool {
   }
 
   onCommandInput(rawInput) {
-    if (this._isPointSplitMode()) {
+    if (this.pointSplit.isActive()) {
       const { modeObjects, modePoint, undo, redo, finish } = this._getCatalogEntry().options;
-      if (this._splitPointTarget && !String(rawInput ?? '').trim()) {
-        this._commitPendingPointSplits();
+      if (this.pointSplit.target && !String(rawInput ?? '').trim()) {
+        this.pointSplit.commitPendingSplits();
         return true;
       }
       const { handled, parsed } = this._parsePointInput(rawInput, {
@@ -592,7 +490,7 @@ export class TrimTool extends BaseTool {
       if (handled) return true;
 
       if (parsed.type === 'OPTION') {
-        if (!this._splitPointTarget && (this._isOption(parsed, modePoint) || this._isOption(parsed, modeObjects))) {
+        if (!this.pointSplit.target && (this._isOption(parsed, modePoint) || this._isOption(parsed, modeObjects))) {
           this.toggleSplitMode();
         } else if (this._isOption(parsed, undo)) this.onUndo();
         else if (this._isOption(parsed, redo)) this.onRedo();
@@ -601,11 +499,11 @@ export class TrimTool extends BaseTool {
       }
 
       if (parsed.type === 'POINT') {
-        if (!this._splitPointTarget) {
+        if (!this.pointSplit.target) {
           this.logTagged(this._getCatalogEntry().logs.needPointTarget);
           return true;
         }
-        this._addSplitPoint(parsed.point, { logInput: false });
+        this.pointSplit.addPoint(parsed.point, { logInput: false });
         return true;
       }
 
@@ -648,9 +546,9 @@ export class TrimTool extends BaseTool {
       return true;
     }
 
-    if (this._isPointSplitMode()) {
-      if (this._splitPointTarget) {
-        this._commitPendingPointSplits();
+    if (this.pointSplit.isActive()) {
+      if (this.pointSplit.target) {
+        this.pointSplit.commitPendingSplits();
         return true;
       }
       this._finishTool();
@@ -682,17 +580,9 @@ export class TrimTool extends BaseTool {
       return true;
     }
 
-    if (this._isPointSplitMode()) {
-      if (key === 'Escape' && this._splitPointTarget) {
-        this._splitPointTarget = null;
-        this._splitPoints = [];
-        this.clearTrimPreview();
-        this.service.deselectAllEntities();
-        this.runtime.hud.renderSnapMarker(null, 'none');
-        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-        this.paper?.view?.update?.();
-        this.refreshCursorMode();
-        this._announceStep();
+    if (this.pointSplit.isActive()) {
+      if (key === 'Escape' && this.pointSplit.target) {
+        this.pointSplit.clearTargetAndUi();
         return true;
       }
       return super.onKeyDown(event);
@@ -734,7 +624,7 @@ export class TrimTool extends BaseTool {
   _executeCutOnEntity(entity, clickPoint, { shiftExtend = false } = {}) {
     if (!entity || !clickPoint) return;
     this.clearTrimPreview();
-    const beforeSnapshot = this._captureTrimStateSnapshot();
+    const beforeSnapshot = this.stateManager.captureSnapshot();
     const renderFn = () => this._resetEditOverlays();
     const didCut = (this.toolMode === 'trim' && shiftExtend)
       ? this._executeExtendOnShiftClick(entity, clickPoint)
@@ -742,9 +632,7 @@ export class TrimTool extends BaseTool {
       ? this.service.performSplit(entity, clickPoint, renderFn)
       : this.service.performTrim(entity, clickPoint, renderFn);
     if (didCut !== false) {
-      this.sessionCutCount += 1;
-      this.redoCount = 0;
-      this._recordCutBoundarySnapshots(beforeSnapshot);
+      this.stateManager.recordCutWithSnapshots(beforeSnapshot);
       this._resetEditOverlays();
       this.runtime.selectionRenderer?.updateEntitiesStroke?.();
       this.paper?.view?.update?.();
@@ -757,159 +645,22 @@ export class TrimTool extends BaseTool {
     this.refreshUndoRedoUI();
   }
 
-  _isTargetClosed(targetItem, targetDomain) {
-    return Boolean(
-      targetItem?.closed ||
-      targetDomain?.closed ||
-      targetItem?.data?.isCircleEntity ||
-      targetDomain?.type === 'circle' ||
-      targetItem?.data?.isEllipseEntity ||
-      targetDomain?.type === 'ellipse'
-    );
-  }
-
-  _renderSplitPointMarkers() {
-    this.previewController?.updateSplitPointMarkers(this._splitPoints);
-  }
-
-  _resolveSplitPointSnap(rawPoint) {
-    if (!rawPoint || !this._splitPointTarget) {
-      return { point: rawPoint, type: null, entity: null };
-    }
-    const p = this.paper;
-    const targetItem = this._resolvePaperItem(this._splitPointTarget);
-    const targetDomain = this._resolveDomainEntity(targetItem);
-    const provisionalSnaps = this._splitPoints.map((pt) => ({
-      point: pt,
-      type: 'node',
-      entity: targetItem,
-      priority: 0
-    }));
-
-    // 1. Evaluar todos los OSNAPs habilitados contra TODO el dibujo (intersecciones con otras entidades, etc.)
-    const globalSnap = this.service.calculateOsnap(rawPoint, null, {
-      customSnapPoints: provisionalSnaps,
-      forceMasterEnabled: true
-    });
-    if (globalSnap?.type && globalSnap.point && targetItem) {
-      const projected = projectPointOntoDivisibleEntity(p, targetItem, globalSnap.point, targetDomain);
-      if (projected && projected.getDistance(globalSnap.point) <= 1e-3) {
-        return { point: projected, type: globalSnap.type, entity: globalSnap.entity || targetItem };
-      }
-    }
-
-    // 2. Fallback sobre la entidad activa incluyendo nearest momentáneo
-    return this.service.calculateOsnap(rawPoint, null, {
-      restrictToEntities: [this._splitPointTarget],
-      filterOverrides: { nearest: true },
-      customSnapPoints: provisionalSnaps,
-      forceMasterEnabled: true
-    });
-  }
-
-  _addSplitPoint(rawPoint, { logInput = true } = {}) {
-    if (!this._splitPointTarget || !rawPoint) return false;
-    const p = this.paper;
-    const targetItem = this._resolvePaperItem(this._splitPointTarget);
-    const targetDomain = this._resolveDomainEntity(targetItem);
-    if (!p || !(targetItem instanceof p.Path)) return false;
-
-    const snap = this._resolveSplitPointSnap(rawPoint);
-    const candidatePt = snap?.point || rawPoint;
-    const exactPt = projectPointOntoDivisibleEntity(p, targetItem, candidatePt, targetDomain);
-    if (!exactPt) {
-      this.logTagged(this._getCatalogEntry().logs.invalidSplitPoint);
-      return false;
-    }
-
-    const loc = targetItem.getNearestLocation(exactPt);
-    if (!loc) {
-      this.logTagged(this._getCatalogEntry().logs.invalidSplitPoint);
-      return false;
-    }
-
-    const isClosed = this._isTargetClosed(targetItem, targetDomain);
-    const OFFSET_EPSILON = 1e-4;
-    if (!isClosed && (loc.offset <= OFFSET_EPSILON || loc.offset >= targetItem.length - OFFSET_EPSILON)) {
-      this.logTagged(this._getCatalogEntry().logs.invalidSplitPoint);
-      return false;
-    }
-
-    if (this._splitPoints.some((existing) => existing.getDistance(exactPt) <= 1e-3)) {
-      this.logTagged(this._getCatalogEntry().logs.duplicateSplitPoint);
-      return false;
-    }
-
-    if (logInput) {
-      this.runtime.consoleManager?.logStepInput?.(this.formatCoords(exactPt));
-    }
-
-    this._splitPoints.push(exactPt.clone());
-    this._renderSplitPointMarkers();
-    this.paper?.view?.update?.();
-    this._announceStep();
-    return true;
-  }
-
-  _commitPendingPointSplits() {
-    if (!this._splitPointTarget) return false;
-    if (this._splitPoints.length === 0) {
-      this.logTagged(this._getCatalogEntry().logs.needSplitPoints);
-      return false;
-    }
-
-    const renderFn = () => this._resetEditOverlays();
-    const didSplit = this.service.performSplitAtPoint(this._splitPointTarget, this._splitPoints, renderFn);
-    if (!didSplit) {
-      this.logTagged(this._getCatalogEntry().logs.needSplitPoints);
-      return false;
-    }
-
-    this.sessionCutCount += 1;
-    this.redoCount = 0;
-    this._splitPointTarget = null;
-    this._splitPoints = [];
-    this.clearTrimPreview();
-    this.service.deselectAllEntities();
-    this._resetEditOverlays();
-    this.runtime.hud.renderSnapMarker(null, 'none');
-    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-    this.paper?.view?.update?.();
-    this.refreshCursorMode();
-    this._announceStep();
-    this.refreshUndoRedoUI();
-    return true;
-  }
-
   onMouseDown(event) {
     if (event?.event && event.event.button !== 0) return;
 
     this._isShiftPressed = this._isShiftActive(event);
 
-    if (this._isPointSplitMode()) {
-      if (!this._splitPointTarget) {
+    if (this.pointSplit.isActive()) {
+      if (!this.pointSplit.target) {
         this.selectionPhase.pickSingleEntity(event, {
           onPicked: (chosenEntity) => {
-            const domain = this._resolveDomainEntity(chosenEntity) || chosenEntity;
-            if (!this._isCuttableTarget(domain)) {
-              this.logTagged(this._getCatalogEntry().logs.needPointTarget);
-              return;
-            }
-            this._splitPointTarget = domain;
-            this._splitPoints = [];
-            this.service.deselectAllEntities();
-            this.service.selectEntity(domain, false);
-            this._resetEditOverlays();
-            this.runtime.selectionRenderer?.updateEntitiesStroke?.();
-            this.paper?.view?.update?.();
-            this.refreshCursorMode();
-            this._announceStep();
+            this.pointSplit.selectTarget(chosenEntity);
           }
         });
         return;
       }
 
-      this._addSplitPoint(event.point.clone(), { logInput: true });
+      this.pointSplit.addPoint(event.point.clone(), { logInput: true });
       return;
     }
 
@@ -933,7 +684,7 @@ export class TrimTool extends BaseTool {
   }
 
   onMouseDrag(event) {
-    if (this._isPointSplitMode()) return;
+    if (this.pointSplit.isActive()) return;
 
     if (!this.service.isTrimCuttingPhase) {
       this.selectionPhase.onMouseDrag(event);
@@ -948,7 +699,7 @@ export class TrimTool extends BaseTool {
   }
 
   onMouseUp(event) {
-    if (this._isPointSplitMode()) return;
+    if (this.pointSplit.isActive()) return;
 
     if (!this.service.isTrimCuttingPhase) {
       this.selectionPhase.onMouseUp(event);
@@ -962,15 +713,13 @@ export class TrimTool extends BaseTool {
       const boxResult = boxHandler.consumeBoxRect(event.point);
       if (boxResult) {
         const renderFn = () => this._resetEditOverlays();
-        const beforeSnapshot = this._captureTrimStateSnapshot();
+        const beforeSnapshot = this.stateManager.captureSnapshot();
         const didCut = (this.toolMode === 'split'
           ? this.service.performBoxSplit(boxResult.boxBounds, boxResult.isWindowSelection, renderFn)
           : this.service.performBoxTrim(boxResult.boxBounds, boxResult.isWindowSelection, renderFn)) !== false;
 
         if (didCut) {
-          this.sessionCutCount += 1;
-          this.redoCount = 0;
-          this._recordCutBoundarySnapshots(beforeSnapshot);
+          this.stateManager.recordCutWithSnapshots(beforeSnapshot);
           this.runtime.selectionRenderer?.updateEntitiesStroke?.();
           this.paper?.view?.update?.();
           this._announceStep();
@@ -986,8 +735,8 @@ export class TrimTool extends BaseTool {
     this._lastHoverPoint = event.point.clone();
     this.runtime.hud.updateHUD(event.point);
 
-    if (this._isPointSplitMode()) {
-      if (!this._splitPointTarget) {
+    if (this.pointSplit.isActive()) {
+      if (!this.pointSplit.target) {
         if (!this.selectionPhase.isMenuOpen()) {
           const zoom = this.paper?.view?.zoom || 1;
           this.selectionPhase.selectionMenuHandler.handleHover(event.point, zoom);
@@ -995,8 +744,8 @@ export class TrimTool extends BaseTool {
         return;
       }
 
-      this._renderSplitPointMarkers();
-      const snap = this._resolveSplitPointSnap(event.point);
+      this.pointSplit.renderMarkers();
+      const snap = this.pointSplit.resolveSnap(event.point);
       const effectivePt = snap?.point || event.point;
       this.runtime.hud.renderSnapMarker(snap?.type ? effectivePt : null, snap?.type || 'none');
       this.runtime.hud.updateHUD(effectivePt);
@@ -1020,35 +769,18 @@ export class TrimTool extends BaseTool {
   }
 
   onBeforeDocumentMutation(affectedEntities = []) {
-    if (this._isPointSplitMode() && this._splitPointTarget) {
-      const targetItem = this._resolvePaperItem(this._splitPointTarget);
-      const affectedSet = new Set(
-        affectedEntities.map((ent) => this._resolvePaperItem(ent)).filter(Boolean)
-      );
-      if (!targetItem || !targetItem.parent || affectedSet.has(targetItem)) {
-        this._splitPointTarget = null;
-        this._splitPoints = [];
-        this.clearTrimPreview();
-        this.runtime.hud.renderSnapMarker(null, 'none');
-        this.refreshCursorMode();
-        this._announceStep();
-      }
-      return;
-    }
-
-    const boundaries = this.service.trimCuttingBoundaries || [];
-    if (!boundaries.length) return;
-
     const affectedSet = new Set(
       affectedEntities.map((ent) => this._resolvePaperItem(ent)).filter(Boolean)
     );
-    if (!affectedSet.size) return;
 
-    const remaining = boundaries.filter((ent) => !affectedSet.has(this._resolvePaperItem(ent)));
-    if (remaining.length === boundaries.length) return;
+    if (this.pointSplit.isActive()) {
+      this.pointSplit.handleBeforeMutation(affectedSet);
+      return;
+    }
 
-    this.service.trimCuttingBoundaries = remaining;
-    if (this.service.isTrimCuttingPhase && remaining.length === 0) {
+    if (!this.stateManager.handleBeforeBoundaryMutation(affectedSet)) return;
+
+    if (this.service.isTrimCuttingPhase && (this.service.trimCuttingBoundaries || []).length === 0) {
       this.service.isTrimCuttingPhase = false;
       this.selectionPhase.reset();
       this.refreshCursorMode();
@@ -1062,13 +794,10 @@ export class TrimTool extends BaseTool {
     this._boxCutCache = null;
     this._isShiftPressed = false;
     this._lastHoverPoint = null;
-    this._splitPointTarget = null;
-    this._splitPoints = [];
+    this.pointSplit.reset();
     this.service.trimCuttingBoundaries = [];
     this.service.isTrimCuttingPhase = false;
-    this.sessionCutCount = 0;
-    this.redoCount = 0;
-    this._cutSnapshots = [];
+    this.stateManager.reset();
     this.service.hoveredEntity = null;
     this.service.deselectAllEntities();
     this._resetEditOverlays();

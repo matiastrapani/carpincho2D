@@ -5,7 +5,7 @@
 
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
-import { computeExtendEntityIntersections } from '../../services/engines/ExtendMath.js';
+import { computeExtendEntityIntersections } from '../../services/engines/modify/ExtendMath.js';
 
 export class ExtendBoundarySnapResolver {
   constructor(cadService, cadRuntime, selectionHandler) {

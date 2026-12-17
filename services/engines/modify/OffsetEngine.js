@@ -5,13 +5,14 @@
  * - Nativo Paper.js (.offset) para curvas complejas (Bezier, Spline, Ellipse, EllipticalArc y futuras cónicas/B-splines).
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
-import { LineEntity } from '../../entities/LineEntity.js';
-import { CircleEntity } from '../../entities/CircleEntity.js';
-import { ArcEntity } from '../../entities/ArcEntity.js';
-import { RectangleEntity } from '../../entities/RectangleEntity.js';
-import { PolylineEntity } from '../../entities/PolylineEntity.js';
-import { BezierEntity } from '../../entities/BezierEntity.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
+import { LineEntity } from '../../../entities/LineEntity.js';
+import { CircleEntity } from '../../../entities/CircleEntity.js';
+import { ArcEntity } from '../../../entities/ArcEntity.js';
+import { RectangleEntity } from '../../../entities/RectangleEntity.js';
+import { PolylineEntity } from '../../../entities/PolylineEntity.js';
+import { BezierEntity } from '../../../entities/BezierEntity.js';
+import { CornerFilletHelper } from '../../../entities/geometry/CornerFilletHelper.js';
 
 const EPSILON = 1e-6;
 
@@ -222,8 +223,115 @@ function offsetPolygonVertices(paperInst, pts, closed, signedOffset, join = 'mit
   return resultPts;
 }
 
+function solveRectOffset(paperInst, domainEntity, paperItem, distance, sidePoint, throughMode, options, isOrthogonal = true) {
+  const corners = domainEntity.corners;
+  if (!Array.isArray(corners) || corners.length !== 4) {
+    return { isValid: false, reason: 'invalidOffset' };
+  }
+
+  const nearestPt = sidePoint ? paperItem.getNearestPoint(sidePoint) : null;
+  const dist = throughMode && sidePoint && nearestPt
+    ? sidePoint.getDistance(nearestPt)
+    : distance;
+  if (!(dist >= LineEntity.MIN_LENGTH)) return { isValid: false, reason: 'invalidDistance' };
+
+  const areaSign = computeSignedArea(corners) >= 0 ? 1 : -1;
+  const inside = sidePoint ? paperItem.contains(sidePoint) : false;
+  const sign = inside ? areaSign : -areaSign;
+
+  const offsetPts = offsetPolygonVertices(paperInst, corners, true, sign * dist, 'miter');
+  if (!offsetPts || offsetPts.length !== 4) {
+    return { isValid: false, reason: 'invalidOffset' };
+  }
+  // offsetPolygonVertices devuelve [inter(e0,e1), inter(e1,e2), inter(e2,e3), inter(e3,e0)]
+  // que corresponde a [corners[1], corners[2], corners[3], corners[0]].
+  // Re-alineamos para que cada vértice coincida con su índice en corners y nextRadii.
+  const alignedPts = [offsetPts[3], offsetPts[0], offsetPts[1], offsetPts[2]];
+
+  const origAreaSign = Math.sign(computeSignedArea(corners));
+  const nextAreaSign = Math.sign(computeSignedArea(alignedPts));
+  if (origAreaSign !== 0 && nextAreaSign !== origAreaSign) {
+    return { isValid: false, reason: 'invalidOffset' };
+  }
+
+  const origW = corners[0].getDistance(corners[3]);
+  const origH = corners[0].getDistance(corners[1]);
+  const w = alignedPts[0].getDistance(alignedPts[3]);
+  const h = alignedPts[0].getDistance(alignedPts[1]);
+  if (w < RectangleEntity.MIN_SIZE || h < RectangleEntity.MIN_SIZE) {
+    return { isValid: false, reason: 'invalidOffset' };
+  }
+
+  const isOutside = !inside;
+  const isRoundJoin = (options.join || 'miter') === 'round';
+  let nextRadii;
+  let nextLocalWidth = w;
+  let nextLocalHeight = h;
+  let previewAffineFrame = null;
+
+  if (isOrthogonal) {
+    const baseRadii = domainEntity.effectiveCornerRadii || domainEntity.cornerRadii || [0, 0, 0, 0];
+    nextRadii = baseRadii.map((r) => {
+      if (r > EPSILON) return isOutside ? (r + dist) : Math.max(0, r - dist);
+      return (isOutside && isRoundJoin) ? dist : 0;
+    });
+  } else {
+    const origLocalW = Number.isFinite(paperItem?.data?.localWidth) && paperItem.data.localWidth > EPSILON
+      ? paperItem.data.localWidth
+      : origW;
+    const origLocalH = Number.isFinite(paperItem?.data?.localHeight) && paperItem.data.localHeight > EPSILON
+      ? paperItem.data.localHeight
+      : origH;
+    const sx = origW > EPSILON ? (origLocalW / origW) : 1;
+    const sy = origH > EPSILON ? (origLocalH / origH) : 1;
+    nextLocalWidth = Math.max(RectangleEntity.MIN_SIZE, w * sx);
+    nextLocalHeight = Math.max(RectangleEntity.MIN_SIZE, h * sy);
+    const localDist = dist * Math.min(sx, sy);
+
+    const baseRadii = domainEntity.cornerRadii || [0, 0, 0, 0];
+    nextRadii = baseRadii.map((r) => {
+      if (r > EPSILON) return isOutside ? (r + localDist) : Math.max(0, r - localDist);
+      return (isOutside && isRoundJoin) ? localDist : 0;
+    });
+    previewAffineFrame = CornerFilletHelper.resolveQuadLocalFrame(
+      alignedPts,
+      { width: nextLocalWidth, height: nextLocalHeight },
+      paperInst.Point
+    );
+  }
+
+  const temp = new paperInst.Path({ closed: true, insert: false });
+  CornerFilletHelper.rebuildFilletedPaperPath(temp, alignedPts, nextRadii, {
+    closed: true,
+    paperInst,
+    affineFrame: previewAffineFrame
+  });
+  const previewSegments = temp.segments.map((s) => s.clone());
+  temp.remove();
+
+  return {
+    isValid: true,
+    distance: dist,
+    anchorPoint: nearestPt || corners[0],
+    targetPoint: sidePoint || alignedPts[0],
+    previewSegments,
+    closed: true,
+    descriptor: {
+      kind: 'rectangle',
+      points: alignedPts,
+      cornerRadii: nextRadii,
+      localWidth: isOrthogonal ? undefined : nextLocalWidth,
+      localHeight: isOrthogonal ? undefined : nextLocalHeight
+    }
+  };
+}
+
 function solvePolygonOrRectOffset(paperInst, domainEntity, paperItem, distance, sidePoint, throughMode, options) {
-  const isRect = domainEntity?.type === 'rectangle' && domainEntity.isOrthogonalRectangle?.();
+  const isOrthogonalRect = domainEntity?.type === 'rectangle' && domainEntity.isOrthogonalRectangle?.();
+  const isAffineRect = !isOrthogonalRect && domainEntity?.type === 'rectangle' && domainEntity.isAffineRectangle?.();
+  if (isOrthogonalRect || isAffineRect) {
+    return solveRectOffset(paperInst, domainEntity, paperItem, distance, sidePoint, throughMode, options, isOrthogonalRect);
+  }
   const closed = Boolean(paperItem.closed);
   const rawPts = paperItem.segments.map((s) => s.point.clone());
   if (rawPts.length < 2) return { isValid: false, reason: 'invalidOffset' };
@@ -305,17 +413,12 @@ function solvePaperCurveOffset(paperInst, paperItem, distance, sidePoint, throug
   let sign = 1;
   if (sidePoint) {
     const joinOpt = options.join || 'miter';
-    const testPlus = paperItem.offset(dist, { join: joinOpt, miterLimit: 4, insert: false });
-    const testMinus = paperItem.offset(-dist, { join: joinOpt, miterLimit: 4, insert: false });
-    const pPlus = testPlus?.getNearestPoint?.(sidePoint);
-    const pMinus = testMinus?.getNearestPoint?.(sidePoint);
-    const dPlus = pPlus ? pPlus.getDistance(sidePoint) : Infinity;
-    const dMinus = pMinus ? pMinus.getDistance(sidePoint) : Infinity;
-    testPlus?.remove?.();
-    testMinus?.remove?.();
-
-    if (Number.isFinite(dPlus) || Number.isFinite(dMinus)) {
-      sign = dPlus <= dMinus ? 1 : -1;
+    if (paperItem.closed) {
+      const inside = paperItem.contains(sidePoint);
+      const probe = paperItem.offset(Math.min(dist, 0.5), { join: joinOpt, miterLimit: 4, insert: false });
+      const probeInside = probe?.firstSegment ? paperItem.contains(probe.firstSegment.point) : false;
+      probe?.remove?.();
+      sign = inside === probeInside ? 1 : -1;
     } else if (nearestPt) {
       const loc = paperItem.getNearestLocation(sidePoint);
       const tan = loc?.tangent || new paperInst.Point(1, 0);
@@ -417,7 +520,16 @@ export function instantiateOffsetEntity(paperInst, sourceEntityOrItem, descripto
     );
     baseLabel = 'Arco';
   } else if (descriptor.kind === 'rectangle') {
-    createdDomain = RectangleEntity.create(null, null, { ...baseOpts, points: descriptor.points });
+    createdDomain = RectangleEntity.create(null, null, {
+      ...baseOpts,
+      points: descriptor.points,
+      cornerRadii: descriptor.cornerRadii
+    });
+    if (createdDomain?.paperItem?.data && Number.isFinite(descriptor.localWidth) && Number.isFinite(descriptor.localHeight)) {
+      createdDomain.paperItem.data.localWidth = descriptor.localWidth;
+      createdDomain.paperItem.data.localHeight = descriptor.localHeight;
+      createdDomain._rebuildGeometry();
+    }
     baseLabel = 'Rectángulo';
   } else if (descriptor.kind === 'polyline') {
     createdDomain = PolylineEntity.create(descriptor.points, { ...baseOpts, closed: descriptor.closed });

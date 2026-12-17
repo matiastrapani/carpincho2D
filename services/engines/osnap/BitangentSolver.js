@@ -1,11 +1,12 @@
 /**
- * services/engines/BitangentSolver.js - Resolución analítica y numérica de tangentes comunes (bitangentes)
+ * services/engines/osnap/BitangentSolver.js - Resolución analítica y numérica de tangentes comunes (bitangentes)
  * Soporta pares círculo-círculo (hasta 4 tangentes: 2 exteriores y 2 interiores), círculo-curva y curva-curva.
  */
 
 import { getCircleRadius, resolveEllipseSpec, isAngleOnEllipticalArc } from './OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
+import { resolveCircleCenter, isPointOnArc } from '../modify/CircleIntersectionMath.js';
 import { isTrulyCurved } from './TangentMath.js';
+import { extractAnalyticPrimitives, isPointOnAnalyticArc } from './AnalyticPrimitives.js';
 
 const EPS = 1e-6;
 const ZERO_TOL = 1e-9;
@@ -27,7 +28,6 @@ export class BitangentSolver {
     if (!firstEntity || !secondEntity) return null;
     const ent1 = firstEntity.paperItem || firstEntity;
     const ent2 = secondEntity.paperItem || secondEntity;
-    if (ent1 === ent2) return null;
     const paperLib = this._resolvePaper(ent1, cadService);
 
     const isCircle1 = Boolean(ent1.data?.isCircleEntity || ent1.data?.isArcEntity);
@@ -35,8 +35,17 @@ export class BitangentSolver {
     const isEllipse1 = Boolean(ent1.data?.isEllipseEntity || ent1.data?.entity?.type === 'ellipse' || ent1.data?.isEllipticalArcEntity || ent1.data?.entity?.type === 'elliptical_arc');
     const isEllipse2 = Boolean(ent2.data?.isEllipseEntity || ent2.data?.entity?.type === 'ellipse' || ent2.data?.isEllipticalArcEntity || ent2.data?.entity?.type === 'elliptical_arc');
 
+    // Despacho rápido para pares de arcos/círculos analíticos (incluye esquinas de RectangleEntity redondeado)
+    const prims1 = extractAnalyticPrimitives(firstEntity, paperLib, { onlyCurved: true });
+    const prims2 = extractAnalyticPrimitives(secondEntity, paperLib, { onlyCurved: true });
+    const allArcs1 = prims1.length > 0 && prims1.every((p) => p.kind === 'arc' || p.kind === 'circle');
+    const allArcs2 = prims2.length > 0 && prims2.every((p) => p.kind === 'arc' || p.kind === 'circle');
+    if (ent1 === ent2 && !(allArcs1 && allArcs2 && prims1.length >= 2)) return null;
+
     let rawPairs = [];
-    if (isCircle1 && isCircle2) {
+    if (allArcs1 && allArcs2) {
+      rawPairs = this._solveArcListsAnalytic(prims1, prims2, paperLib);
+    } else if (isCircle1 && isCircle2) {
       rawPairs = this._solveCircleCircle(ent1, ent2, paperLib);
     } else if (isCircle1 && isEllipse2) {
       rawPairs = this._solveCircleEllipse(ent1, ent2, paperLib);
@@ -130,6 +139,42 @@ export class BitangentSolver {
       }
     }
 
+    return results;
+  }
+
+  static _solveArcListsAnalytic(arcs1, arcs2, paperLib) {
+    const results = [];
+    for (const a1 of arcs1) {
+      for (const a2 of arcs2) {
+        if (a1 === a2) continue;
+        const dx = a2.center.x - a1.center.x;
+        const dy = a2.center.y - a1.center.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= EPS) continue;
+
+        const baseAngle = Math.atan2(dy, dx);
+        for (const sign of [1, -1]) {
+          const rDiff = a1.radius - sign * a2.radius;
+          if (d < Math.abs(rDiff) - EPS) continue;
+          const ratio = Math.max(-1, Math.min(1, rDiff / d));
+          const alpha = Math.acos(ratio);
+
+          for (const side of [1, -1]) {
+            const theta = baseAngle + side * alpha;
+            const nx = Math.cos(theta);
+            const ny = Math.sin(theta);
+
+            const start = new paperLib.Point(a1.center.x + a1.radius * nx, a1.center.y + a1.radius * ny);
+            const end = new paperLib.Point(a2.center.x + sign * a2.radius * nx, a2.center.y + sign * a2.radius * ny);
+            if (!isPointOnAnalyticArc(a1, start) || !isPointOnAnalyticArc(a2, end)) continue;
+
+            if (!results.some((item) => item.start.getDistance(start) < 1e-3 && item.end.getDistance(end) < 1e-3)) {
+              results.push({ start, end });
+            }
+          }
+        }
+      }
+    }
     return results;
   }
 

@@ -3,16 +3,15 @@
  */
 
 import { TransformEntityCommand, ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
-import { ArcEntity } from '../../entities/ArcEntity.js';
-import { CircleEntity } from '../../entities/CircleEntity.js';
-import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { RectCornerRadiusConsoleSession } from './RectCornerRadiusConsoleSession.js';
 import { MixedDragSession } from './MixedDragSession.js';
 import {
-  intersectEllipseEllipse,
-  intersectEllipseWithPath
-} from '../../services/engines/EllipseIntersectionMath.js';
+  collectEllipticalArcExtensionIntersections,
+  createDestGripMarker,
+  updateGripDragFeedback
+} from './ParametricGripFeedback.js';
+import { ParametricEntityConverter } from './ParametricEntityConverter.js';
 
 export class ParametricGripHandler {
   constructor(cadService, cadRuntime) {
@@ -32,6 +31,7 @@ export class ParametricGripHandler {
       this.runtime.rectCornerRadiusSession = new RectCornerRadiusConsoleSession(cadService, cadRuntime);
     }
     this.cornerRadiusSession = this.runtime?.rectCornerRadiusSession || new RectCornerRadiusConsoleSession(cadService, cadRuntime);
+    this.converter = new ParametricEntityConverter(cadService, cadRuntime);
   }
 
   _getPaper() {
@@ -303,58 +303,6 @@ export class ParametricGripHandler {
     }
   }
 
-  _collectEllipticalArcExtensionIntersections(target, targetPaper, rawPoint) {
-    const p = this._getPaper();
-    if (!p || !target || !rawPoint || !this.service?.entities) return [];
-    const snapFilters = this.service.snapFilters || {};
-    if (this.service.isSnapMasterEnabled === false || snapFilters.intersection === false) return [];
-
-    const init = target._initialEllipseState;
-    const center = init?.center || target.center;
-    const rx = Number.isFinite(init?.radiusX) ? init.radiusX : target.radiusX;
-    const ry = Number.isFinite(init?.radiusY) ? init.radiusY : target.radiusY;
-    const rot = Number.isFinite(init?.rotationAngle) ? init.rotationAngle : target.rotationAngle;
-    if (!center || !Number.isFinite(rx) || !Number.isFinite(ry)) return [];
-
-    const snapRadius = 14 / (p.view?.zoom || 1);
-    const fullEllipseProbe = {
-      data: {
-        isEllipseEntity: true,
-        centerPt: center.clone(),
-        radiusX: rx,
-        radiusY: ry,
-        rotationAngle: rot
-      }
-    };
-
-    const results = [];
-    const layerManager = this.runtime?.layerManager || null;
-    for (const rawEnt of this.service.entities) {
-      const item = rawEnt?.paperItem || rawEnt;
-      if (!item || item === targetPaper || item.visible === false) continue;
-      if (item.data?.isGrid || item.data?.isAuxiliary || item.data?.isHandle || item.data?.isPointEntity) continue;
-      if (layerManager && !layerManager.isEntityVisible(item)) continue;
-      if (!(item instanceof p.Path)) continue;
-
-      const isItemElliptical = Boolean(
-        item.data?.isEllipseEntity ||
-        item.data?.isEllipticalArcEntity ||
-        item.data?.entity?.type === 'ellipse' ||
-        item.data?.entity?.type === 'elliptical_arc'
-      );
-      const pts = isItemElliptical
-        ? intersectEllipseEllipse(p, fullEllipseProbe, item)
-        : intersectEllipseWithPath(p, fullEllipseProbe, item);
-
-      pts.forEach((pt) => {
-        if (pt.getDistance(rawPoint) <= snapRadius) {
-          results.push({ point: pt.clone(), type: 'intersection', entity: targetPaper, priority: 0 });
-        }
-      });
-    }
-    return results;
-  }
-
   onMouseDrag(event) {
     if (!this.activeGripEntity || !this.activeGripId || !this.gripStartPoint) {
       return false;
@@ -448,7 +396,7 @@ export class ParametricGripHandler {
       ? target.getFixedSnapPoints(this.activeGripId, dragOpts)
       : null;
     const intersectionSnaps = (target?.type === 'elliptical_arc' && isArcAngleGrip)
-      ? this._collectEllipticalArcExtensionIntersections(target, targetPaper, event.point)
+      ? collectEllipticalArcExtensionIntersections(this._getPaper(), this.service, this.runtime, target, targetPaper, event.point)
       : [];
     const customSnapPoints = [...(fixedSnaps || []), ...intersectionSnaps];
     const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
@@ -481,159 +429,15 @@ export class ParametricGripHandler {
       this._destGripMarker = null;
     }
 
-    if (isParametric && target.center) {
-      const rbColor = this.runtime.hud.resolveSelectionRubberBandColor();
-      const invalidColor = CAD_THEME.rubberBand?.invalidStrokeColor || '#ef4444';
-      const renderDestGripMarker = (pt, valid = true, style = 'square') => {
-        const p = this._getPaper();
-        const hudLayer = this.runtime?.hudLayer || this.runtime?.controlHandlesGroup;
-        if (!p || !hudLayer || !pt) return;
-        const zoom = p.view?.zoom || 1;
-        const cfg = CAD_THEME.handles || {};
-        const basePx = style === 'bezierHandle'
-          ? ((cfg.bezierHandleSizePx || 6.0) + 0.5)
-          : (cfg.anchorSizeSelectedPx || 7.5);
-        const side = basePx / zoom;
-        const strokeColor = valid ? (cfg.anchorStrokeSelected || '#ffff00') : invalidColor;
-        const marker = new p.Path.Rectangle({
-          point: [pt.x - side / 2, pt.y - side / 2],
-          size: [side, side],
-          fillColor: cfg.anchorFillSelected || '#10141D',
-          strokeColor,
-          strokeWidth: (cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom,
-          insert: false,
-          guide: true,
-          data: { isAuxiliary: true }
-        });
-        hudLayer.addChild(marker);
-        this._destGripMarker = marker;
-      };
-
-      if (target.type === 'image' && !isWholeParametricDrag) {
-        const rawGrips = target.getGrips();
-        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
-        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
-        const gripPt = activeGripDef?.point || targetPt;
-        if (!this._isDraggingEdge) {
-          renderDestGripMarker(gripPt, true, 'square');
-        }
-        this.runtime.hud.updateDragRubberBand(this.gripStartPoint, targetPt, { color: rbColor });
-        this.runtime.hud.updateFeedbackLabels(this.gripStartPoint, targetPt, {
-          color: rbColor,
-          force: true
-        });
-      } else
-      if (isWholeParametricDrag) {
-        const pivotStartPt = this.gripStartPoint;
-        this.runtime?.renderPivotMarker?.(targetPt);
-        this.runtime.hud.updateDragRubberBand(pivotStartPt, targetPt, { color: rbColor });
-        this.runtime.hud.updateFeedbackLabels(pivotStartPt, targetPt, {
-          primaryLabel: 'L',
-          color: rbColor,
-          force: true
-        });
-      } else if (target.type === 'circle') {
-        const rawGrips = target.getGrips();
-        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
-        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
-        const gripPt = activeGripDef?.point || targetPt;
-        const oppositeMap = { e: 'w', w: 'e', n: 's', s: 'n' };
-        const oppGripDef = isCtrl
-          ? (grips || []).find((g) => g.id === oppositeMap[this.activeGripId])
-          : null;
-        const fromPt = oppGripDef?.point || target.center;
-
-        renderDestGripMarker(gripPt, true);
-        this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: rbColor });
-        this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
-          primaryLabel: isCtrl ? 'D' : 'R',
-          primaryValue: isCtrl ? target.diameter : target.radius,
-          color: rbColor,
-          force: true
-        });
-      } else if (target.type === 'arc') {
-        const rawGrips = target.getGrips();
-        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
-        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
-        const gripPt = activeGripDef?.point || targetPt;
-        renderDestGripMarker(gripPt, true);
-        this.runtime.hud.updateDragRubberBand(target.center, gripPt, { color: rbColor });
-        this.runtime.hud.updateFeedbackLabels(target.center, gripPt, {
-          primaryLabel: 'R',
-          primaryValue: target.radius,
-          color: rbColor,
-          force: true
-        });
-      } else if (target.type === 'ellipse' || target.type === 'elliptical_arc') {
-        const rawGrips = target.getGrips();
-        const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
-        const activeGripDef = (grips || []).find((g) => g.id === this.activeGripId);
-
-        if (target.type === 'elliptical_arc' && (this.activeGripId === 'start' || this.activeGripId === 'end')) {
-          const isClosingToEllipse = Boolean(target._pendingCloseToEllipse);
-          const oppGripDef = (grips || []).find((g) => g.id === (this.activeGripId === 'start' ? 'end' : 'start'));
-          const gripPt = activeGripDef?.point || target.pointAtParametricAngle(this.activeGripId === 'start' ? target.startAngle : target.endAngle) || targetPt;
-          const displayPt = isClosingToEllipse ? (oppGripDef?.point || targetPt) : gripPt;
-          const currentAng = isClosingToEllipse
-            ? (this.activeGripId === 'start' ? target.endAngle : target.startAngle)
-            : (this.activeGripId === 'start' ? target.startAngle : target.endAngle);
-          renderDestGripMarker(displayPt, true, 'square');
-          this.runtime.hud.updateDragRubberBand(target.center, displayPt, { color: rbColor });
-          this.runtime.hud.updateFeedbackLabels(target.center, displayPt, {
-            primaryLabel: 'Áng',
-            primaryValue: currentAng,
-            secondaryText: isClosingToEllipse ? 'Barrido: 360.0° (Elipse)' : `Barrido: ${target.sweepAngle.toFixed(1)}°`,
-            color: rbColor,
-            hideAngle: false,
-            force: true
-          });
-        } else {
-        
-        const isFocalGrip = this.activeGripId === 'f1' || this.activeGripId === 'f2';
-        const isSolutionValid = target._isGripSolutionValid !== false;
-        const ellipseFeedbackColor = isSolutionValid ? rbColor : invalidColor;
-
-        if (isFocalGrip) {
-          const oppFocusId = this.activeGripId === 'f1' ? 'f2' : 'f1';
-          const oppFocusDef = (grips || []).find((g) => g.id === oppFocusId);
-          const fromPt = isShift ? target.center : (oppFocusDef?.point || target.center);
-          const gripPt = targetPt;
-          const focalSep = isShift ? (fromPt.getDistance(gripPt) * 2) : fromPt.getDistance(gripPt);
-          const axisVec = gripPt.subtract(fromPt);
-          let majorAngle = -axisVec.angle;
-          if (majorAngle < 0) majorAngle += 360;
-
-          renderDestGripMarker(gripPt, isSolutionValid, 'bezierHandle');
-          this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: ellipseFeedbackColor });
-          this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
-            primaryLabel: '2c',
-            primaryValue: focalSep,
-            secondaryText: `A: ${majorAngle.toFixed(1)}°`,
-            color: ellipseFeedbackColor,
-            hideAngle: false,
-            force: true
-          });
-        } else {
-
-          const gripPt = (isCtrl || isShift) ? (activeGripDef?.point || targetPt) : targetPt;
-          const oppositeMap = { e: 'w', w: 'e', n: 's', s: 'n' };
-          const oppGripDef = isCtrl
-            ? (grips || []).find((g) => g.id === oppositeMap[this.activeGripId])
-            : null;
-          const fromPt = oppGripDef?.point || target.center;
-          const isXAxis = this.activeGripId === 'e' || this.activeGripId === 'w';
-          const semiVal = isXAxis ? target.radiusX : target.radiusY;
-          renderDestGripMarker(gripPt, isSolutionValid, 'square');
-          this.runtime.hud.updateDragRubberBand(fromPt, gripPt, { color: ellipseFeedbackColor });
-          this.runtime.hud.updateFeedbackLabels(fromPt, gripPt, {
-            primaryLabel: isCtrl ? (isXAxis ? 'Dx' : 'Dy') : (isXAxis ? 'Rx' : 'Ry'),
-            primaryValue: isCtrl ? semiVal * 2 : semiVal,
-            color: ellipseFeedbackColor,
-            hideAngle: true,
-            force: true
-          });
-        }
-        }
+    if (isParametric && target.center && (!this._isDraggingEdge || target.type === 'image')) {
+      const feedback = updateGripDragFeedback(
+        this._getPaper(), this.runtime, target, this.activeGripId, targetPt, this.gripStartPoint,
+        isWholeParametricDrag, isCtrl, isShift, dragOpts
+      );
+      if (feedback?.point) {
+        this._destGripMarker = createDestGripMarker(
+          this._getPaper(), this.runtime, feedback.point, feedback.valid, feedback.style
+        );
       }
     }
 
@@ -645,162 +449,6 @@ export class ParametricGripHandler {
       paperInst.view.update();
     }
 
-    return true;
-  }
-
-  _tryConvertEllipticalArcToArc(target, initialState) {
-    if (!target || target.type !== 'elliptical_arc') return false;
-    const isCircleProportions =
-      target.focalDistance <= 1e-9 &&
-      Math.abs(target.radiusX - target.radiusY) <= 1e-9;
-    if (!target._pendingConvertToCircle && !isCircleProportions) return false;
-    if (target.focalDistance > 1e-9) return false;
-
-    const p = this._getPaper();
-    const oldPaper = target.paperItem;
-    if (!p || !oldPaper) return false;
-
-    const radius = (target.radiusX + target.radiusY) * 0.5;
-    const arcEntity = ArcEntity.create(target.center, radius, target.startAngle, target.endAngle, {
-      paper: p,
-      anticlockwise: target.anticlockwise,
-      isDynamic: oldPaper.data?.isDynamicStroke !== false,
-      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
-      layerId: oldPaper.data?.layerId
-    });
-    if (!arcEntity) return false;
-
-    const newPaper = arcEntity.paperItem;
-    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
-    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
-    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
-    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
-    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
-    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
-    arcEntity.name = this.runtime?.generateNextEntityName?.('Arco') || 'Arco';
-
-    if (initialState) {
-      target.applyTransformState(initialState);
-    }
-    const replaceCmd = new ReplaceEntityCommand(this.service, target, arcEntity);
-    this.service.executeCommand(replaceCmd);
-    return true;
-  }
-
-  _tryConvertEllipticalArcToArc(target, initialState) {
-    if (!target || target.type !== 'elliptical_arc') return false;
-    const isCircleProportions =
-      target.focalDistance <= 1e-9 &&
-      Math.abs(target.radiusX - target.radiusY) <= 1e-9;
-    if (!target._pendingConvertToCircle && !isCircleProportions) return false;
-    if (target.focalDistance > 1e-9) return false;
-
-    const p = this._getPaper();
-    const oldPaper = target.paperItem;
-    if (!p || !oldPaper) return false;
-
-    const radius = (target.radiusX + target.radiusY) * 0.5;
-    const rot = target.rotationAngle || 0;
-    const startAngle = target.startAngle + rot;
-    const endAngle = target.endAngle + rot;
-
-    const arcEntity = ArcEntity.create(target.center, radius, startAngle, endAngle, {
-      paper: p,
-      anticlockwise: target.anticlockwise,
-      isDynamic: oldPaper.data?.isDynamicStroke !== false,
-      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
-      layerId: oldPaper.data?.layerId
-    });
-    if (!arcEntity) return false;
-
-    const newPaper = arcEntity.paperItem;
-    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
-    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
-    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
-    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
-    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
-    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
-    arcEntity.name = this.runtime?.generateNextEntityName?.('Arco') || 'Arco';
-
-    if (initialState) {
-      target.applyTransformState(initialState);
-    }
-    const replaceCmd = new ReplaceEntityCommand(this.service, target, arcEntity);
-    this.service.executeCommand(replaceCmd);
-    return true;
-  }
-
-  _tryConvertEllipseToCircle(target, initialState) {
-    if (!target || target.type !== 'ellipse') return false;
-    if (target.focalDistance > 1e-3) return false;
-
-    const p = this._getPaper();
-    const oldPaper = target.paperItem;
-    if (!p || !oldPaper) return false;
-
-    const avgRadius = (target.radiusX + target.radiusY) * 0.5;
-    const circleEntity = CircleEntity.create(target.center, avgRadius, {
-      paper: p,
-      isDynamic: oldPaper.data?.isDynamicStroke !== false,
-      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
-      rotationAngle: target.rotationAngle,
-      layerId: oldPaper.data?.layerId
-    });
-    if (!circleEntity) return false;
-
-    const newPaper = circleEntity.paperItem;
-    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
-    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
-    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
-    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
-    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
-    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
-    circleEntity.name = this.runtime?.generateNextEntityName?.('Círculo') || 'Círculo';
-
-    if (initialState) {
-      target.applyTransformState(initialState);
-    }
-    const replaceCmd = new ReplaceEntityCommand(this.service, target, circleEntity);
-    this.service.executeCommand(replaceCmd);
-    return true;
-  }
-
-  _tryConvertEllipticalArcToEllipse(target, initialState) {
-    if (!target || target.type !== 'elliptical_arc') return false;
-    if (!target._pendingCloseToEllipse) return false;
-
-    const p = this._getPaper();
-    const oldPaper = target.paperItem;
-    if (!p || !oldPaper) return false;
-
-    const ellipseEntity = EllipseEntity.create(
-      target.center,
-      target.radiusX,
-      target.radiusY,
-      target.rotationAngle,
-      {
-        paper: p,
-        isDynamic: oldPaper.data?.isDynamicStroke !== false,
-        baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
-        layerId: oldPaper.data?.layerId
-      }
-    );
-    if (!ellipseEntity) return false;
-
-    const newPaper = ellipseEntity.paperItem;
-    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
-    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
-    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
-    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
-    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
-    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
-    ellipseEntity.name = this.runtime?.generateNextEntityName?.('Elipse') || 'Elipse';
-
-    if (initialState) {
-      target.applyTransformState(initialState);
-    }
-    const replaceCmd = new ReplaceEntityCommand(this.service, target, ellipseEntity);
-    this.service.executeCommand(replaceCmd);
     return true;
   }
 
@@ -864,9 +512,9 @@ export class ParametricGripHandler {
         : (controller?.getTransformState?.() || null);
 
       const convertedEntity =
-        this._tryConvertEllipseToCircle(target, initialState) ||
-        this._tryConvertEllipticalArcToArc(target, initialState) ||
-        this._tryConvertEllipticalArcToEllipse(target, initialState);
+        this.converter.tryConvertEllipseToCircle(target, initialState) ||
+        this.converter.tryConvertEllipticalArcToArc(target, initialState) ||
+        this.converter.tryConvertEllipticalArcToEllipse(target, initialState);
 
       if (!convertedEntity && initialState && finalState) {
         const cmd = new TransformEntityCommand(this.service, target, initialState, finalState);

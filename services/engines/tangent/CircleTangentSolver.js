@@ -8,18 +8,18 @@ import {
   resolveEllipseSpec,
   getNearestPointOnEllipseAnalytic,
   isPointOnEllipticalArc
-} from './OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
+} from '../osnap/OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from '../modify/CircleIntersectionMath.js';
 import {
   EPS,
   resolvePaperScope,
   collectPrimitives,
   computeLineExtension,
   projectClosestOnEllipseAnalytic
-} from './tangent/TangentPrimitives.js';
-import { AnalyticTtrSolver } from './tangent/AnalyticTtrSolver.js';
-import { CurveTtrSolver } from './tangent/CurveTtrSolver.js';
-import { ApolloniusTttSolver } from './tangent/ApolloniusTttSolver.js';
+} from './TangentPrimitives.js';
+import { AnalyticTtrSolver } from './AnalyticTtrSolver.js';
+import { CurveTtrSolver } from './CurveTtrSolver.js';
+import { ApolloniusTttSolver } from './ApolloniusTttSolver.js';
 
 export class CircleTangentSolver {
   static pickTangentTargetAt(cadService, point, tolerance, layerManager = null) {

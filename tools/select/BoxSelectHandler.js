@@ -3,7 +3,7 @@
  */
 
 import { CANVAS_LAYERS } from '../../config/cadConstants.js';
-import { curveIntersectsRect } from '../../services/engines/OsnapGeometryMath.js';
+import { curveIntersectsRect } from '../../services/engines/osnap/OsnapGeometryMath.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class BoxSelectHandler {

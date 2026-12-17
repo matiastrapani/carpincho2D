@@ -1,5 +1,5 @@
 /**
- * services/engines/OsnapPrimitiveSolvers.js - Solvers geométricos discretos para OSNAP
+ * services/engines/osnap/OsnapPrimitiveSolvers.js - Solvers geométricos discretos para OSNAP
  * (Círculos, Puntos y Contornos de Rasters) sin dependencias globales.
  */
 
@@ -8,7 +8,7 @@ import {
   isAngleOnArc,
   isPointOnArc,
   getArcKeyPoints
-} from './CircleIntersectionMath.js';
+} from '../modify/CircleIntersectionMath.js';
 
 const rasterContourCache = new WeakMap();
 const DEG_TO_RAD = Math.PI / 180;

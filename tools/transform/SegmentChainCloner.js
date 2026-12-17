@@ -116,6 +116,28 @@ export class SegmentChainCloner {
     const editingPaperSet = new Set(
       (this.service.editingEntities || []).map((e) => e?.paperItem || e).filter(Boolean)
     );
+
+    // Promover rectángulos en modo edición cuyas 4 esquinas estén seleccionadas a entidad completa
+    const selectedSegs = this.service.selectedSegments || [];
+    (this.service.editingEntities || []).forEach((rawEnt) => {
+      const paperItem = rawEnt?.paperItem || rawEnt;
+      if (!paperItem || fullPaperSet.has(paperItem)) return;
+      const domain = this.service._resolveDomainEntity(paperItem) || rawEnt;
+      if (domain?.type !== 'rectangle' || typeof domain.getSegmentCornerIndex !== 'function') return;
+      if (!this.selectionPhase._isEntityAllowed(domain)) return;
+
+      const cornersSelected = new Set();
+      selectedSegs.forEach((seg) => {
+        if (seg?.path !== paperItem) return;
+        const cIdx = domain.getSegmentCornerIndex(seg);
+        if (Number.isInteger(cIdx) && cIdx >= 0 && cIdx < 4) cornersSelected.add(cIdx);
+      });
+      if (cornersSelected.size === 4) {
+        rawEntities.push(domain);
+        entities.push(domain);
+        fullPaperSet.add(paperItem);
+      }
+    });
     const parametricGripTargets = [];
     const gripsByPaper = new Map();
     (this.service.selectedParametricGrips || []).forEach((entry) => {

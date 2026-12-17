@@ -14,7 +14,7 @@ import {
   buildArcExtensionPreviewGeometry,
   computeEllipticalArcExtensionByDistance,
   buildEllipticalArcExtensionPreviewGeometry
-} from '../../services/engines/ExtendMath.js';
+} from '../../services/engines/modify/ExtendMath.js';
 
 export class TrimPreviewController {
   constructor(tool) {

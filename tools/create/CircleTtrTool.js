@@ -3,7 +3,7 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CircleTangentSolver } from '../../services/engines/CircleTangentSolver.js';
+import { CircleTangentSolver } from '../../services/engines/tangent/CircleTangentSolver.js';
 import { TtrPreviewRenderer } from '../../services/renderers/TtrPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CircleTtrResolver } from './helpers/CircleTtrResolver.js';

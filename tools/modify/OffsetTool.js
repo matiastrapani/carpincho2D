@@ -8,12 +8,12 @@ import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
-import { resolveExtendPreviewStyle } from '../../services/engines/ExtendMath.js';
+import { resolveExtendPreviewStyle } from '../../services/engines/modify/ExtendMath.js';
 import {
   isOffsetSupportedEntity,
   computeOffsetGeometry,
   instantiateOffsetEntity
-} from '../../services/engines/OffsetEngine.js';
+} from '../../services/engines/modify/OffsetEngine.js';
 
 export class OffsetTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -33,6 +33,9 @@ export class OffsetTool extends BaseTool {
     this.joinType = 'miter';
     this.offsetCount = 0;
     this.redoCount = 0;
+    this.distanceMeasureStep = null; // null | 'p1' | 'p2'
+    this.distanceMeasurePt1 = null;
+    this.measureGuideLine = null;
 
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.offset.displayName,
@@ -50,7 +53,7 @@ export class OffsetTool extends BaseTool {
   }
 
   getCursorMode() {
-    return this.targetEntity ? 'draw' : 'pick';
+    return (this.targetEntity || this.distanceMeasureStep) ? 'draw' : 'pick';
   }
 
   onActivate() {
@@ -63,6 +66,7 @@ export class OffsetTool extends BaseTool {
     this._overrideDistance = null;
     this.offsetCount = 0;
     this.redoCount = 0;
+    this._clearDistanceMeasure();
 
     const selected = (this.service.selectedEntities || []).filter((ent) => this._isEntityEligible(ent));
     if (selected.length === 1) {
@@ -83,6 +87,19 @@ export class OffsetTool extends BaseTool {
     if (this.lastPreviewPath) {
       this.lastPreviewPath.remove();
       this.lastPreviewPath = null;
+    }
+    if (this.measureGuideLine) {
+      this.measureGuideLine.remove();
+      this.measureGuideLine = null;
+    }
+  }
+
+  _clearDistanceMeasure() {
+    this.distanceMeasureStep = null;
+    this.distanceMeasurePt1 = null;
+    if (this.measureGuideLine) {
+      this.measureGuideLine.remove();
+      this.measureGuideLine = null;
     }
   }
 
@@ -112,11 +129,17 @@ export class OffsetTool extends BaseTool {
 
   _getCurrentOptions() {
     const {
-      modeThrough, modeDistance, eraseOn, eraseOff, joinMiter, joinRound, undo, redo, finish
+      modeThrough, modeDistance, distanceByPoints, eraseOn, eraseOff, joinMiter, joinRound, undo, redo, finish
     } = CAD_CATALOG.tools.offset.options;
+
+    if (this.distanceMeasureStep) {
+      return [{ ...undo, active: false }];
+    }
+
     const modeOpt = this.mode === 'through' ? modeThrough : modeDistance;
     const options = [
       { ...modeOpt, active: true },
+      { ...distanceByPoints, active: false },
       { ...(this.eraseSource ? eraseOn : eraseOff), active: this.eraseSource },
       { ...(this.joinType === 'round' ? joinRound : joinMiter), active: true }
     ];
@@ -133,7 +156,11 @@ export class OffsetTool extends BaseTool {
     let instruction;
     let defaultValue = null;
 
-    if (this._needsDistanceInput()) {
+    if (this.distanceMeasureStep === 'p1') {
+      instruction = prompts.distancePoint1;
+    } else if (this.distanceMeasureStep === 'p2') {
+      instruction = prompts.distancePoint2;
+    } else if (this._needsDistanceInput()) {
       instruction = prompts.distanceInput(lastDist);
       defaultValue = lastDist;
     } else if (!this.targetEntity) {
@@ -353,11 +380,70 @@ export class OffsetTool extends BaseTool {
     this._announceStep();
   }
 
+  _beginDistanceMeasure() {
+    this.distanceMeasureStep = 'p1';
+    this.distanceMeasurePt1 = null;
+    this.clearPreviews();
+    this.runtime.hud.clear();
+    this.refreshCursorMode();
+    this._announceStep();
+    this.paper.view.update();
+  }
+
+  _resolveMeasurePoint(rawPoint, isShift = false) {
+    if (typeof this.runtime?.resolveConstrainedPoint !== 'function') {
+      return rawPoint;
+    }
+    if (this.distanceMeasureStep === 'p2' && this.distanceMeasurePt1) {
+      return this.runtime.resolveConstrainedPoint(rawPoint, {
+        fromPoint: this.distanceMeasurePt1,
+        isShift,
+        selectedPointsCoords: [this.distanceMeasurePt1]
+      });
+    }
+    return this.runtime.resolveConstrainedPoint(rawPoint, { isShift });
+  }
+
+  _advanceDistanceMeasure(pt) {
+    const { logs } = CAD_CATALOG.tools.offset;
+    if (this.distanceMeasureStep === 'p1') {
+      this.distanceMeasurePt1 = pt.clone();
+      this.distanceMeasureStep = 'p2';
+      this._announceStep();
+      this.paper.view.update();
+      return;
+    }
+
+    const dist = this.distanceMeasurePt1 ? this.distanceMeasurePt1.getDistance(pt) : 0;
+    if (!Number.isFinite(dist) || dist <= 0.001) {
+      this.logTagged(logs.invalidDistance);
+      return;
+    }
+
+    this.offsetDistance = dist;
+    if (this.targetEntity && this.mode === 'through') {
+      this._overrideDistance = dist;
+    }
+    this._clearDistanceMeasure();
+    this.logTagged(logs.distanceSet({ distance: this._formatDistance(dist) }));
+    this.refreshCursorMode();
+    this._announceStep();
+    this._refreshPreviewFromMouse();
+    this.paper.view.update();
+  }
+
   onMouseDown(event) {
     if (event?.event && event.event.button !== 0) return;
     if (event?.point) {
       this.lastCursorPoint = event.point.clone();
       this.runtime.lastMousePoint = event.point.clone();
+    }
+
+    if (this.distanceMeasureStep) {
+      const isShift = Boolean(event?.event?.shiftKey);
+      const pt = this._resolveMeasurePoint(event.point, isShift);
+      this._advanceDistanceMeasure(pt);
+      return;
     }
 
     if (this.targetEntity && !this._needsDistanceInput()) {
@@ -382,6 +468,25 @@ export class OffsetTool extends BaseTool {
     if (!event?.point) return;
     this.lastCursorPoint = event.point.clone();
     this.runtime.lastMousePoint = event.point.clone();
+
+    if (this.distanceMeasureStep) {
+      const isShift = Boolean(event?.event?.shiftKey);
+      this.runtime.hud.clear();
+      const pt = this._resolveMeasurePoint(event.point, isShift);
+      this.runtime.hud.updateHUD(pt);
+      if (this.distanceMeasureStep === 'p2' && this.distanceMeasurePt1) {
+        const dist = this.distanceMeasurePt1.getDistance(pt);
+        this.measureGuideLine = this.syncLineGuide(this.measureGuideLine, this.distanceMeasurePt1, pt, {
+          valid: dist > 0.001
+        });
+        this.runtime.hud.updateFeedbackLabels(this.distanceMeasurePt1, pt, {
+          primaryLabel: 'D',
+          primaryValue: dist
+        });
+      }
+      this.paper.view.update();
+      return;
+    }
 
     if (!this.targetEntity || this._needsDistanceInput()) {
       if (this.selectionHandler.isMenuOpen()) return;
@@ -435,8 +540,8 @@ export class OffsetTool extends BaseTool {
 
     const { handled, parsed } = this._parsePointInput(rawInput, {
       options: this._getCurrentOptions(),
-      referencePoint: this.lastCursorPoint,
-      numberAsDistance: false,
+      referencePoint: this.distanceMeasureStep === 'p2' ? this.distanceMeasurePt1 : this.lastCursorPoint,
+      numberAsDistance: this.distanceMeasureStep === 'p2',
       acceptDefault: Boolean(this.targetEntity && this.offsetDistance > 0),
       logs
     });
@@ -453,6 +558,8 @@ export class OffsetTool extends BaseTool {
         this.refreshCursorMode();
         this._announceStep();
         this._refreshPreviewFromMouse();
+      } else if (this._isOption(parsed, options.distanceByPoints)) {
+        this._beginDistanceMeasure();
       } else if (this._isOption(parsed, options.eraseOn) || this._isOption(parsed, options.eraseOff)) {
         this.eraseSource = !this.eraseSource;
         this.logTagged(logs.eraseModeChanged({ enabled: this.eraseSource }));
@@ -473,6 +580,22 @@ export class OffsetTool extends BaseTool {
     }
 
     if (parsed.type === 'NUMBER') {
+      if (this.distanceMeasureStep) {
+        if (!Number.isFinite(parsed.value) || parsed.value <= 0.001) {
+          this.logTagged(logs.invalidDistance);
+          return true;
+        }
+        this.offsetDistance = parsed.value;
+        if (this.targetEntity && this.mode === 'through') {
+          this._overrideDistance = parsed.value;
+        }
+        this._clearDistanceMeasure();
+        this.logTagged(logs.distanceSet({ distance: this._formatDistance(parsed.value) }));
+        this.refreshCursorMode();
+        this._announceStep();
+        this._refreshPreviewFromMouse();
+        return true;
+      }
       if (!Number.isFinite(parsed.value) || parsed.value <= 0.001) {
         this.logTagged(logs.invalidDistance);
         return true;
@@ -485,6 +608,11 @@ export class OffsetTool extends BaseTool {
       this.refreshCursorMode();
       this._announceStep();
       this._refreshPreviewFromMouse();
+      return true;
+    }
+
+    if (parsed.type === 'POINT' && this.distanceMeasureStep) {
+      this._advanceDistanceMeasure(parsed.point);
       return true;
     }
 
@@ -523,6 +651,13 @@ export class OffsetTool extends BaseTool {
       return true;
     }
     if (key === 'Escape') {
+      if (this.distanceMeasureStep) {
+        this._clearDistanceMeasure();
+        this.logTagged(CAD_CATALOG.tools.offset.logs.distanceMeasureCancelled);
+        this.refreshCursorMode();
+        this._announceStep();
+        return true;
+      }
       if (this.targetEntity) {
         this.cancel();
         this.logTagged(CAD_CATALOG.tools.offset.logs.cancelled);
@@ -542,6 +677,13 @@ export class OffsetTool extends BaseTool {
       this.selectionHandler.closeMenu();
       return true;
     }
+    if (this.distanceMeasureStep) {
+      this._clearDistanceMeasure();
+      this.logTagged(CAD_CATALOG.tools.offset.logs.distanceMeasureCancelled);
+      this.refreshCursorMode();
+      this._announceStep();
+      return true;
+    }
     if (this.targetEntity && this.offsetDistance > 0 && this._applyRepeatedDistanceAtCursor()) {
       return true;
     }
@@ -557,6 +699,13 @@ export class OffsetTool extends BaseTool {
 
   onUndo() {
     const { logs } = CAD_CATALOG.tools.offset;
+    if (this.distanceMeasureStep) {
+      this._clearDistanceMeasure();
+      this.logTagged(logs.distanceMeasureCancelled);
+      this.refreshCursorMode();
+      this._announceStep();
+      return true;
+    }
     if (this.targetEntity) {
       this.cancel();
       this.logTagged(logs.cancelled);
@@ -596,6 +745,7 @@ export class OffsetTool extends BaseTool {
   cancel() {
     this.selectionHandler.reset();
     this.clearPreviews();
+    this._clearDistanceMeasure();
     this.targetEntity = null;
     this.pendingOffset = null;
     this.pendingLastOffset = null;

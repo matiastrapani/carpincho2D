@@ -11,12 +11,12 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
-import { resolveExtendPreviewStyle } from '../../services/engines/ExtendMath.js';
+import { resolveExtendPreviewStyle } from '../../services/engines/modify/ExtendMath.js';
 import {
   isClosedEntity,
   isConnectableEntity,
   solveConnectOperation
-} from '../../services/engines/ConnectEngine.js';
+} from '../../services/engines/modify/ConnectEngine.js';
 
 export class ConnectTool extends BaseTool {
   constructor(cadService, cadRuntime) {

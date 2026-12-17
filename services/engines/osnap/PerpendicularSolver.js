@@ -1,23 +1,23 @@
 /**
- * services/engines/TangentSolver.js - Resolución dinámica de tangencia
- * Despacho analítico exacto para primitivas circulares y numérico continuo para tramos curvos.
+ * services/engines/osnap/PerpendicularSolver.js - Resolución dinámica de líneas perpendiculares
+ * Soporta primitivas circulares, segmentos rectos, polilíneas, rectángulos y curvas Bézier/Spline.
  */
 
-import { ConstraintSolverBase, TWO_PI, GEOM_EPS } from './ConstraintSolverBase.js';
+import { ConstraintSolverBase, TWO_PI, GEOM_EPS } from '../ConstraintSolverBase.js';
 import {
   getCircleRadius,
   resolveEllipseSpec,
   getNearestPointOnEllipseAnalytic,
   isAngleOnEllipticalArc
 } from './OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter, isPointOnArc } from './CircleIntersectionMath.js';
-import { getCurveOffsetAtTime } from './TangentMath.js';
+import { resolveCircleCenter, isPointOnArc } from '../modify/CircleIntersectionMath.js';
+import { getCurveOffsetAtTime, shortestAngleDiff } from './TangentMath.js';
 
-export class TangentSolver extends ConstraintSolverBase {
-  static pickCurvedTargetAt(cadService, point, tolerance, layerManager = null) {
+export class PerpendicularSolver extends ConstraintSolverBase {
+  static pickTargetAt(cadService, point, tolerance, layerManager = null) {
     return this._pickConstrainedTargetAt(cadService, point, tolerance, layerManager, {
-      allowLinear: false,
-      onlyCurvedSegments: true
+      allowLinear: true,
+      onlyCurvedSegments: false
     });
   }
 
@@ -31,14 +31,13 @@ export class TangentSolver extends ConstraintSolverBase {
       if (!center || radius <= 0) return null;
       const vec = rawPoint.subtract(center);
       const angle = vec.length > 1e-9 ? Math.atan2(vec.y, vec.x) : 0;
-      const radial = new paperLib.Point(Math.cos(angle), Math.sin(angle));
-      const pt = center.add(radial.multiply(radius));
+      const normal = new paperLib.Point(Math.cos(angle), Math.sin(angle));
+      const pt = center.add(normal.multiply(radius));
       if (!isPointOnArc(entity, pt)) return null;
-      const tan = new paperLib.Point(-radial.y, radial.x);
       return {
         point: pt,
-        tangent: tan,
-        directions: [tan],
+        normal,
+        directions: [normal],
         angle,
         offset: null
       };
@@ -53,13 +52,13 @@ export class TangentSolver extends ConstraintSolverBase {
       const lx = dx * spec.cos + dy * spec.sin;
       const ly = -dx * spec.sin + dy * spec.cos;
       const angle = Math.atan2(ly / spec.ry, lx / spec.rx);
-      const txLocal = -spec.rx * Math.sin(angle);
-      const tyLocal = spec.ry * Math.cos(angle);
-      const tan = new paperLib.Point(txLocal * spec.cos - tyLocal * spec.sin, txLocal * spec.sin + tyLocal * spec.cos).normalize();
+      const nxLocal = spec.ry * Math.cos(angle);
+      const nyLocal = spec.rx * Math.sin(angle);
+      const normal = new paperLib.Point(nxLocal * spec.cos - nyLocal * spec.sin, nxLocal * spec.sin + nyLocal * spec.cos).normalize();
       return {
         point: pt,
-        tangent: tan,
-        directions: [tan],
+        normal,
+        directions: [normal],
         angle,
         offset: null
       };
@@ -69,13 +68,13 @@ export class TangentSolver extends ConstraintSolverBase {
     const hits = [];
     let bestDist = Infinity;
 
-    const recordHit = (pt, dist, uTan, offset) => {
-      if (!pt || !uTan || dist > 1e-2) return;
+    const recordHit = (pt, dist, uNorm, offset) => {
+      if (!pt || !uNorm || dist > 1e-2) return;
       if (dist < bestDist) bestDist = dist;
       hits.push({
         dist,
         point: pt.clone(),
-        tangent: uTan,
+        normal: uNorm,
         offset
       });
     };
@@ -88,11 +87,11 @@ export class TangentSolver extends ConstraintSolverBase {
         if (!endPt) continue;
         const endDist = endPt.getDistance(rawPoint);
         if (endDist <= 1e-2) {
-          const uTan = this._safeUnitTangent(entry.curve, endT, paperLib);
+          const uNorm = this._safeUnitNormal(entry.curve, endT, paperLib);
           recordHit(
             endPt,
             endDist,
-            uTan,
+            uNorm,
             entry.startOffset + (endT === 0 ? 0 : entry.length)
           );
           matchedEndpoint = true;
@@ -104,11 +103,11 @@ export class TangentSolver extends ConstraintSolverBase {
         if (loc?.point) {
           const dist = loc.point.getDistance(rawPoint);
           const t = loc.time ?? loc.parameter ?? 0;
-          const uTan = this._safeUnitTangent(entry.curve, t, paperLib);
+          const uNorm = this._safeUnitNormal(entry.curve, t, paperLib);
           recordHit(
             loc.point,
             dist,
-            uTan,
+            uNorm,
             entry.startOffset + getCurveOffsetAtTime(entry.curve, t, entry.length)
           );
         }
@@ -119,15 +118,15 @@ export class TangentSolver extends ConstraintSolverBase {
     const nearHits = hits.filter((h) => h.dist <= bestDist + 1e-3);
     const directions = [];
     for (const h of nearHits) {
-      const dup = directions.some((d) => Math.abs(d.dot(h.tangent)) > 0.998);
-      if (!dup) directions.push(h.tangent);
+      const dup = directions.some((d) => Math.abs(d.dot(h.normal)) > 0.998);
+      if (!dup) directions.push(h.normal);
     }
     if (!directions.length) return null;
 
     const primary = nearHits[0];
     return {
       point: primary.point,
-      tangent: directions[0],
+      normal: directions[0],
       directions,
       angle: null,
       offset: primary.offset
@@ -135,42 +134,36 @@ export class TangentSolver extends ConstraintSolverBase {
   }
 
   static lockAnchorOnTracker(tracker, anchorData) {
-    this._lockAnchorWithKey(tracker, anchorData, 'tangent');
+    this._lockAnchorWithKey(tracker, anchorData, 'normal');
   }
 
   static solveAllSteps(tracker, targetPoint, { commit = true, cycleNext = false, cycleDirection = 0 } = {}) {
     if (!tracker?.entity || !targetPoint) return null;
     const dir = cycleDirection !== 0 ? cycleDirection : (cycleNext ? 1 : 0);
-
     if (tracker.kind === 'circle' || tracker.entity.data?.isCircleEntity || tracker.entity.data?.isArcEntity) {
-      return this._solveCircleAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
+      return this._solveCircleAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
-
     if (tracker.kind === 'ellipse' || tracker.entity.data?.isEllipseEntity || tracker.entity.data?.entity?.type === 'ellipse' || tracker.entity.data?.isEllipticalArcEntity || tracker.entity.data?.entity?.type === 'elliptical_arc') {
-      return this._solveEllipseAnalyticAll(tracker, targetPoint, { commit, cycleDirection: dir });
+      return this._solveEllipseAll(tracker, targetPoint, { commit, cycleDirection: dir });
     }
-
-    return this._solvePathNumericAll(tracker, targetPoint, { commit, cycleDirection: dir });
+    return this._solvePathAll(tracker, targetPoint, { commit, cycleDirection: dir });
   }
 
-  static _solveCircleAnalyticAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
+  static _solveCircleAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
     const circle = tracker.entity;
     const center = resolveCircleCenter(circle);
     const radius = getCircleRadius(circle);
     if (!center || radius <= 0) return null;
-
     const dx = targetPoint.x - center.x;
     const dy = targetPoint.y - center.y;
     const dist = Math.hypot(dx, dy);
 
-    if (dist <= radius + GEOM_EPS) return null;
+    if (dist <= GEOM_EPS || radius <= 0) return null;
 
     const paperLib = this._resolvePaper(circle);
-    const alpha = Math.acos(Math.min(1, radius / dist));
     const baseAngle = Math.atan2(dy, dx);
-    const ordered = [baseAngle - alpha, baseAngle + alpha]
+    const ordered = [baseAngle, baseAngle + Math.PI]
       .map((a) => ((a % TWO_PI) + TWO_PI) % TWO_PI)
-      .sort((a, b) => a - b)
       .map((angle) => ({
         angle,
         point: new paperLib.Point(
@@ -183,7 +176,7 @@ export class TangentSolver extends ConstraintSolverBase {
     return this._selectAngleCandidate(tracker, ordered, { commit, cycleDirection });
   }
 
-  static _solveEllipseAnalyticAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
+  static _solveEllipseAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
     const ellipse = tracker.entity;
     const paperLib = this._resolvePaper(ellipse);
     const spec = resolveEllipseSpec(paperLib, ellipse);
@@ -195,18 +188,38 @@ export class TangentSolver extends ConstraintSolverBase {
     const x0 = dx * cos + dy * sin;
     const y0 = -dx * sin + dy * cos;
 
-    const a = x0 / rx;
-    const b = y0 / ry;
-    const normSq = a * a + b * b;
-    if (normSq <= 1 + GEOM_EPS) return null;
+    const diffSq = rx * rx - ry * ry;
+    const f = (t) => diffSq * Math.cos(t) * Math.sin(t) - rx * x0 * Math.sin(t) + ry * y0 * Math.cos(t);
+    const df = (t) => diffSq * (Math.cos(t) * Math.cos(t) - Math.sin(t) * Math.sin(t)) - rx * x0 * Math.cos(t) - ry * y0 * Math.sin(t);
 
-    const norm = Math.sqrt(normSq);
-    const baseAngle = Math.atan2(b, a);
-    const alpha = Math.acos(Math.min(1, 1 / norm));
+    const roots = [];
+    const steps = 64;
+    let prevT = 0;
+    let prevVal = f(0);
 
-    const ordered = [baseAngle - alpha, baseAngle + alpha]
-      .map((ang) => ((ang % TWO_PI) + TWO_PI) % TWO_PI)
-      .sort((u, v) => u - v)
+    for (let i = 1; i <= steps; i++) {
+      const currT = (i / steps) * TWO_PI;
+      const currVal = f(currT);
+      if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+        let t = (prevT + currT) * 0.5;
+        for (let iter = 0; iter < 12; iter++) {
+          const dVal = df(t);
+          if (Math.abs(dVal) < 1e-12) break;
+          const step = f(t) / dVal;
+          t -= step;
+          if (Math.abs(step) < 1e-9) break;
+        }
+        const normT = ((t % TWO_PI) + TWO_PI) % TWO_PI;
+        if (!roots.some((r) => shortestAngleDiff(r, normT) < 1e-4)) {
+          roots.push(normT);
+        }
+      }
+      prevT = currT;
+      prevVal = currVal;
+    }
+
+    const ordered = roots
+      .sort((a, b) => a - b)
       .filter((angle) => isAngleOnEllipticalArc(spec, angle))
       .map((angle) => {
         const ex = rx * Math.cos(angle);
@@ -215,7 +228,8 @@ export class TangentSolver extends ConstraintSolverBase {
           angle,
           point: new paperLib.Point(center.x + ex * cos - ey * sin, center.y + ex * sin + ey * cos)
         };
-      });
+      })
+      .filter((cand) => cand.point.getDistance(targetPoint) > 1e-4);
 
     return this._selectAngleCandidate(tracker, ordered, { commit, cycleDirection });
   }
@@ -230,13 +244,11 @@ export class TangentSolver extends ConstraintSolverBase {
     const dist = Math.hypot(dx, dy);
     if (dist < GEOM_EPS) return NaN;
 
-    const nx = -uTan.y;
-    const ny = uTan.x;
-    return (dx * nx + dy * ny) / dist;
+    return (dx * uTan.x + dy * uTan.y) / dist;
   }
 
-  static _solvePathNumericAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
-    const { curves, totalLength, closed } = this._collectSegments(tracker.entity, { onlyCurved: true });
+  static _solvePathAll(tracker, targetPoint, { commit = true, cycleDirection = 0 } = {}) {
+    const { curves, totalLength, closed } = this._collectSegments(tracker.entity, { onlyCurved: false });
     if (!curves.length) return null;
 
     const paperLib = this._resolvePaper(tracker.entity);
@@ -250,6 +262,23 @@ export class TangentSolver extends ConstraintSolverBase {
     };
 
     for (const entry of curves) {
+      const { curve, startOffset, length } = entry;
+
+      if (curve.isLinear()) {
+        const p1 = curve.point1;
+        const p2 = curve.point2;
+        const segVec = p2.subtract(p1);
+        const lenSq = segVec.x * segVec.x + segVec.y * segVec.y;
+        if (lenSq <= GEOM_EPS) continue;
+
+        const t = targetPoint.subtract(p1).dot(segVec) / lenSq;
+        if (t >= -1e-5 && t <= 1 + 1e-5) {
+          const clampedT = Math.max(0, Math.min(1, t));
+          pushUnique(p1.add(segVec.multiply(clampedT)), startOffset + length * clampedT);
+        }
+        continue;
+      }
+
       this._sampleCurveRoots(entry, targetPoint, paperLib, pushUnique);
     }
 

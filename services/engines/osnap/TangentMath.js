@@ -1,5 +1,5 @@
 /**
- * services/engines/TangentMath.js - Helpers geométricos puros para cálculo de tangencia.
+ * services/engines/osnap/TangentMath.js - Helpers geométricos puros para cálculo de tangencia.
  */
 
 const TWO_PI = Math.PI * 2;

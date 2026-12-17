@@ -5,7 +5,7 @@
 
 import { BaseEntity } from './BaseEntity.js';
 import { CAD_THEME } from '../config/cadTheme.js';
-import { integrateEllipticArcLength } from '../services/engines/OsnapPrimitiveSolvers.js';
+import { integrateEllipticArcLength } from '../services/engines/osnap/OsnapPrimitiveSolvers.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;

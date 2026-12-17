@@ -13,9 +13,9 @@ import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
-import { isClosedEntity } from '../../services/engines/ConnectEngine.js';
-import { resolveExtendPreviewStyle } from '../../services/engines/ExtendMath.js';
-import { buildSubPathSegmentsBetweenPoints } from '../../services/engines/ChamferEngine.js';
+import { isClosedEntity } from '../../services/engines/modify/ConnectEngine.js';
+import { resolveExtendPreviewStyle } from '../../services/engines/modify/ExtendMath.js';
+import { buildSubPathSegmentsBetweenPoints } from '../../services/engines/modify/ChamferEngine.js';
 
 export class ChamferPreviewController {
   constructor(tool) {

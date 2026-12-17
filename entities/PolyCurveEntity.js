@@ -256,6 +256,19 @@ export class PolyCurveEntity extends BaseEntity {
         } else {
           domainEntity = PolylineEntity.create(segs.map((s) => s.point), baseOpts);
         }
+      } else if (
+        sub.domainType === 'arc' &&
+        sub.params?.center &&
+        Number.isFinite(sub.params?.radius)
+      ) {
+        const c = clonePointLike(p, sub.params.center);
+        domainEntity = ArcEntity.create(
+          c,
+          sub.params.radius,
+          sub.params.startAngle ?? 0,
+          sub.params.endAngle ?? 90,
+          { ...baseOpts, anticlockwise: Boolean(sub.params.anticlockwise) }
+        );
       } else if (sub.domainType === 'arc' && segs.length >= 2) {
         const pStart = segs[0].point;
         const pEnd = segs[segs.length - 1].point;
@@ -352,6 +365,87 @@ export class PolyCurveEntity extends BaseEntity {
     }
     super.cancelTransform();
     this._initialSegmentsSnapshot = null;
+  }
+
+  getOsnapCandidates({
+    snapFilters,
+    draggedPath = null,
+    ignoreEntities = [],
+    isSelfPoint = () => false,
+    mousePoint,
+    snapRadius
+  }) {
+    const path = this.paperItem;
+    if (!path || !snapFilters?.center) return [];
+    if (draggedPath && path === draggedPath) return [];
+    if (Array.isArray(ignoreEntities) && ignoreEntities.some((ig) => (ig?.paperItem || ig) === path)) {
+      return [];
+    }
+
+    const p = this.paper;
+    if (!p || !mousePoint) return [];
+
+    const candidates = [];
+    for (const sub of this.subCurves) {
+      const params = sub?.params || {};
+      if ((sub?.domainType === 'arc' || sub?.domainType === 'elliptical_arc') && params.center) {
+        const arcCenter = clonePointLike(p, params.center);
+        if (!arcCenter || isSelfPoint(arcCenter)) continue;
+        const distToCenter = arcCenter.getDistance(mousePoint);
+        if (distToCenter <= snapRadius) {
+          candidates.push({ point: arcCenter, type: 'center', entity: path, dist: distToCenter, priority: 0 });
+        } else {
+          const segs = this._extractSubCurveSegments(sub);
+          if (segs.length >= 2) {
+            const tempPath = new p.Path({
+              segments: segs.map((s) => new p.Segment(s.point, s.handleIn, s.handleOut)),
+              insert: false
+            });
+            const nearPt = tempPath.getNearestPoint(mousePoint);
+            tempPath.remove();
+            const distToArc = nearPt ? nearPt.getDistance(mousePoint) : Infinity;
+            if (distToArc <= snapRadius) {
+              candidates.push({ point: arcCenter, type: 'center', entity: path, dist: distToArc, priority: 3 });
+            }
+          }
+        }
+      }
+    }
+
+    return candidates;
+  }
+
+  getAnalyticSubPrimitives(paperLib = null, { onlyCurved = false } = {}) {
+    const p = paperLib || this.paper;
+    if (!p || !this.paperItem) return [];
+    const DEG_TO_RAD = Math.PI / 180;
+    const out = [];
+
+    for (const sub of this.subCurves) {
+      const params = sub?.params || {};
+      if (sub?.domainType === 'arc' && params.center && Number.isFinite(params.radius)) {
+        out.push({
+          kind: 'arc',
+          isClosed: false,
+          center: clonePointLike(p, params.center),
+          radius: params.radius,
+          startRad: (params.startAngle ?? 0) * DEG_TO_RAD,
+          endRad: (params.endAngle ?? 90) * DEG_TO_RAD,
+          anticlockwise: Boolean(params.anticlockwise),
+          sourceItem: this.paperItem
+        });
+      } else if (sub?.domainType === 'line' && !onlyCurved) {
+        const segs = this._extractSubCurveSegments(sub);
+        for (let i = 0; i < segs.length - 1; i++) {
+          out.push({
+            kind: 'line',
+            p1: segs[i].point,
+            p2: segs[i + 1].point
+          });
+        }
+      }
+    }
+    return out;
   }
 
   toPolyCurveSubCurves() {

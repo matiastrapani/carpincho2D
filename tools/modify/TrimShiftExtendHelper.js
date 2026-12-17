@@ -18,7 +18,7 @@ import {
   createClosedEllipseFromArc,
   computeExtendEntityIntersections,
   applyBezierExtension
-} from '../../services/engines/ExtendMath.js';
+} from '../../services/engines/modify/ExtendMath.js';
 
 export function resolveTrimShiftExtendCandidate(paper, service, entityOrItem, cursorPoint, isEntitySelectableFn) {
   const targetPath = BaseEntity.toPaperItem(entityOrItem);

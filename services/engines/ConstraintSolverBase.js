@@ -3,9 +3,9 @@
  */
 
 import { BaseEntity } from '../../entities/BaseEntity.js';
-import { getCircleRadius, resolveEllipseSpec, getNearestPointOnEllipseAnalytic } from './OsnapPrimitiveSolvers.js';
-import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './CircleIntersectionMath.js';
-import { getCurveOffsetAtTime, isTrulyCurved, shortestAngleDiff } from './TangentMath.js';
+import { getCircleRadius, resolveEllipseSpec, getNearestPointOnEllipseAnalytic } from './osnap/OsnapPrimitiveSolvers.js';
+import { resolveCircleCenter, isPointOnArc, getArcKeyPoints } from './modify/CircleIntersectionMath.js';
+import { getCurveOffsetAtTime, isTrulyCurved, shortestAngleDiff } from './osnap/TangentMath.js';
 
 export const TWO_PI = Math.PI * 2;
 export const GEOM_EPS = 1e-6;

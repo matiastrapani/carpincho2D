@@ -4,9 +4,9 @@
  * en la herramienta Conectar (Connect) sin mutar el estado hasta el commit.
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
-import { ArcEntity } from '../../entities/ArcEntity.js';
-import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
+import { ArcEntity } from '../../../entities/ArcEntity.js';
+import { EllipticalArcEntity } from '../../../entities/EllipticalArcEntity.js';
 import {
   computeExtendInfo,
   computeArcExtendInfo,

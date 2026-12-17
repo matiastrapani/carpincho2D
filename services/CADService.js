@@ -3,7 +3,7 @@
  */
 
 import { CommandHistory } from './CommandHistory.js';
-import { OsnapEngine } from './engines/OsnapEngine.js';
+import { OsnapEngine } from './engines/osnap/OsnapEngine.js';
 import { GeometryEngine } from './engines/GeometryEngine.js';
 import { SelectionManager } from './SelectionManager.js';
 import { EntityFactory } from './EntityFactory.js';

@@ -3,6 +3,11 @@
  * Lector único de entradas de consola para herramientas CAD.
  */
 
+import {
+  evaluateMathExpression,
+  isMathExpressionCandidate
+} from './MathExpressionEvaluator.js';
+
 export class CommandInputParser {
   static normalize(text) {
     return String(text || '')
@@ -35,7 +40,10 @@ export class CommandInputParser {
     for (const opt of options) {
       const normKey = this.normalize(opt.key);
       const normLabel = this.normalize(opt.label);
-      if (normalized === normKey || normalized === normLabel) {
+      const normAliases = Array.isArray(opt.aliases)
+        ? opt.aliases.map((a) => this.normalize(a)).filter(Boolean)
+        : [];
+      if (normalized === normKey || normalized === normLabel || normAliases.includes(normalized)) {
         return { type: 'OPTION', key: opt.key, option: opt };
       }
     }
@@ -49,9 +57,9 @@ export class CommandInputParser {
         };
       }
       const [distPart, anglePart] = trimmed.slice(1).split('<');
-      const dist = parseFloat(distPart);
-      const angleDeg = parseFloat(anglePart);
-      if (Number.isNaN(dist) || Number.isNaN(angleDeg)) {
+      const dist = evaluateMathExpression(distPart);
+      const angleDeg = evaluateMathExpression(anglePart);
+      if (dist === null || angleDeg === null) {
         return {
           type: 'ERROR',
           message: 'Formato polar inválido. Use @distancia<ángulo (ej: @50<45).'
@@ -83,9 +91,9 @@ export class CommandInputParser {
         };
       }
 
-      const x = parseFloat(parts[0]);
-      const rawY = parseFloat(parts[1]);
-      if (Number.isNaN(x) || Number.isNaN(rawY)) {
+      const x = evaluateMathExpression(parts[0]);
+      const rawY = evaluateMathExpression(parts[1]);
+      if (x === null || rawY === null) {
         return {
           type: 'ERROR',
           message: 'Las coordenadas deben ser valores numéricos (ej: 100,50).'
@@ -119,11 +127,14 @@ export class CommandInputParser {
     }
 
     // 5. Valor numérico puro (distancia, radio, cantidad)
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed)) {
-      return {
-        type: 'NUMBER',
-        value: parseFloat(trimmed)
-      };
+    if (isMathExpressionCandidate(trimmed)) {
+      const value = evaluateMathExpression(trimmed);
+      if (value !== null) {
+        return {
+          type: 'NUMBER',
+          value
+        };
+      }
     }
 
     // 6. Texto no reconocido por la herramienta (posible comando global)

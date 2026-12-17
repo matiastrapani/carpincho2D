@@ -4,8 +4,8 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { AddLineCommand } from '../../services/commands/cadCommands.js';
-import { TangentSolver } from '../../services/engines/TangentSolver.js';
-import { BitangentSolver } from '../../services/engines/BitangentSolver.js';
+import { TangentSolver } from '../../services/engines/osnap/TangentSolver.js';
+import { BitangentSolver } from '../../services/engines/osnap/BitangentSolver.js';
 import { ConstraintPreviewRenderer } from '../../services/renderers/ConstraintPreviewRenderer.js';
 import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
@@ -120,11 +120,7 @@ export class BitangentLineTool extends BaseTool {
     // 1. Prioridad a bitangencia cuando el cursor está sobre una segunda curva con solución válida
     const tol = 14 / (this.paper.view?.zoom || 1);
     const secondHit = TangentSolver.pickCurvedTargetAt(this.service, rawPt, tol, this.runtime.layerManager);
-    const isSameCurveEntity = Boolean(
-      secondHit?.entity &&
-      this._resolvePaperItem(secondHit.entity) === this._resolvePaperItem(tracker.entity)
-    );
-    if (secondHit?.entity && !isSameCurveEntity) {
+    if (secondHit?.entity) {
       const targetChanged = this.lastBitangentTarget !== secondHit.entity;
       if (targetChanged) {
         this.lastBitangentTarget = secondHit.entity;

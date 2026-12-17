@@ -1,5 +1,5 @@
 /**
- * services/engines/OsnapCurveExtrema.js - Cálculo de cuadrantes (extremos en X/Y) sobre curvas Bézier
+ * services/engines/osnap/OsnapCurveExtrema.js - Cálculo de cuadrantes (extremos en X/Y) sobre curvas Bézier
  */
 
 const GEOM_EPSILON = 1e-6;

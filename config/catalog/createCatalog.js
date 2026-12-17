@@ -320,7 +320,7 @@ export const CREATE_CATALOG = {
       threePtMode: { key: '3', label: '3Puntos' },
       diameter: { key: 'D', label: 'Diámetro' },
       radius: { key: 'R', label: 'Radio' },
-      undo: { key: 'D', label: 'Deshacer' }
+      undo: { key: 'Z', label: 'Deshacer' }
     },
     logs: {
       created: ({ name, center, radius }) => `${name} creado: Centro = (${center}), Radio = ${radius}`,
@@ -507,7 +507,7 @@ export const CREATE_CATALOG = {
       corner: { key: 'E', label: 'Esquinas' },
       center: { key: 'C', label: 'Centro' },
       threePt: { key: '3', label: '3Puntos' },
-      square: { key: 'C', label: 'Cuadrado' },
+      square: { key: 'Q', label: 'Cuadrado' },
       undo: { key: 'D', label: 'Deshacer' }
     },
     logs: {

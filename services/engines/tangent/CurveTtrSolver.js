@@ -12,7 +12,7 @@ import {
   projectClosestOnEllipseAnalytic,
   projectFarthestOnEllipseAnalytic
 } from './TangentPrimitives.js';
-import { isAngleOnEllipticalArc } from '../OsnapPrimitiveSolvers.js';
+import { isAngleOnEllipticalArc } from '../osnap/OsnapPrimitiveSolvers.js';
 
 const TWO_PI = Math.PI * 2;
 

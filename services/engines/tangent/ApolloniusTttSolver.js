@@ -11,7 +11,7 @@ import {
   projectClosestOnEllipseAnalytic,
   projectFarthestOnEllipseAnalytic
 } from './TangentPrimitives.js';
-import { isAngleOnEllipticalArc } from '../OsnapPrimitiveSolvers.js';
+import { isAngleOnEllipticalArc } from '../osnap/OsnapPrimitiveSolvers.js';
 
 export class ApolloniusTttSolver {
   static solveTriple(a, b, c, paperLib) {

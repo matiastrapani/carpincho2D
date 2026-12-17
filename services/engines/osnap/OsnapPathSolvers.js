@@ -1,5 +1,5 @@
 /**
- * services/engines/OsnapPathSolvers.js - Recolectores de candidatos OSNAP
+ * services/engines/osnap/OsnapPathSolvers.js - Recolectores de candidatos OSNAP
  * sobre trazados (endpoints, midpoints, cuadrantes), intersecciones y tiradores Bézier.
  */
 
@@ -7,13 +7,13 @@ import { getCurveQuadrantCandidates } from './OsnapGeometryMath.js';
 import {
   intersectCircleCircle,
   intersectCircleWithPath
-} from './CircleIntersectionMath.js';
+} from '../modify/CircleIntersectionMath.js';
 import {
   intersectEllipseEllipse,
   intersectEllipseWithPath
-} from './EllipseIntersectionMath.js';
+} from '../modify/EllipseIntersectionMath.js';
 import { resolveEllipseSpec, isPointOnEllipticalArc } from './OsnapPrimitiveSolvers.js';
-import { BaseEntity } from '../../entities/BaseEntity.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
 
 function requirePaper(paperInst, caller) {
   if (!paperInst) throw new Error(`${caller}: instancia de Paper.js requerida.`);

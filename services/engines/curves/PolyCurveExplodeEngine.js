@@ -4,9 +4,9 @@
  * o convertir entidades a curvas Bézier libres (Convert).
  */
 
-import { BaseEntity } from '../../entities/BaseEntity.js';
-import { LineEntity } from '../../entities/LineEntity.js';
-import { BezierEntity } from '../../entities/BezierEntity.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
+import { LineEntity } from '../../../entities/LineEntity.js';
+import { BezierEntity } from '../../../entities/BezierEntity.js';
 
 const TYPE_LABEL_MAP = {
   line: 'Línea',

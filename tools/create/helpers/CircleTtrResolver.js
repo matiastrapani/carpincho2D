@@ -2,7 +2,7 @@
  * tools/create/helpers/CircleTtrResolver.js - Resolución de candidatos TTR, TTP y TTT para CircleTtrTool
  */
 
-import { CircleTangentSolver } from '../../../services/engines/CircleTangentSolver.js';
+import { CircleTangentSolver } from '../../../services/engines/tangent/CircleTangentSolver.js';
 
 export class CircleTtrResolver {
   constructor({ service, runtime, paper }) {

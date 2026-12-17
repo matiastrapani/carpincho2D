@@ -76,7 +76,12 @@ export class SelectKeyHandler {
 
     if (!isOtherInputFocused && (event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'a' || event.code === 'KeyA')) {
       if (isConsoleInput && event.target.value.length > 0) return false;
-      return this.tool.segmentEditHandler.selectAllSegments(event);
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      if (this.service.editingEntities?.length > 0) {
+        return this.tool.segmentEditHandler.selectAllSegments(event);
+      }
+      this.service.selectionManager.selectAll();
+      return true;
     }
 
     if (key === 'Escape') {

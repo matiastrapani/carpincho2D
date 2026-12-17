@@ -285,7 +285,7 @@ export const MODIFY_CATALOG = {
       cut: 'Seleccione o encuadre los tramos a recortar (Shift: extender)'
     },
     options: {
-      all: { key: 'T', label: 'Todos' },
+      all: { key: 'A', label: 'Todos' },
       undo: { key: 'D', label: 'Deshacer' },
       redo: { key: 'R', label: 'Rehacer' },
       finish: { key: 'T', label: 'Terminar' }
@@ -300,7 +300,7 @@ export const MODIFY_CATALOG = {
   split: {
     id: 'split',
     displayName: 'Partir',
-    aliases: ['PARTIR', 'SPLIT', 'PT'],
+    aliases: ['PARTIR', 'SPLIT'],
     ui: { buttonId: 'btnSplit', iconId: 'currentModifyIcon', iconName: 'custom:partir' },
     prompts: {
       select: 'Seleccione entidades límite de corte y presione Enter o clic derecho',
@@ -372,17 +372,20 @@ export const MODIFY_CATALOG = {
       distanceInput: (dist) => dist
         ? `Especifique distancia de desfase <${dist}>`
         : 'Especifique distancia de desfase',
-      side: (dist) => `Especifique lado a desfasar (D = ${dist}) o ingrese nueva distancia`
+      side: (dist) => `Especifique lado a desfasar (D = ${dist}) o ingrese nueva distancia`,
+      distancePoint1: 'Especifique primer punto para medir la distancia de desfase',
+      distancePoint2: 'Especifique segundo punto para medir la distancia de desfase'
     },
     options: {
       modeThrough: { key: 'M', label: 'Modo=PuntoATravés' },
       modeDistance: { key: 'M', label: 'Modo=Distancia' },
+      distanceByPoints: { key: 'D', aliases: ['DISTANCIA', 'DIST', 'D'], label: 'Distancia' },
       eraseOn: { key: 'B', label: 'BorrarOriginal=Sí' },
       eraseOff: { key: 'B', label: 'BorrarOriginal=No' },
       joinMiter: { key: 'A', label: 'Unión=Aguda' },
       joinRound: { key: 'A', label: 'Unión=Redonda' },
-      undo: { key: 'D', label: 'Deshacer' },
-      redo: { key: 'R', label: 'Rehacer' },
+      undo: { key: 'Z', label: 'Deshacer' },
+      redo: { key: 'Y', label: 'Rehacer' },
       finish: { key: 'T', label: 'Terminar' }
     },
     logs: {
@@ -399,6 +402,7 @@ export const MODIFY_CATALOG = {
       undone: 'Deshacer: Último desfase revertido.',
       redone: 'Desfase rehecho.',
       cancelled: 'Desfase cancelado.',
+      distanceMeasureCancelled: 'Medición de distancia cancelada.',
       invalidDistance: 'La distancia de desfase debe ser mayor a cero.',
       invalidOffset: 'No es posible desfasar la entidad a esa distancia (geometría colapsada).',
       unsupportedEntity: 'La entidad seleccionada no soporta desfase.'
@@ -495,20 +499,27 @@ export const MODIFY_CATALOG = {
   join: {
     id: 'join',
     displayName: 'Unir',
-    aliases: ['UNIR', 'JOIN', 'J', 'U'],
+    aliases: ['UNIR', 'JOIN', 'J'],
     ui: { buttonId: 'btnJoin' },
     prompts: {
       select: 'Seleccione curvas o tramos abiertos a unir y presione Enter o clic derecho',
       selectedCount: (count) => `Tramos seleccionados: ${count}. Presione Enter o clic derecho para unir`
     },
     logs: {
-      joined: ({ sourceCount, resultCount, unjoinedCount }) => {
+      joined: ({ sourceCount, openCount = 0, closedCount = 0, unjoinedCount = 0 }) => {
         const srcText = sourceCount === 1 ? '1 entidad' : `${sourceCount} entidades`;
-        const resText = resultCount === 1 ? '1 entidad' : `${resultCount} entidades`;
-        const extra = unjoinedCount > 0
-          ? ` (${unjoinedCount} sin extremos coincidentes)`
+        const stateParts = [];
+        if (closedCount > 0) {
+          stateParts.push(closedCount === 1 ? '1 cerrada' : `${closedCount} cerradas`);
+        }
+        if (openCount > 0) {
+          stateParts.push(openCount === 1 ? '1 abierta' : `${openCount} abiertas`);
+        }
+        const resText = stateParts.join(' y ');
+        const unjoinedText = unjoinedCount > 0
+          ? ` y ${unjoinedCount === 1 ? '1 entidad sin unir' : `${unjoinedCount} entidades sin unir`}`
           : '';
-        return `Se unieron ${srcText} para formar ${resText}${extra}.`;
+        return `${srcText} unidas en ${resText}${unjoinedText}.`;
       },
       needAtLeastTwo: 'Seleccione al menos dos entidades abiertas para unir.',
       noConnectedEndpoints: 'Ninguno de los tramos seleccionados comparte extremos coincidentes.',
@@ -518,7 +529,7 @@ export const MODIFY_CATALOG = {
   explode: {
     id: 'explode',
     displayName: 'Explotar',
-    aliases: ['EXPLOTAR', 'EXPLODE', 'EXP', 'X'],
+    aliases: ['EXPLOTAR', 'EXPLODE', 'X'],
     ui: { buttonId: 'btnExplode' },
     prompts: {
       select: 'Seleccione policurvas, polilíneas o rectángulos a explotar y presione Enter o clic derecho',
