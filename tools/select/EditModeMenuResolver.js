@@ -380,6 +380,11 @@ export class EditModeMenuResolver {
     }
 
     let candidates = Array.from(uniqueMap.values());
+    candidates = candidates.filter((c) => {
+      if (c.kind === 'anchor') return true;
+      const isSpline = Boolean(c.entity?.data?.isSpline || this._resolveDomainEntity(c.entity)?.type === 'spline');
+      return !isSpline;
+    });
     const hasPointControl = candidates.some((c) => c.kind === 'anchor' || c.kind === 'handle');
     if (hasPointControl) {
       candidates = candidates.filter((c) => c.kind !== 'arm');

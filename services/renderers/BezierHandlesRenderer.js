@@ -94,6 +94,7 @@ export class BezierHandlesRenderer {
         const handleBaseColor = isEntitySelected
           ? (cfg.anchorStrokeSelected || '#ffff00')
           : resolvedBaseColor;
+        const isSplineEntity = Boolean(entity.data?.isSpline || domainEntity?.type === 'spline');
 
         if (entity.curves && !isEntitySelected) {
           this._renderSelectedChains(entity, controlHandlesGroup, {
@@ -123,7 +124,8 @@ export class BezierHandlesRenderer {
             cfg,
             hoveredHandle,
             isEntitySelected,
-            handleBaseColor
+            handleBaseColor,
+            hideHandles: isSplineEntity
           });
         });
       }
@@ -227,10 +229,10 @@ export class BezierHandlesRenderer {
     controlHandlesGroup.addChild(hoveredCurvePath);
   }
 
-  _renderSegmentControls(segment, controlHandlesGroup, { paperInst, service, selectedSegmentsSet, zoom, cfg, hoveredHandle, isEntitySelected, handleBaseColor }) {
+  _renderSegmentControls(segment, controlHandlesGroup, { paperInst, service, selectedSegmentsSet, zoom, cfg, hoveredHandle, isEntitySelected, handleBaseColor, hideHandles = false }) {
     const isSegSelected = !isEntitySelected && selectedSegmentsSet.has(segment);
 
-    ['handleIn', 'handleOut'].forEach((handleType) => {
+    if (!hideHandles) ['handleIn', 'handleOut'].forEach((handleType) => {
       if (!segment[handleType].isZero()) {
         const handlePt = segment.point.add(segment[handleType]);
 

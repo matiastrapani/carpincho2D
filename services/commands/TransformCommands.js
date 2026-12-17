@@ -3,6 +3,7 @@
  */
 
 import { BaseEntity } from '../../entities/BaseEntity.js';
+import { SplineEntity } from '../../entities/SplineEntity.js';
 
 function getPaperFromService(service) {
   return service?.runtime?.paper || null;
@@ -175,6 +176,7 @@ export class MoveCommand {
       this._applyMixedState(useFinal);
     } else if (this.moveData.type === 'segments') {
       this._applySegmentMoveItems(this.moveData.items, useFinal);
+      this._resmoothPaths((this.moveData.items || []).map((it) => it?.path || it?.segment?.path));
     } else if (this.moveData.type === 'handle') {
       const { path, segmentIndex, handleType, initialPt, finalPt } = this.moveData;
       const pathItem = BaseEntity.toPaperItem(path);
@@ -191,6 +193,7 @@ export class MoveCommand {
       } else if (handleType === 'handleOut') {
         seg.handleOut = targetPt.subtract(seg.point);
       }
+      this._resmoothPaths([pathItem]);
     } else if (this.moveData.type === 'entities') {
       this._applyEntityMoveItems(this.moveData.items, useFinal);
     }
@@ -204,9 +207,34 @@ export class MoveCommand {
     getPaperFromService(this.service)?.view?.update?.();
   }
 
+  _resmoothPaths(rawPaths) {
+    const seen = new Set();
+    (rawPaths || []).forEach((rawPath) => {
+      const pathItem = BaseEntity.toPaperItem(rawPath);
+      if (!pathItem || seen.has(pathItem)) return;
+      const domain = BaseEntity.fromItem(pathItem) || pathItem.data?.entity || null;
+      if (pathItem.data?.isSpline || domain?.type === 'spline') {
+        seen.add(pathItem);
+        if (typeof domain?.resmooth === 'function') {
+          domain.resmooth();
+        } else if (typeof pathItem.smooth === 'function') {
+          pathItem.segments?.forEach((seg) => {
+            seg.handleIn?.set?.(0, 0);
+            seg.handleOut?.set?.(0, 0);
+          });
+          pathItem.smooth({ type: pathItem.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE });
+        }
+      }
+    });
+  }
+
   _applyMixedState(useFinal) {
     this._applyEntityMoveItems(this.moveData.entities, useFinal);
     this._applySegmentMoveItems(this.moveData.segments, useFinal);
+    this._resmoothPaths([
+      ...(this.moveData.segments || []).map((it) => it?.path || it?.segment?.path),
+      ...(this.moveData.handles || []).map((it) => it?.path || it?.segment?.path)
+    ]);
 
     (this.moveData.handles || []).forEach((item) => {
       const pathItem = BaseEntity.toPaperItem(item.path);
@@ -286,6 +314,19 @@ export class DeleteCommand {
         if (pathItem.segments.length < 2) {
           removedPaperItems.add(pathItem);
           this.service.removeEntity(pathItem, { dispose: false });
+        } else {
+          const domain = BaseEntity.fromItem(pathItem) || pathItem.data?.entity || null;
+          if (pathItem.data?.isSpline || domain?.type === 'spline') {
+            if (typeof domain?.resmooth === 'function') {
+              domain.resmooth();
+            } else if (typeof pathItem.smooth === 'function') {
+              pathItem.segments?.forEach((seg) => {
+                seg.handleIn?.set?.(0, 0);
+                seg.handleOut?.set?.(0, 0);
+              });
+              pathItem.smooth({ type: pathItem.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE });
+            }
+          }
         }
       });
     } else if (this.deleteData.type === 'entities') {
@@ -345,6 +386,19 @@ export class DeleteCommand {
             handleIn: s.handleIn.clone(),
             handleOut: s.handleOut.clone()
           }));
+        }
+
+        const domain = BaseEntity.fromItem(pathItem) || pathItem.data?.entity || null;
+        if (pathItem.data?.isSpline || domain?.type === 'spline') {
+          if (typeof domain?.resmooth === 'function') {
+            domain.resmooth();
+          } else if (typeof pathItem.smooth === 'function') {
+            pathItem.segments?.forEach((seg) => {
+              seg.handleIn?.set?.(0, 0);
+              seg.handleOut?.set?.(0, 0);
+            });
+            pathItem.smooth({ type: pathItem.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE });
+          }
         }
       });
     } else if (this.deleteData.type === 'entities') {

@@ -3,6 +3,7 @@
  */
 
 import { MixedDragSession } from './MixedDragSession.js';
+import { SplineEntity } from '../../entities/SplineEntity.js';
 import {
   hasOtherEntitySubSelection,
   resolveRectEditSpec,
@@ -222,6 +223,7 @@ export class HandleSelectionHandler {
 
     const globalDelta = startPt ? finalPoint.subtract(startPt) : event.point.subtract(this.session.mouseStartPt);
     this.session.applyDelta(globalDelta);
+    this._resmoothActiveSpline();
     this.runtime?.hud?.updateHUD?.(finalPoint);
     if (startPt) {
       const rbColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.();
@@ -232,6 +234,7 @@ export class HandleSelectionHandler {
     }
     this.session.renderParametricFeedback(globalDelta);
     this.runtime.selectionRenderer.renderBezierHandles();
+    this._getPaper()?.view?.update?.();
   }
 
   onMouseUp() {
@@ -248,6 +251,23 @@ export class HandleSelectionHandler {
 
     this.session.commitMoveCommand({ dragMeta: this.dragTargetMeta });
     this.reset();
+  }
+
+  _resmoothActiveSpline() {
+    const path = this.activeHandleData?.segment?.path;
+    if (!path) return;
+    const domain = path.data?.entity || null;
+    if (path.data?.isSpline || domain?.type === 'spline') {
+      if (typeof domain?.resmooth === 'function') {
+        domain.resmooth();
+      } else if (typeof path.smooth === 'function') {
+        path.segments?.forEach((seg) => {
+          seg.handleIn?.set?.(0, 0);
+          seg.handleOut?.set?.(0, 0);
+        });
+        path.smooth({ type: path.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE });
+      }
+    }
   }
 
   cancelDrag() {

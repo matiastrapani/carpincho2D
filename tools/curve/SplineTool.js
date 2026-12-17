@@ -4,39 +4,77 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { SplineEntity } from '../../entities/SplineEntity.js';
 
 export class SplineTool extends BaseTool {
+  static _sessionSmoothType = SplineEntity.DEFAULT_SMOOTH_TYPE;
+
   constructor(cadService, cadRuntime) {
     super(cadService, cadRuntime);
     this.initFromCatalog('spline', { defaultPromptKey: 'start' });
     this.previewLine = null;
     this.lastCursorPoint = null;
     this.redoVertices = [];
+    this.smoothType = SplineTool._sessionSmoothType || SplineEntity.DEFAULT_SMOOTH_TYPE;
   }
 
   onActivate() {
     this.clearPreviews();
     this.lastCursorPoint = null;
     this.redoVertices = [];
+    this.smoothType = SplineTool._sessionSmoothType || SplineEntity.DEFAULT_SMOOTH_TYPE;
     this._announceStep();
   }
 
   _getCurrentOptions() {
     const segCount = this.runtime.activePath?.segments?.length || 0;
-    if (segCount === 0) return [];
-    const { undo, close, finish } = CAD_CATALOG.tools.spline.options;
+    const { undo, close, finish, mode } = CAD_CATALOG.tools.spline.options;
+    const modeLabel = this._getSmoothModeLabel(this.smoothType);
+    const modeOption = mode ? { ...mode, label: `${mode.label}=${modeLabel}`, active: false } : null;
+
+    if (segCount === 0) {
+      return modeOption ? [modeOption] : [];
+    }
 
     const options = [{ ...undo, active: false }];
     if (segCount >= 3) options.push({ ...close, active: false });
     if (segCount >= 2) options.push({ ...finish, active: false });
+    if (modeOption) options.push(modeOption);
     return options;
+  }
+
+  _getSmoothModeLabel(modeId = this.smoothType) {
+    const found = SplineEntity.SMOOTH_MODES.find((m) => m.id === modeId);
+    return found ? found.label : 'Continuo';
+  }
+
+  _cycleSmoothMode() {
+    const modes = SplineEntity.SMOOTH_MODES.map((m) => m.id);
+    const currentIdx = modes.indexOf(this.smoothType);
+    const nextMode = modes[(currentIdx + 1) % modes.length] || SplineEntity.DEFAULT_SMOOTH_TYPE;
+    this.smoothType = nextMode;
+    SplineTool._sessionSmoothType = nextMode;
+
+    const path = this.runtime.activePath;
+    if (path) {
+      path.data = { ...(path.data || {}), isSpline: true, smoothType: this.smoothType };
+      this._recomputeSpline({ closed: Boolean(path.closed) });
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      this.paper.view.update();
+    }
+
+    this.logTagged(CAD_CATALOG.tools.spline.logs.modeChanged({
+      modeLabel: this._getSmoothModeLabel(this.smoothType)
+    }));
+    this._announceStep();
+    this._refreshPreviewFromMouse();
   }
 
   _announceStep() {
     const { prompts } = CAD_CATALOG.tools.spline;
     const segCount = this.runtime.activePath?.segments?.length || 0;
     if (segCount === 0) {
-      this.setStep(prompts.start);
+      this.setStep(prompts.start, { options: this._getCurrentOptions() });
       return;
     }
     this.setStep(prompts.next, { options: this._getCurrentOptions() });
@@ -59,12 +97,13 @@ export class SplineTool extends BaseTool {
     const path = this.runtime.activePath;
     if (!path) return;
     path.closed = Boolean(closed);
+    path.data = { ...(path.data || {}), isSpline: true, smoothType: this.smoothType };
     path.segments.forEach((seg) => {
       seg.handleIn.set(0, 0);
       seg.handleOut.set(0, 0);
     });
     if (path.segments.length >= 2) {
-      path.smooth({ type: 'continuous' });
+      path.smooth({ type: this.smoothType });
     }
   }
 
@@ -279,6 +318,7 @@ export class SplineTool extends BaseTool {
       if (this._isOption(parsed, options.undo)) this.onUndo();
       else if (this._isOption(parsed, options.close)) this._finishActivePath({ closed: true });
       else if (this._isOption(parsed, options.finish)) this._finishActivePath();
+      else if (options.mode && this._isOption(parsed, options.mode)) this._cycleSmoothMode();
       return true;
     }
 

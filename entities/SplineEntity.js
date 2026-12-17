@@ -1,6 +1,6 @@
 /**
  * entities/SplineEntity.js
- * Entidad de dominio para curvas suaves Catmull-Rom (paper.Path con data.isSpline = true).
+ * Entidad de dominio para curvas suaves (paper.Path con data.isSpline = true).
  */
 
 import { BaseEntity } from './BaseEntity.js';
@@ -8,7 +8,12 @@ import { CAD_THEME } from '../config/cadTheme.js';
 
 export class SplineEntity extends BaseEntity {
   static MIN_VERTICES = 2;
-  static SMOOTH_TYPE = 'catmull-rom';
+  static DEFAULT_SMOOTH_TYPE = 'continuous';
+  static SMOOTH_TYPE = SplineEntity.DEFAULT_SMOOTH_TYPE;
+  static SMOOTH_MODES = [
+    { id: 'continuous', label: 'Continuo' },
+    { id: 'catmull-rom', label: 'Catmull-Rom' }
+  ];
 
   constructor(paperItem, options = {}) {
     super(paperItem, { ...options, type: 'spline' });
@@ -18,6 +23,9 @@ export class SplineEntity extends BaseEntity {
     }
 
     this.paperItem.data.isSpline = true;
+    if (!this.paperItem.data.smoothType) {
+      this.paperItem.data.smoothType = options.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE;
+    }
     this._initialVertices = null;
   }
 
@@ -47,19 +55,38 @@ export class SplineEntity extends BaseEntity {
 
     path.data = {
       isSpline: true,
+      smoothType: options.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE,
       isDynamicStroke: isDynamic,
       baseStrokeWidth: baseWidth,
       origStrokeColor: defaultColor,
       origStrokeWidth: initialWidth
     };
 
-    const entity = new SplineEntity(path, options);
+    const entity = new SplineEntity(path, {
+      ...options,
+      smoothType: path.data.smoothType
+    });
     entity.resmooth();
     return entity;
   }
 
-  resmooth(type = SplineEntity.SMOOTH_TYPE) {
+  get smoothType() {
+    return this.paperItem?.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE;
+  }
+
+  setSmoothType(type) {
+    if (!this.paperItem || !type) return false;
+    this.paperItem.data.smoothType = type;
+    this.resmooth(type);
+    return true;
+  }
+
+  resmooth(type = this.smoothType) {
     if (!this.paperItem || this.vertexCount < SplineEntity.MIN_VERTICES) return;
+    this.paperItem.segments.forEach((seg) => {
+      seg.handleIn.set(0, 0);
+      seg.handleOut.set(0, 0);
+    });
     this.paperItem.smooth({ type });
   }
 
@@ -84,6 +111,10 @@ export class SplineEntity extends BaseEntity {
 
   get length() {
     return this.paperItem?.length || 0;
+  }
+
+  isEditable() {
+    return true;
   }
 
   getVertex(index) {
@@ -163,6 +194,7 @@ export class SplineEntity extends BaseEntity {
     return {
       ...base,
       closed: this.closed,
+      smoothType: this.smoothType,
       vertices: this.vertices.map((pt) => ({ x: pt.x, y: pt.y }))
     };
   }

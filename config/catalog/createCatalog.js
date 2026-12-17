@@ -248,11 +248,13 @@ export const CREATE_CATALOG = {
     options: {
       undo: { key: 'D', label: 'Deshacer' },
       close: { key: 'C', label: 'Cerrar' },
-      finish: { key: 'T', label: 'Terminar' }
+      finish: { key: 'T', label: 'Terminar' },
+      mode: { key: 'M', label: 'Modo' }
     },
     logs: {
       created: ({ name, vertexCount, totalLength, closed }) =>
         `${name} creada${closed ? ' (cerrada)' : ''}: Puntos = ${vertexCount}, Longitud = ${totalLength}`,
+      modeChanged: ({ modeLabel }) => `Modo de spline: ${modeLabel}`,
       undoStart: ({ coords }) => `Deshacer: Punto inicial ${coords}`,
       undoVertex: ({ coords }) => `Deshacer: Último punto. Punto actual: ${coords}`,
       redoStart: ({ coords }) => `Rehacer: Punto inicial ${coords}`,

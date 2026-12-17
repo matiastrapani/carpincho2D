@@ -5,6 +5,7 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { getShortcutLabel } from '../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
+import { SplineEntity } from '../../entities/SplineEntity.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import {
   hasOtherEntitySubSelection,
@@ -132,6 +133,7 @@ export class SegmentEditHandler {
     const collectSegmentAndHandles = (seg) => {
       if (!seg) return;
       this.service.selectSegment(seg, true);
+      if (seg.path?.data?.isSpline || seg.path?.data?.entity?.type === 'spline') return;
       if (seg.handleIn && !seg.handleIn.isZero()) {
         handlesToSelect.push({ segment: seg, type: 'handleIn' });
       }
@@ -449,6 +451,7 @@ export class SegmentEditHandler {
     }
 
     this.session.applyDelta(globalDelta);
+    this._resmoothAffectedSplines();
     const rubberBandColor = this.runtime?.hud?.resolveSelectionRubberBandColor?.();
     this.runtime?.hud?.updateDragRubberBand?.(anchorStartPt, currentTargetPt, {
       color: rubberBandColor
@@ -457,7 +460,30 @@ export class SegmentEditHandler {
     this.session.renderParametricFeedback(globalDelta);
 
     this.runtime.selectionRenderer.renderBezierHandles();
+    this._getPaper()?.view?.update?.();
     return true;
+  }
+
+  _resmoothAffectedSplines() {
+    const seenPaths = new Set();
+    for (const entry of this.session.segmentsStart || []) {
+      const path = entry?.segment?.path;
+      if (!path || seenPaths.has(path)) continue;
+      const domain = path.data?.entity || null;
+      if (path.data?.isSpline || domain?.type === 'spline') {
+        seenPaths.add(path);
+        if (typeof domain?.resmooth === 'function') {
+          domain.resmooth();
+        } else if (typeof path.smooth === 'function') {
+          path.segments?.forEach((seg) => {
+            seg.handleIn?.set?.(0, 0);
+            seg.handleOut?.set?.(0, 0);
+          });
+          const smoothType = path.data?.smoothType || SplineEntity.DEFAULT_SMOOTH_TYPE;
+          path.smooth({ type: smoothType });
+        }
+      }
+    }
   }
 
   onMouseUp() {
@@ -492,6 +518,7 @@ export class SegmentEditHandler {
       return;
     }
     this.session.cancel();
+    this._resmoothAffectedSplines();
     this.reset();
   }
 
