@@ -37,7 +37,7 @@ export class ParametricGripRenderer {
     entityColor.alpha = 1.0;
     const activeColor = cfg.anchorStrokeSelected || '#ffff00';
 
-    if (showCornerGrips && outlineSegments && outlineSegments.length === 4) {
+    if (showCornerGrips && outlineSegments && outlineSegments.length === 4 && entity?.type !== 'bspline') {
       const [nw, ne, se, sw] = outlineSegments;
       const edges = [
         { id: 'n', from: nw, to: ne, cursor: 'ns-resize' },
@@ -90,6 +90,7 @@ export class ParametricGripRenderer {
         controlHandlesGroup.addChild(edgeLine);
       });
     } else if (outlineSegments && outlineSegments.length > 1) {
+      const isBSpline = entity?.type === 'bspline';
       const highlightMult = typeof getSelectionMultiplier === 'function'
         ? getSelectionMultiplier(paperItem)
         : 1.5;
@@ -99,16 +100,73 @@ export class ParametricGripRenderer {
       const outlineWidth = forceActiveHighlight
         ? Math.max((cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom, resolvedHighlightWidth)
         : ((cfg.anchorStrokeWidthNormalPx || 1.0) / zoom);
+      const finalOutlineWidth = isBSpline
+        ? ((cfg.bezierArmStrokeWidthPx ?? 0.5) / zoom)
+        : outlineWidth;
 
-      const boundingOutline = new paperInst.Path({
-        segments: outlineSegments,
-        closed: true,
-        strokeColor: forceActiveHighlight ? activeColor : entityColor,
-        strokeWidth: outlineWidth,
-        insert: false
-      });
-      boundingOutline.guide = true;
-      controlHandlesGroup.addChild(boundingOutline);
+      if (isBSpline) {
+        const isClosed = Boolean(entity.closed) && outlineSegments.length >= 3;
+        const segCount = isClosed ? outlineSegments.length : outlineSegments.length - 1;
+        for (let i = 0; i < segCount; i += 1) {
+          const nextIdx = (i + 1) % outlineSegments.length;
+          const edgeId = `edge_${i}`;
+          const isEdgeHovered = Boolean(
+            hoveredParametricGrip &&
+            hoveredParametricGrip.entity === entity &&
+            hoveredParametricGrip.gripId === edgeId
+          );
+          const isCp0Selected = Array.isArray(selectedParametricGrips) && selectedParametricGrips.some(
+            (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === `cp_${i}`
+          );
+          const isCp1Selected = Array.isArray(selectedParametricGrips) && selectedParametricGrips.some(
+            (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === `cp_${nextIdx}`
+          );
+          const isEdgeSelected = isCp0Selected && isCp1Selected;
+          const isEdgeActive = forceActiveHighlight || isEdgeSelected || Boolean(
+            activeParametricGrip &&
+            activeParametricGrip.entity === entity &&
+            activeParametricGrip.gripId === edgeId
+          );
+
+          const armBaseWidth = (cfg.bezierArmStrokeWidthPx ?? 0.5) / zoom;
+          const armHoverWidth = (cfg.bezierHandleStrokeWidthPx ?? 1.0) / zoom;
+          const edgeStrokeWidth = isEdgeActive
+            ? ((cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom)
+            : (isEdgeHovered ? armHoverWidth : armBaseWidth);
+
+          const edgeLine = new paperInst.Path.Line({
+            from: outlineSegments[i],
+            to: outlineSegments[nextIdx],
+            strokeColor: isEdgeActive ? activeColor : entityColor,
+            strokeWidth: edgeStrokeWidth,
+            opacity: isEdgeActive ? 1.0 : (isEdgeHovered ? 0.9 : 0.7),
+            insert: false
+          });
+          edgeLine.guide = true;
+          edgeLine.data = {
+            isParametricGrip: true,
+            isParametricEdge: true,
+            isBSplineEdge: true,
+            gripId: edgeId,
+            edgeIndex: i,
+            cpIndices: [i, nextIdx],
+            entity,
+            cursor: 'pointer'
+          };
+          controlHandlesGroup.addChild(edgeLine);
+        }
+      } else {
+        const boundingOutline = new paperInst.Path({
+          segments: outlineSegments,
+          closed: true,
+          strokeColor: forceActiveHighlight ? activeColor : entityColor,
+          strokeWidth: finalOutlineWidth,
+          opacity: 1.0,
+          insert: false
+        });
+        boundingOutline.guide = true;
+        controlHandlesGroup.addChild(boundingOutline);
+      }
     }
 
     if (showCornerGrips && Array.isArray(complementSegments) && complementSegments.length > 1) {
@@ -135,28 +193,48 @@ export class ParametricGripRenderer {
       : grips.filter((grip) => grip.id === 'center');
 
     const focalGrips = visibleGrips.filter((g) => g.style === 'bezierHandle');
-    const isDraggingThisEntityFocus = Boolean(
-      activeParametricGrip &&
-      (activeParametricGrip.entity === entity || activeParametricGrip.entity?.paperItem === paperItem) &&
-      (activeParametricGrip.gripId === 'f1' || activeParametricGrip.gripId === 'f2')
-    );
-    if (focalGrips.length === 2 && !isDraggingThisEntityFocus) {
+    if (focalGrips.length === 2) {
       const [f1Grip, f2Grip] = focalGrips;
       if (f1Grip.point.getDistance(f2Grip.point) > (1 / zoom)) {
-        const rbCfg = CAD_THEME.rubberBand || {};
-        const rbStrokeColor = propertyManager
-          ? propertyManager.getResolvedColor(entity)
-          : (rbCfg.strokeColor || entityColor);
-        const dashArray = (rbCfg.dashArrayPx || [2, 2]).map((v) => v / zoom);
+        const edgeId = 'focal_axis';
+        const isEdgeHovered = Boolean(
+          hoveredParametricGrip &&
+          hoveredParametricGrip.entity === entity &&
+          hoveredParametricGrip.gripId === edgeId
+        );
+        const isF1Selected = Array.isArray(selectedParametricGrips) && selectedParametricGrips.some(
+          (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === 'f1'
+        );
+        const isF2Selected = Array.isArray(selectedParametricGrips) && selectedParametricGrips.some(
+          (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === 'f2'
+        );
+        const isEdgeSelected = isF1Selected && isF2Selected;
+        const isEdgeActive = forceActiveHighlight || isEdgeSelected || Boolean(
+          activeParametricGrip &&
+          activeParametricGrip.entity === entity &&
+          activeParametricGrip.gripId === edgeId
+        );
+        const armBaseWidth = (cfg.bezierArmStrokeWidthPx ?? 0.5) / zoom;
+        const armHoverWidth = (cfg.bezierHandleStrokeWidthPx ?? 1.0) / zoom;
+        const edgeStrokeWidth = isEdgeActive
+          ? ((cfg.anchorStrokeWidthSelectedPx || 1.5) / zoom)
+          : (isEdgeHovered ? armHoverWidth : armBaseWidth);
         const focalBand = new paperInst.Path.Line({
           from: f1Grip.point,
           to: f2Grip.point,
-          strokeColor: rbStrokeColor,
-          strokeWidth: (rbCfg.strokeWidthPx ?? 1) / zoom,
-          dashArray,
+          strokeColor: isEdgeActive ? activeColor : entityColor,
+          strokeWidth: edgeStrokeWidth,
+          opacity: isEdgeActive ? 1.0 : (isEdgeHovered ? 0.9 : 0.7),
           insert: false
         });
         focalBand.guide = true;
+        focalBand.data = {
+          isParametricGrip: true,
+          isParametricEdge: true,
+          gripId: edgeId,
+          entity,
+          cursor: 'pointer'
+        };
         controlHandlesGroup.addChild(focalBand);
       }
     }

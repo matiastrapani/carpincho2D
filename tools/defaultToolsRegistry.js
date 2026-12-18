@@ -19,6 +19,7 @@ import { ArcTool } from './create/ArcTool.js';
 import { EllipseTool } from './create/EllipseTool.js';
 import { SplineTool } from './curve/SplineTool.js';
 import { BezierTool } from './curve/BezierTool.js';
+import { BSplineTool } from './curve/BSplineTool.js';
 import { PointTool } from './point/PointTool.js';
 import { DistanceTool } from './measure/DistanceTool.js';
 import { AngleTool } from './measure/AngleTool.js';
@@ -80,6 +81,7 @@ export function registerDefaultTools(toolManager, service, runtime) {
   // Curvas Complejas
   toolManager.registerTool('spline', new SplineTool(service, runtime));
   toolManager.registerTool('bezier', new BezierTool(service, runtime));
+  toolManager.registerTool('bspline', new BSplineTool(service, runtime));
 
   // Puntos y Herramienta de División
   const pointToolInstance = new PointTool(service, runtime);

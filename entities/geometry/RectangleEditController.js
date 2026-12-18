@@ -264,7 +264,7 @@ export class RectangleEditController {
         if (idx >= 0 && idx < 4) nextPoints[idx] = value;
       };
 
-      if (options.isShiftPressed && perpDir && perpLen > 1e-9) {
+      if (options.isCtrlPressed && perpDir && perpLen > 1e-9) {
         const halfSpan = spanLen * 0.5 + proj;
         const halfPerp = perpLen * 0.5;
         const center = startPoints[0].add(startPoints[2]).multiply(0.5);
@@ -301,7 +301,7 @@ export class RectangleEditController {
       const targetVertexPt = startPoints[vIdx].add(delta);
       const dragVec = targetVertexPt.subtract(anchorPt);
 
-      if (options.isShiftPressed) {
+      if (options.isCtrlPressed) {
         const initialDist = Math.max(1e-6, startPoints[vIdx].getDistance(anchorPt));
         const currentDist = targetVertexPt.getDistance(anchorPt);
         const scaleFactor = Math.max(0, currentDist / initialDist);

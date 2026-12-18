@@ -166,6 +166,12 @@ export class SelectionDragHandler {
             };
           });
         }
+      } else if (domain?.type === 'bspline' && Array.isArray(domain.paperItem?.data?.controlPoints)) {
+        if (stepDelta.length > 0) {
+          domain.paperItem.data.controlPoints = domain.paperItem.data.controlPoints.map(
+            (pt) => ({ x: pt.x + stepDelta.x, y: pt.y + stepDelta.y })
+          );
+        }
       }
     }
     this._lastAppliedRectDelta = globalDelta.clone();

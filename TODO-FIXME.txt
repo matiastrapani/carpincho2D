@@ -124,9 +124,8 @@ se puede copiar entidades a clipboard, svg mmm?
 
 split no se entiende cuando corta ux 
 arrastre magnetico de default en chamfer
-si en modo edicion los focos se llevan al centro convertir en circulos
 
-opciones en chanfle con tab solo en arcos
+opciones en chanfle con tab solo falla en arcos
 dos elipses o circulos superpuestos y cortados chaflan falla al salir de los contornos
 
 convertir a bezier en boton a parte
@@ -148,3 +147,7 @@ luego guardado y apertura de archivos,
 modo colaborativo, guardado de sesion y app
 offline para descargar. Más que nada que sepas
 por donde se va a desarrollar lo que falta
+
+falla el osnap en polycurvas
+extension y trim de bsplines y splines
+edicion de bsplines, splines y beziers

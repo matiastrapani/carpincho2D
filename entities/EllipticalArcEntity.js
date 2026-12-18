@@ -363,7 +363,34 @@ export class EllipticalArcEntity extends BaseEntity {
     });
   }
 
+  _getCollapseLineInterval(majorSemi, isXMajor) {
+    const projFn = isXMajor
+      ? (deg) => majorSemi * Math.cos(deg * DEG_TO_RAD)
+      : (deg) => majorSemi * Math.sin(deg * DEG_TO_RAD);
+
+    const candidates = [this.startAngle, this.endAngle];
+    const extremeAngles = isXMajor ? [0, 180] : [90, 270];
+    for (const ang of extremeAngles) {
+      if (this.containsParametricAngle(ang)) {
+        candidates.push(ang);
+      }
+    }
+
+    let minProj = Infinity;
+    let maxProj = -Infinity;
+    for (const ang of candidates) {
+      const p = projFn(ang);
+      if (p < minProj) minProj = p;
+      if (p > maxProj) maxProj = p;
+    }
+    return { minProj, maxProj };
+  }
+
   getGrips() {
+    if (this._pendingConvertToLine?.fromPt && this._pendingConvertToLine?.toPt) {
+      return EllipseEntity.prototype.getGrips.call(this);
+    }
+
     const c = this.center;
     const rx = this.radiusX;
     const ry = this.radiusY;

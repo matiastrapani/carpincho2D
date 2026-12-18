@@ -199,6 +199,7 @@ export class HandleSelectionHandler {
     }
 
     const isShift = event.event ? event.event.shiftKey : false;
+    const isCtrl = Boolean(event.event?.ctrlKey || event.event?.metaKey);
 
     if (this.activeRectEntity && typeof this.activeRectEntity.updateRectEdit === 'function') {
       const rawTargetPoint = event.point.add(this.grabOffset);
@@ -207,6 +208,7 @@ export class HandleSelectionHandler {
         startPt,
         rawTargetPoint,
         isShift,
+        isCtrl,
         mode: this.activeRectMode,
         session: this.session
       });

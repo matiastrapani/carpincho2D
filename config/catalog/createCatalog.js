@@ -236,6 +236,33 @@ export const CREATE_CATALOG = {
       needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
     }
   },
+  bspline: {
+    id: 'bspline',
+    displayName: 'B-Spline',
+    aliases: ['BSPLINE', 'BSP', 'BS'],
+    ui: { buttonId: 'btnCurveGroup', iconId: 'currentCurveIcon', iconName: 'custom:b-spline' },
+    prompts: {
+      start: 'Especifique primer punto de control de la B-Spline',
+      next: 'Especifique el siguiente punto de control'
+    },
+    options: {
+      undo: { key: 'D', label: 'Deshacer' },
+      close: { key: 'C', label: 'Cerrar' },
+      finish: { key: 'T', label: 'Terminar' }
+    },
+    logs: {
+      created: ({ name, controlPointCount, totalLength, closed }) =>
+        `${name} creada${closed ? ' (cerrada)' : ''}: Puntos de control = ${controlPointCount}, Longitud = ${totalLength}`,
+      undoStart: ({ coords }) => `Deshacer: Punto inicial ${coords}`,
+      undoPoint: ({ coords }) => `Deshacer: Último punto de control. Punto actual: ${coords}`,
+      redoStart: ({ coords }) => `Rehacer: Punto inicial ${coords}`,
+      redoPoint: ({ coords }) => `Rehacer: Punto de control restaurado en ${coords}`,
+      samePoint: 'El punto coincide con el punto de control anterior.',
+      needStart: 'Marque primero el punto de control inicial o ingrese coordenadas X,Y.',
+      invalidDistance: 'La distancia debe ser mayor a cero.',
+      needDirection: 'Mueva el cursor sobre el lienzo para indicar la dirección.'
+    }
+  },
   spline: {
     id: 'spline',
     displayName: 'Spline',

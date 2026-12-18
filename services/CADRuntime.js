@@ -387,6 +387,7 @@ export class CADRuntime {
     fromPoint = null,
     isShift = false,
     disableOrtho = false,
+    path = null,
     excludeEntity = null,
     ignoreEntities = null,
     ignoreSegments = null,
@@ -420,7 +421,7 @@ export class CADRuntime {
 
     const osnap = this.service.calculateOsnap(
       rawPoint,
-      excludeEntity,
+      path || excludeEntity,
       Object.keys(osnapOptions).length > 0 ? osnapOptions : null
     );
 

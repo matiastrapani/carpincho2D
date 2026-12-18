@@ -14,6 +14,7 @@ import { RectangleEntity } from '../entities/RectangleEntity.js';
 import { PolylineEntity } from '../entities/PolylineEntity.js';
 import { SplineEntity } from '../entities/SplineEntity.js';
 import { BezierEntity } from '../entities/BezierEntity.js';
+import { BSplineEntity } from '../entities/BSplineEntity.js';
 import { PolyCurveEntity } from '../entities/PolyCurveEntity.js';
 import { ImageEntity } from '../entities/ImageEntity.js';
 
@@ -108,6 +109,12 @@ export class EntityFactory {
     return entity ? entity.paperItem : null;
   }
 
+  createBSplineEntity(controlPoints = [], options = {}) {
+    if (!Array.isArray(controlPoints) || controlPoints.length < BSplineEntity.MIN_CONTROL_POINTS) return null;
+    const entity = BSplineEntity.create(controlPoints, this._buildBaseOptions(options));
+    return entity ? entity.paperItem : null;
+  }
+
   createPathEntity(segments = [], options = {}) {
     const p = this._getPaper();
     const opts = options || {};
@@ -116,6 +123,10 @@ export class EntityFactory {
     if (Array.isArray(segments) && segments.length >= 2) {
       if (opts.isSpline) {
         const entity = SplineEntity.create(segments, baseOpts);
+        return entity ? entity.paperItem : null;
+      }
+      if (opts.isBSpline) {
+        const entity = BSplineEntity.create(segments, baseOpts);
         return entity ? entity.paperItem : null;
       }
       if (opts.isBezier) {

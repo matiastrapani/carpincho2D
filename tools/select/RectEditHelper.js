@@ -83,7 +83,7 @@ export function updateRectEditFeedback(
   runtime,
   paperInst,
   rectEntity,
-  { startPt, rawTargetPoint, isShift = false, mode = null, session = null } = {}
+  { startPt, rawTargetPoint, isShift = false, isCtrl = false, mode = null, session = null } = {}
 ) {
   if (!rectEntity || typeof rectEntity.updateRectEdit !== 'function') return;
 
@@ -94,7 +94,7 @@ export function updateRectEditFeedback(
       : rawTargetPoint;
     rectEntity.updateRectEdit(finalPoint);
   } else {
-    const isVertexShift = mode === 'vertex' && isShift;
+    const isVertexCtrl = mode === 'vertex' && isCtrl;
     if (startPt && session) {
       const rectItem = rectEntity.paperItem;
       const prevIgnored = session.ignoreEntities;
@@ -103,7 +103,7 @@ export function updateRectEditFeedback(
         : [rectItem];
       try {
         finalPoint = session.resolveSnappedPoint(startPt, rawTargetPoint, false, {
-          updateRubberBand: !isVertexShift,
+          updateRubberBand: !isVertexCtrl,
           ignoreEntities: [rectItem]
         });
       } finally {
@@ -112,7 +112,7 @@ export function updateRectEditFeedback(
     } else {
       finalPoint = rawTargetPoint;
     }
-    rectEntity.updateRectEdit(finalPoint, { isShiftPressed: isShift });
+    rectEntity.updateRectEdit(finalPoint, { isCtrlPressed: isCtrl });
   }
 
   const w = rectEntity.width;
@@ -126,11 +126,11 @@ export function updateRectEditFeedback(
         : (w / h).toFixed(2);
 
   const rbColor = runtime?.hud?.resolveSelectionRubberBandColor?.();
-  const hudEndPt = (mode === 'vertex' && isShift && typeof rectEntity.getEditedVertexPoint === 'function')
+  const hudEndPt = (mode === 'vertex' && isCtrl && typeof rectEntity.getEditedVertexPoint === 'function')
     ? (rectEntity.getEditedVertexPoint() || finalPoint)
     : finalPoint;
 
-  if (mode === 'vertex' && isShift) {
+  if (mode === 'vertex' && isCtrl) {
     runtime?.hud?.updateDragRubberBand?.(startPt || hudEndPt, hudEndPt, { color: rbColor });
   }
 

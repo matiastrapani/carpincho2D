@@ -412,6 +412,7 @@ export class SegmentEditHandler {
     }
 
     const isShift = event.event ? event.event.shiftKey : false;
+    const isCtrl = Boolean(event.event?.ctrlKey || event.event?.metaKey);
 
     if (this.activeRectEntity && typeof this.activeRectEntity.updateRectEdit === 'function') {
       const startPt = this.pivotPoint || this.session.mouseStartPt || event.point;
@@ -420,6 +421,7 @@ export class SegmentEditHandler {
         startPt,
         rawTargetPoint,
         isShift,
+        isCtrl,
         mode: this.activeRectMode,
         session: this.session
       });

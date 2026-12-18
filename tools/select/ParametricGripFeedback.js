@@ -102,6 +102,11 @@ export function updateGripDragFeedback(paper, runtime, target, activeGripId, tar
     markerPt = gripPt;
     hud.updateDragRubberBand(gripStartPoint, targetPt, { color: rbColor });
     hud.updateFeedbackLabels(gripStartPoint, targetPt, { color: rbColor, force: true });
+  } else if (target.type === 'bspline' && !isWholeParametricDrag) {
+    const gripPt = activeGripDef?.point || targetPt;
+    markerPt = gripPt;
+    hud.updateDragRubberBand(gripStartPoint, gripPt, { color: rbColor });
+    hud.updateFeedbackLabels(gripStartPoint, gripPt, { color: rbColor, force: true });
   } else if (isWholeParametricDrag) {
     runtime?.renderPivotMarker?.(targetPt);
     hud.updateDragRubberBand(gripStartPoint, targetPt, { color: rbColor });
@@ -117,12 +122,24 @@ export function updateGripDragFeedback(paper, runtime, target, activeGripId, tar
     const fromPt = oppGripDef?.point || target.center;
     markerPt = gripPt;
     hud.updateDragRubberBand(fromPt, gripPt, { color: rbColor });
-    hud.updateFeedbackLabels(fromPt, gripPt, {
-      primaryLabel: isCtrl ? 'D' : 'R',
-      primaryValue: isCtrl ? target.diameter : target.radius,
-      color: rbColor,
-      force: true
-    });
+    const pendingEllipse = target._pendingConvertToEllipse;
+    if (pendingEllipse) {
+      const isXAxis = activeGripId === 'e' || activeGripId === 'w';
+      hud.updateFeedbackLabels(fromPt, gripPt, {
+        primaryLabel: isXAxis ? 'Rx' : 'Ry',
+        primaryValue: isXAxis ? pendingEllipse.radiusX : pendingEllipse.radiusY,
+        color: rbColor,
+        hideAngle: true,
+        force: true
+      });
+    } else {
+      hud.updateFeedbackLabels(fromPt, gripPt, {
+        primaryLabel: isCtrl ? 'D' : 'R',
+        primaryValue: isCtrl ? target.diameter : target.radius,
+        color: rbColor,
+        force: true
+      });
+    }
   } else if (target.type === 'arc') {
     const gripPt = activeGripDef?.point || targetPt;
     markerPt = gripPt;
@@ -158,9 +175,9 @@ export function updateGripDragFeedback(paper, runtime, target, activeGripId, tar
       if (isFocalGrip) {
         const oppFocusId = activeGripId === 'f1' ? 'f2' : 'f1';
         const oppFocusDef = grips.find((g) => g.id === oppFocusId);
-        const fromPt = isShift ? target.center : (oppFocusDef?.point || target.center);
+        const fromPt = isCtrl ? (oppFocusDef?.point || target.center) : target.center;
         const gripPt = targetPt;
-        const focalSep = isShift ? (fromPt.getDistance(gripPt) * 2) : fromPt.getDistance(gripPt);
+        const focalSep = isCtrl ? fromPt.getDistance(gripPt) : (fromPt.getDistance(gripPt) * 2);
         const axisVec = gripPt.subtract(fromPt);
         let majorAngle = -axisVec.angle;
         if (majorAngle < 0) majorAngle += 360;

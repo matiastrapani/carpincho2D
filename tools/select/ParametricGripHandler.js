@@ -188,6 +188,7 @@ export class ParametricGripHandler {
     const isShift = Boolean(event.event?.shiftKey);
     const isRectCornerGrip = Boolean(target?.type === 'rectangle' && itemData.isRectCornerRadiusGrip);
     const isParametricEdge = Boolean(isParametric && itemData.isParametricEdge);
+    const isBSplineEdge = Boolean(isParametricEdge && itemData.isBSplineEdge && Array.isArray(itemData.cpIndices));
     const isGripMarker = Boolean(isParametric && !itemData.isParametricEdge && itemData.gripId);
     const sm = this.service.selectionManager;
 
@@ -231,7 +232,22 @@ export class ParametricGripHandler {
       ? Boolean(this._wasWholeEntitySelectedOnDown || sm?.isSelectedParametricGrip?.(target, itemData.gripId))
       : false;
 
-    if (isParametricEdge) {
+    if (isBSplineEdge) {
+      const cpIds = itemData.cpIndices.map((idx) => `cp_${idx}`);
+      const isEdgeSelected = cpIds.every((id) => sm?.isSelectedParametricGrip?.(target, id));
+      if (isShift) {
+        if (isEdgeSelected) {
+          cpIds.forEach((id) => sm?.deselectParametricGrip?.(target, id));
+          this.runtime.selectionRenderer?.renderBezierHandles?.();
+          this._getPaper()?.view?.update?.();
+          return;
+        }
+        cpIds.forEach((id) => sm?.selectParametricGrip?.(target, id, true));
+      } else if (!isEdgeSelected) {
+        sm?.selectParametricGrips?.(cpIds.map((id) => ({ entity: target, gripId: id })), false);
+      }
+      this._wasAlreadySelectedOnDown = isEdgeSelected;
+    } else if (isParametricEdge) {
       if (isShift) {
         if (this._wasWholeEntitySelectedOnDown) {
           sm?.deselectEntity?.(target);
@@ -265,9 +281,12 @@ export class ParametricGripHandler {
       }
       if (Array.isArray(grips) && grips.length > 0) {
         let closestGrip = grips.find((g) => g.id === itemData.gripId) || null;
-        if (!closestGrip) {
+        const candidateGrips = isBSplineEdge
+          ? grips.filter((g) => itemData.cpIndices.includes(Number(String(g.id).slice(3))))
+          : grips;
+        if (!closestGrip || isBSplineEdge) {
           let minDist = Infinity;
-          grips.forEach((g) => {
+          candidateGrips.forEach((g) => {
             if (!g?.point) return;
             const d = g.point.getDistance(point);
             if (d < minDist) {
@@ -286,7 +305,7 @@ export class ParametricGripHandler {
     this.activeGripId = itemData.gripId;
     this.gripStartPoint = resolvedStartPt;
     this._isDraggingEdge = isParametricEdge;
-    this._isMultiSelectionDrag = this._hasMixedSubSelection();
+    this._isMultiSelectionDrag = isBSplineEdge ? true : this._hasMixedSubSelection();
     this.session.begin(point, event.event || null);
 
     this.runtime.activeParametricGrip = { entity: itemData.entity, gripId: itemData.gripId };
@@ -399,15 +418,101 @@ export class ParametricGripHandler {
       ? collectEllipticalArcExtensionIntersections(this._getPaper(), this.service, this.runtime, target, targetPaper, event.point)
       : [];
     const customSnapPoints = [...(fixedSnaps || []), ...intersectionSnaps];
-    const targetPt = this.runtime.resolveConstrainedPoint(event.point, {
-      fromPoint: this.gripStartPoint,
-      isShift: isWholeParametricDrag ? isShift : false,
-      path: isArcAngleGrip ? null : targetPaper,
-      excludeEntity: target,
-      ignoreEntities: ignoreList,
-      disableFromPoint: isArcAngleGrip,
-      customSnapPoints: customSnapPoints.length > 0 ? customSnapPoints : null
-    });
+    const isFocalGrip = (target?.type === 'ellipse' || target?.type === 'elliptical_arc') &&
+      (this.activeGripId === 'f1' || this.activeGripId === 'f2');
+    if (isFocalGrip && !isWholeParametricDrag && target._initialEllipseState) {
+      const init = target._initialEllipseState;
+      const initRx = init.radiusX;
+      const initRy = init.radiusY;
+      const initRot = init.rotationAngle || 0;
+      const isXMajor = initRx >= initRy;
+      const majorSemi = isXMajor ? initRx : initRy;
+      const minorSemi = isXMajor ? initRy : initRx;
+      const majorRad = (isXMajor ? initRot : initRot + 90) * (Math.PI / 180);
+      const PointCtor = this._getPaper()?.Point || event.point.constructor;
+      const initMajorDir = new PointCtor(Math.cos(majorRad), Math.sin(majorRad));
+      const initFocalDist = Math.sqrt(Math.max(0, majorSemi * majorSemi - minorSemi * minorSemi));
+      const anchorCenter = init.center || target.center;
+      const pivotPt = isCtrl
+        ? (this.activeGripId === 'f1'
+            ? anchorCenter.add(initMajorDir.multiply(initFocalDist))
+            : anchorCenter.subtract(initMajorDir.multiply(initFocalDist)))
+        : anchorCenter;
+      const collapseRadius = isCtrl ? majorSemi * 2 : majorSemi;
+      if (isShift) {
+        const initMinorDir = new PointCtor(-initMajorDir.y, initMajorDir.x);
+        customSnapPoints.push(
+          { point: pivotPt.add(initMajorDir.multiply(collapseRadius)), type: 'quadrant', entity: targetPaper, priority: 0 },
+          { point: pivotPt.subtract(initMajorDir.multiply(collapseRadius)), type: 'quadrant', entity: targetPaper, priority: 0 },
+          { point: pivotPt.add(initMinorDir.multiply(majorSemi)), type: 'quadrant', entity: targetPaper, priority: 0 },
+          { point: pivotPt.subtract(initMinorDir.multiply(majorSemi)), type: 'quadrant', entity: targetPaper, priority: 0 }
+        );
+      } else {
+        const vec = event.point.subtract(pivotPt);
+        if (vec.length > 1e-6) {
+          customSnapPoints.push({
+            point: pivotPt.add(vec.normalize().multiply(collapseRadius)),
+            type: 'quadrant',
+            entity: targetPaper,
+            priority: 0
+          });
+        }
+      }
+    }
+    let bsplineStaticPath = null;
+    if (target?.type === 'bspline' && !isWholeParametricDrag && this.activeGripId?.startsWith('cp_')) {
+      const activeIdx = Number(this.activeGripId.slice(3));
+      const cps = target.controlPoints || [];
+      const isClosed = Boolean(target.closed) && cps.length >= 3;
+      const count = cps.length;
+      if (Number.isInteger(activeIdx) && activeIdx >= 0 && activeIdx < count) {
+        for (let i = 0; i < count; i += 1) {
+          if (i !== activeIdx) {
+            customSnapPoints.push({
+              point: cps[i].clone(),
+              type: 'endpoint',
+              entity: targetPaper,
+              priority: 1
+            });
+          }
+        }
+        const paperInst = this._getPaper();
+        const curves = Array.isArray(targetPaper?.curves) ? targetPaper.curves : [];
+        const staticSegs = [];
+        for (let s = 0; s < curves.length; s += 1) {
+          const d = (activeIdx - s + count) % count;
+          const isStatic = isClosed
+            ? (count >= 5 && d >= 3 && d <= count - 2)
+            : (count >= 4 && (s < activeIdx - 3 || s > activeIdx));
+          if (!isStatic) continue;
+          const curve = curves[s];
+          if (!curve) continue;
+          if (staticSegs.length === 0) staticSegs.push(curve.segment1.clone());
+          staticSegs.push(curve.segment2.clone());
+        }
+        if (paperInst && staticSegs.length >= 2) {
+          bsplineStaticPath = new paperInst.Path({
+            segments: staticSegs,
+            strokeColor: '#000000',
+            insert: false
+          });
+        }
+      }
+    }
+    let targetPt;
+    try {
+      targetPt = this.runtime.resolveConstrainedPoint(event.point, {
+        fromPoint: this.gripStartPoint,
+        isShift: isWholeParametricDrag ? isShift : false,
+        path: bsplineStaticPath || (isArcAngleGrip ? null : targetPaper),
+        excludeEntity: target,
+        ignoreEntities: ignoreList,
+        disableFromPoint: isArcAngleGrip,
+        customSnapPoints: customSnapPoints.length > 0 ? customSnapPoints : null
+      });
+    } finally {
+      bsplineStaticPath?.remove();
+    }
 
     this.runtime.hud.updateHUD(targetPt);
 
@@ -429,7 +534,7 @@ export class ParametricGripHandler {
       this._destGripMarker = null;
     }
 
-    if (isParametric && target.center && (!this._isDraggingEdge || target.type === 'image')) {
+    if (isParametric && (target.center || target.type === 'bspline') && (!this._isDraggingEdge || target.type === 'image')) {
       const feedback = updateGripDragFeedback(
         this._getPaper(), this.runtime, target, this.activeGripId, targetPt, this.gripStartPoint,
         isWholeParametricDrag, isCtrl, isShift, dragOpts
@@ -458,7 +563,7 @@ export class ParametricGripHandler {
     if (this._isMultiSelectionDrag) {
       if (this.session.isConfirmed) {
         this.session.commitMoveCommand();
-      } else if (!this._isShiftOnDown && this._wasAlreadySelectedOnDown && this.activeGripId && this.activeGripId !== 'edge') {
+      } else if (!this._isShiftOnDown && this._wasAlreadySelectedOnDown && this.activeGripId && this.activeGripId !== 'edge' && !String(this.activeGripId).startsWith('edge_')) {
         const target = this._resolveDomainTarget(this.activeGripEntity);
         this.service.selectionManager?.selectParametricGrip?.(target, this.activeGripId, false);
       }
@@ -512,6 +617,8 @@ export class ParametricGripHandler {
         : (controller?.getTransformState?.() || null);
 
       const convertedEntity =
+        this.converter.tryConvertCircleToEllipse(target, initialState) ||
+        this.converter.tryConvertEllipseToLine(target, initialState) ||
         this.converter.tryConvertEllipseToCircle(target, initialState) ||
         this.converter.tryConvertEllipticalArcToArc(target, initialState) ||
         this.converter.tryConvertEllipticalArcToEllipse(target, initialState);

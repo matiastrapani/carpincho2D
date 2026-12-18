@@ -299,7 +299,22 @@ export class EllipseEntity extends BaseEntity {
     return 'nesw-resize';
   }
 
+  _getCollapseLineInterval(majorSemi, _isXMajor) {
+    return { minProj: -majorSemi, maxProj: majorSemi };
+  }
+
   getGrips() {
+    if (this._pendingConvertToLine?.fromPt && this._pendingConvertToLine?.toPt) {
+      const { fromPt, toPt } = this._pendingConvertToLine;
+      return {
+        grips: [
+          { id: 'start', point: fromPt.clone(), cursor: 'pointer' },
+          { id: 'end', point: toPt.clone(), cursor: 'pointer' }
+        ],
+        outlineSegments: []
+      };
+    }
+
     const c = this.center;
     const rx = this.radiusX;
     const ry = this.radiusY;
@@ -348,7 +363,7 @@ export class EllipseEntity extends BaseEntity {
     const entityItem = this.paperItem;
 
     if (gripId === 'f1' || gripId === 'f2') {
-      if (options.isShiftPressed) {
+      if (!options.isCtrlPressed) {
         return [{ point: anchorCenter.clone(), type: 'center', entity: entityItem, priority: 0 }];
       }
       const isXMajor = initRx >= initRy;
@@ -404,7 +419,7 @@ export class EllipseEntity extends BaseEntity {
 
     if (gripId === 'f1' || gripId === 'f2') {
       let fromPt = anchorCenter.clone();
-      if (!options.isShiftPressed) {
+      if (options.isCtrlPressed) {
         const isXMajor = initRx >= initRy;
         const majorSemi = isXMajor ? initRx : initRy;
         const minorSemi = isXMajor ? initRy : initRx;
@@ -448,6 +463,7 @@ export class EllipseEntity extends BaseEntity {
     };
     this._isGripSolutionValid = true;
     this._pendingConvertToCircle = false;
+    this._pendingConvertToLine = null;
   }
 
   onGripDrag(gripId, currentPt, _startPt, options = {}) {
@@ -457,6 +473,7 @@ export class EllipseEntity extends BaseEntity {
       this.center = currentPt;
       this._isGripSolutionValid = true;
       this._pendingConvertToCircle = false;
+      this._pendingConvertToLine = null;
       return;
     }
 
@@ -479,24 +496,48 @@ export class EllipseEntity extends BaseEntity {
       let focalVec;
       let nextFocalDist;
 
-      if (options.isShiftPressed) {
+      if (options.isCtrlPressed) {
+        const oppFocus = gripId === 'f1' ? initF2 : initF1;
+        const effectivePt = options.isShiftPressed
+          ? oppFocus.add(initMajorDir.multiply(currentPt.subtract(oppFocus).dot(initMajorDir)))
+          : currentPt;
+        nextCenter = oppFocus.add(effectivePt).multiply(0.5);
+        focalVec = gripId === 'f1'
+          ? oppFocus.subtract(effectivePt)
+          : effectivePt.subtract(oppFocus);
+        nextFocalDist = focalVec.length * 0.5;
+      } else {
+        const effectivePt = options.isShiftPressed
+          ? anchorCenter.add(initMajorDir.multiply(currentPt.subtract(anchorCenter).dot(initMajorDir)))
+          : currentPt;
         nextCenter = anchorCenter.clone();
         focalVec = gripId === 'f1'
-          ? anchorCenter.subtract(currentPt)
-          : currentPt.subtract(anchorCenter);
+          ? anchorCenter.subtract(effectivePt)
+          : effectivePt.subtract(anchorCenter);
         nextFocalDist = focalVec.length;
-      } else {
-        const oppFocus = gripId === 'f1' ? initF2 : initF1;
-        nextCenter = oppFocus.add(currentPt).multiply(0.5);
-        focalVec = gripId === 'f1'
-          ? oppFocus.subtract(currentPt)
-          : currentPt.subtract(oppFocus);
-        nextFocalDist = focalVec.length * 0.5;
       }
 
-      if (nextFocalDist >= majorSemi - 1e-6) {
+      if (Math.abs(nextFocalDist - majorSemi) <= 1e-4) {
+        const majorDir = nextFocalDist > 1e-6
+          ? focalVec.normalize()
+          : initMajorDir;
+        const { minProj, maxProj } = this._getCollapseLineInterval(majorSemi, isXMajor);
+        const fromPt = nextCenter.add(majorDir.multiply(minProj));
+        const toPt = nextCenter.add(majorDir.multiply(maxProj));
+        this._isGripSolutionValid = true;
+        this._pendingConvertToCircle = false;
+        this._pendingConvertToLine = { fromPt, toPt };
+        this.paperItem.data.centerPt = nextCenter;
+        this.paperItem.closed = false;
+        this.paperItem.removeSegments();
+        this.paperItem.addSegments([fromPt, toPt]);
+        return;
+      }
+
+      if (nextFocalDist > majorSemi - 1e-6) {
         this._isGripSolutionValid = false;
         this._pendingConvertToCircle = false;
+        this._pendingConvertToLine = null;
         this.paperItem.data.centerPt = anchorCenter.clone();
         this.paperItem.data.radiusX = initRx;
         this.paperItem.data.radiusY = initRy;
@@ -505,6 +546,7 @@ export class EllipseEntity extends BaseEntity {
         return;
       }
 
+      this._pendingConvertToLine = null;
       const exactCircleSnap = nextFocalDist <= 1e-9;
       this._pendingConvertToCircle = exactCircleSnap;
       const nextMinorSemi = exactCircleSnap
@@ -558,7 +600,27 @@ export class EllipseEntity extends BaseEntity {
     }
 
     const radialVec = currentPt.subtract(anchorCenter);
-    const projAlong = Math.max(EllipseEntity.MIN_RADIUS, Math.abs(radialVec.dot(axisDir)));
+    const rawProjAlong = Math.abs(radialVec.dot(axisDir));
+
+    if (rawProjAlong <= 1e-4) {
+      const perpDir = new PointCtor(-axisDir.y, axisDir.x);
+      const otherSemi = spec.axis === 'x' ? initRy : initRx;
+      const isOtherAxisX = spec.axis !== 'x';
+      const { minProj, maxProj } = this._getCollapseLineInterval(otherSemi, isOtherAxisX);
+      const fromPt = anchorCenter.add(perpDir.multiply(minProj));
+      const toPt = anchorCenter.add(perpDir.multiply(maxProj));
+      this._isGripSolutionValid = true;
+      this._pendingConvertToCircle = false;
+      this._pendingConvertToLine = { fromPt, toPt };
+      this.paperItem.data.centerPt = anchorCenter.clone();
+      this.paperItem.closed = false;
+      this.paperItem.removeSegments();
+      this.paperItem.addSegments([fromPt, toPt]);
+      return;
+    }
+
+    this._pendingConvertToLine = null;
+    const projAlong = Math.max(EllipseEntity.MIN_RADIUS, rawProjAlong);
 
     this.paperItem.data.centerPt = anchorCenter.clone();
     this._isGripSolutionValid = true;
@@ -597,6 +659,7 @@ export class EllipseEntity extends BaseEntity {
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
     this._pendingConvertToCircle = false;
+    this._pendingConvertToLine = null;
   }
 
   cancelTransform() {
@@ -607,6 +670,7 @@ export class EllipseEntity extends BaseEntity {
     this._initialEllipseState = null;
     this._isGripSolutionValid = true;
     this._pendingConvertToCircle = false;
+    this._pendingConvertToLine = null;
   }
 
   toJSON() {

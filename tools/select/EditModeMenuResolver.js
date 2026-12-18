@@ -39,6 +39,7 @@ export class EditModeMenuResolver {
     if (entity.data?.isCircleEntity) return 'Círculo';
     if (domainEntity?.type === 'arc' || entity.data?.isArcEntity) return 'Arco';
     if (domainEntity?.type === 'ellipse' || entity.data?.isEllipseEntity) return 'Elipse';
+    if (domainEntity?.type === 'bspline' || entity.data?.isBSpline) return 'B-Spline';
     if (domainEntity?.type === 'rectangle') return 'Rectángulo';
     if (paperInst && entity instanceof paperInst.CompoundPath) return 'Trazado compuesto';
     if (paperInst && entity instanceof paperInst.Path) {
@@ -68,6 +69,7 @@ export class EditModeMenuResolver {
       if (!ent || ent.visible === false) continue;
       const domain = this._resolveDomainEntity(ent);
       if (domain?.usesCenterTransform?.()) continue;
+      if (domain?.type === 'bspline' || ent.data?.isBSpline) continue;
       if (this._containsEntity(this.service.selectedEntities, ent)) continue;
       if (!(ent instanceof paperInst.Path) || !ent.curves || ent.data?.isPointEntity) continue;
       if (ent.bounds && !ent.bounds.expand(tolerance * 2).contains(point)) continue;
@@ -164,9 +166,19 @@ export class EditModeMenuResolver {
   }
 
   _formatParametricGripLabel(domainEntity, gripId, isEdge) {
+    if (isEdge && domainEntity?.type === 'bspline' && typeof gripId === 'string' && gripId.startsWith('edge_')) {
+      const idx = Number(gripId.slice(5));
+      const total = Array.isArray(domainEntity.controlPoints) ? domainEntity.controlPoints.length : 0;
+      const nextIdx = total > 0 ? ((idx + 1) % total) : (idx + 1);
+      return Number.isInteger(idx) ? `Segmento ${idx + 1}–${nextIdx + 1}` : 'Segmento';
+    }
     if (isEdge) {
       if (domainEntity?.type === 'ellipse') return 'Contorno de elipse';
       return domainEntity?.type === 'arc' ? 'Borde de arco' : 'Contorno';
+    }
+    if (typeof gripId === 'string' && gripId.startsWith('cp_')) {
+      const idx = Number(gripId.slice(3));
+      return Number.isInteger(idx) ? `Punto de control ${idx + 1}` : 'Punto de control';
     }
     const labels = {
       center: 'Centro',
@@ -203,9 +215,14 @@ export class EditModeMenuResolver {
       const gripId = data.gripId || (isEdge ? 'edge' : 'grip');
       const nearestPt = res.point || res.item?.getNearestPoint?.(point) || res.item?.position;
       const dist = nearestPt ? nearestPt.getDistance(point) : 0;
-      const isSelected = !isEdge && typeof this.service.isSelectedParametricGrip === 'function'
-        ? Boolean(this.service.isSelectedParametricGrip(domainEntity, gripId))
-        : false;
+      const isBSplineEdge = Boolean(isEdge && data.isBSplineEdge && Array.isArray(data.cpIndices));
+      const isSelected = isBSplineEdge
+        ? data.cpIndices.every((idx) => Boolean(this.service.isSelectedParametricGrip?.(domainEntity, `cp_${idx}`)))
+        : (
+            !isEdge && typeof this.service.isSelectedParametricGrip === 'function'
+              ? Boolean(this.service.isSelectedParametricGrip(domainEntity, gripId))
+              : false
+          );
 
       candidates.push({
         kind: isEdge ? 'parametricEdge' : 'parametricGrip',

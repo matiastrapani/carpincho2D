@@ -305,6 +305,12 @@ export class MixedDragSnapshot {
             seg.point = item.initialSegments[idx].point.add(globalDelta);
           }
         });
+        if (item.hasDomainTransform && item.initialTransformState?.controlPoints && paperItem.data) {
+          paperItem.data.controlPoints = item.initialTransformState.controlPoints.map((pt) => ({
+            x: pt.x + globalDelta.x,
+            y: pt.y + globalDelta.y
+          }));
+        }
       } else if (item.initialPos) {
         item.entity.position = item.initialPos.add(globalDelta);
       }
@@ -385,6 +391,9 @@ export class MixedDragSnapshot {
             seg.handleOut = initSeg.handleOut.clone();
           }
         });
+        if (item.hasDomainTransform && item.initialTransformState?.controlPoints && paperItem.data) {
+          paperItem.data.controlPoints = item.initialTransformState.controlPoints.map((pt) => ({ x: pt.x, y: pt.y }));
+        }
       } else if (item.initialPos) {
         item.entity.position = item.initialPos.clone();
       }

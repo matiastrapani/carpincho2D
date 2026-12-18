@@ -192,6 +192,37 @@ export class BoxSelectHandler {
         if (domainEntity?.hasParametricGrips?.() && typeof domainEntity.getGrips === 'function') {
           const rawGrips = domainEntity.getGrips();
           const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+          if (domainEntity.type === 'bspline') {
+            const pushGrip = (gripId) => {
+              const key = `${entity?.id}:${gripId}`;
+              if (!seenParametricGrips.has(key)) {
+                seenParametricGrips.add(key);
+                parametricGripsToSelect.push({ entity: domainEntity, gripId });
+              }
+            };
+            const cps = Array.isArray(domainEntity.controlPoints) ? domainEntity.controlPoints : [];
+            (grips || []).forEach((g) => {
+              if (g?.point && boxBounds.contains(g.point)) {
+                pushGrip(g.id);
+              }
+            });
+            if (!isWindowSelection && cps.length >= 2 && paperInst?.Path?.Line) {
+              const isClosed = Boolean(domainEntity.closed) && cps.length >= 3;
+              const segCount = isClosed ? cps.length : cps.length - 1;
+              for (let i = 0; i < segCount; i += 1) {
+                const nextIdx = (i + 1) % cps.length;
+                const tempLine = new paperInst.Path.Line({ from: cps[i], to: cps[nextIdx], insert: false });
+                const hitSeg = tempLine.curves?.[0] ? curveIntersectsRect(tempLine.curves[0], boxBounds) : false;
+                tempLine.remove();
+                if (hitSeg) {
+                  pushGrip(`cp_${i}`);
+                  pushGrip(`cp_${nextIdx}`);
+                }
+              }
+            }
+            return;
+          }
+
           const curves = paperInst && entity instanceof paperInst.Path ? (entity.curves || []) : [];
           const crossesOutline = !isWindowSelection && Boolean(
             entity?.bounds &&

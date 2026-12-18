@@ -7,6 +7,7 @@ import { ReplaceEntityCommand } from '../../services/commands/cadCommands.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import { CircleEntity } from '../../entities/CircleEntity.js';
 import { EllipseEntity } from '../../entities/EllipseEntity.js';
+import { LineEntity } from '../../entities/LineEntity.js';
 
 export class ParametricEntityConverter {
   constructor(service, runtime) {
@@ -16,6 +17,85 @@ export class ParametricEntityConverter {
 
   _getPaper() {
     return this.runtime?.paper || (typeof paper !== 'undefined' ? paper : null);
+  }
+
+  tryConvertCircleToEllipse(target, initialState) {
+    if (!target || target.type !== 'circle') return false;
+    const pending = target._pendingConvertToEllipse;
+    if (!pending) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const ellipseEntity = EllipseEntity.create(
+      pending.center,
+      pending.radiusX,
+      pending.radiusY,
+      pending.rotationAngle,
+      {
+        paper: p,
+        isDynamic: oldPaper.data?.isDynamicStroke !== false,
+        baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+        layerId: oldPaper.data?.layerId
+      }
+    );
+    if (!ellipseEntity) return false;
+
+    const newPaper = ellipseEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.origFillColor = oldPaper.data?.origFillColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    ellipseEntity.name = this.runtime?.generateNextEntityName?.('Elipse') || 'Elipse';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, ellipseEntity);
+    this.service.executeCommand(replaceCmd);
+    return true;
+  }
+
+  tryConvertEllipseToLine(target, initialState) {
+    if (!target || (target.type !== 'ellipse' && target.type !== 'elliptical_arc')) return false;
+    const pending = target._pendingConvertToLine;
+    if (!pending?.fromPt || !pending?.toPt) return false;
+
+    const p = this._getPaper();
+    const oldPaper = target.paperItem;
+    if (!p || !oldPaper) return false;
+
+    const lineEntity = LineEntity.create(pending.fromPt, pending.toPt, {
+      paper: p,
+      isDynamic: oldPaper.data?.isDynamicStroke !== false,
+      baseWidth: oldPaper.data?.baseStrokeWidth ?? 1,
+      layerId: oldPaper.data?.layerId
+    });
+    if (!lineEntity) return false;
+
+    const newPaper = lineEntity.paperItem;
+    newPaper.data.origStrokeColor = oldPaper.data?.origStrokeColor;
+    newPaper.data.colorByLayer = oldPaper.data?.colorByLayer;
+    newPaper.data.strokeWidthByLayer = oldPaper.data?.strokeWidthByLayer;
+    newPaper.data.opacityByLayer = oldPaper.data?.opacityByLayer;
+    newPaper.data.origOpacity = oldPaper.data?.origOpacity;
+    lineEntity.name = this.runtime?.generateNextEntityName?.('Línea') || 'Línea';
+
+    if (initialState) {
+      target.applyTransformState(initialState);
+    }
+    target._pendingConvertToLine = null;
+    target._pendingConvertToCircle = false;
+    target._pendingCloseToEllipse = false;
+    target._wasClosedPreview = false;
+    target._closedSnapGripId = null;
+    target._isGripSolutionValid = true;
+    const replaceCmd = new ReplaceEntityCommand(this.service, target, lineEntity);
+    this.service.executeCommand(replaceCmd);
+    return true;
   }
 
   tryConvertEllipseToCircle(target, initialState) {

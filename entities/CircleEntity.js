@@ -38,6 +38,7 @@ export class CircleEntity extends BaseEntity {
       ? options.rotationAngle
       : (Number.isFinite(data.rotationAngle) ? data.rotationAngle : 0);
     this._initialCircleState = null;
+    this._pendingConvertToEllipse = null;
   }
 
   get position() {
@@ -274,6 +275,37 @@ export class CircleEntity extends BaseEntity {
   }
 
   getGrips() {
+    if (this._pendingConvertToEllipse) {
+      const { center: c, radiusX: rx, radiusY: ry, rotationAngle: rot } = this._pendingConvertToEllipse;
+      if (!c || !Number.isFinite(rx) || !Number.isFinite(ry)) return { grips: [], outlineSegments: [] };
+      const PointCtor = this.paper?.Point || c.constructor;
+      const cardinalGrips = CARDINAL_GRIP_SPECS.map(({ id, offsetDeg }) => {
+        const angleDeg = rot + offsetDeg;
+        const rad = angleDeg * DEG_TO_RAD;
+        const dist = (id === 'e' || id === 'w') ? rx : ry;
+        return {
+          id,
+          point: new PointCtor(c.x + dist * Math.cos(rad), c.y + dist * Math.sin(rad)),
+          cursor: CircleEntity._resolveCursorForAngle(angleDeg)
+        };
+      });
+      const f = Math.sqrt(Math.abs(rx * rx - ry * ry));
+      const majorAngleRad = (rx >= ry ? rot : rot + 90) * DEG_TO_RAD;
+      const dx = f * Math.cos(majorAngleRad);
+      const dy = f * Math.sin(majorAngleRad);
+      const f1 = new PointCtor(c.x - dx, c.y - dy);
+      const f2 = new PointCtor(c.x + dx, c.y + dy);
+      return {
+        grips: [
+          { id: 'center', point: c.clone(), cursor: 'move' },
+          { id: 'f1', point: f1, cursor: 'move', style: 'bezierHandle', isPivotCandidate: false },
+          { id: 'f2', point: f2, cursor: 'move', style: 'bezierHandle', isPivotCandidate: false },
+          ...cardinalGrips
+        ],
+        outlineSegments: []
+      };
+    }
+
     const c = this.center;
     const r = this.radius;
     if (!c || !Number.isFinite(r)) return { grips: [], outlineSegments: [] };
@@ -306,6 +338,7 @@ export class CircleEntity extends BaseEntity {
       radius: this.radius,
       rotationAngle: this.rotationAngle
     };
+    this._pendingConvertToEllipse = null;
   }
 
   onGripDrag(gripId, currentPt, _startPt, options = {}) {
@@ -348,28 +381,49 @@ export class CircleEntity extends BaseEntity {
 
     const radialVec = currentPt.subtract(anchorCenter);
 
-    // 2. Shift: ortogonal respecto a los ejes locales del círculo con centro fijo
+    // 2. Shift: convierte en elipse respetando los ejes locales del círculo con centro fijo
     if (options.isShiftPressed) {
       const PointCtor = this.paper?.Point || currentPt.constructor;
       const mainRad = (initialRot + spec.offsetDeg) * DEG_TO_RAD;
       const mainDir = new PointCtor(Math.cos(mainRad), Math.sin(mainRad));
-      const perpDir = new PointCtor(-mainDir.y, mainDir.x);
 
-      const projMain = radialVec.dot(mainDir);
-      const projPerp = radialVec.dot(perpDir);
+      const projMain = Math.max(CircleEntity.MIN_RADIUS, Math.abs(radialVec.dot(mainDir)));
+      const isXAxis = spec.id === 'e' || spec.id === 'w';
+      const nextRx = isXAxis ? projMain : initialRadius;
+      const nextRy = isXAxis ? initialRadius : projMain;
 
-      this.center = anchorCenter;
-      if (Math.abs(projMain) >= Math.abs(projPerp)) {
-        this.radius = Math.max(CircleEntity.MIN_RADIUS, Math.abs(projMain));
-        this.rotationAngle = projMain >= 0 ? initialRot : initialRot + 180;
+      this.rotationAngle = initialRot;
+      if (Math.abs(nextRx - nextRy) > 1e-3 && this.paper && this.paperItem) {
+        this.paperItem.data.centerPt = anchorCenter.clone();
+        this.paperItem.data.radius = projMain;
+        const tempEllipse = new this.paper.Path.Ellipse({
+          center: anchorCenter,
+          radius: [nextRx, nextRy],
+          insert: false
+        });
+        if (Math.abs(initialRot) > 1e-9) {
+          tempEllipse.rotate(initialRot, anchorCenter);
+        }
+        this.paperItem.removeSegments();
+        this.paperItem.addSegments(tempEllipse.segments);
+        this.paperItem.closed = true;
+        tempEllipse.remove();
+        this._pendingConvertToEllipse = {
+          center: anchorCenter.clone(),
+          radiusX: nextRx,
+          radiusY: nextRy,
+          rotationAngle: initialRot
+        };
       } else {
-        this.radius = Math.max(CircleEntity.MIN_RADIUS, Math.abs(projPerp));
-        this.rotationAngle = projPerp >= 0 ? initialRot + 90 : initialRot - 90;
+        this._pendingConvertToEllipse = null;
+        this.center = anchorCenter;
+        this.radius = initialRadius;
       }
       return;
     }
 
     // 3. Libre: centro fijo, radio y orientación siguen libremente al cursor
+    this._pendingConvertToEllipse = null;
     this.center = anchorCenter;
     this.radius = Math.max(CircleEntity.MIN_RADIUS, radialVec.length);
     if (radialVec.length > 1e-6) {
@@ -381,6 +435,7 @@ export class CircleEntity extends BaseEntity {
   endTransform() {
     super.endTransform();
     this._initialCircleState = null;
+    this._pendingConvertToEllipse = null;
   }
 
   cancelTransform() {
@@ -397,6 +452,7 @@ export class CircleEntity extends BaseEntity {
     }
     super.cancelTransform();
     this._initialCircleState = null;
+    this._pendingConvertToEllipse = null;
   }
 
   toJSON() {

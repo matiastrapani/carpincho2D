@@ -203,8 +203,7 @@ export function collectIntersectionCandidates({
     });
   });
 
-  const intersectionTargets = Array.from(new Set([...snapTargets, ...circleTargets, ...ellipseTargets]))
-    .filter((ent) => ent !== activePath);
+  const intersectionTargets = Array.from(new Set([...snapTargets, ...circleTargets, ...ellipseTargets]));
 
   const isPointValidOnEllipticalArc = (ent, pt) => {
     if (!ent?.data?.isEllipticalArcEntity && ent?.data?.entity?.type !== 'elliptical_arc') return true;

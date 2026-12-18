@@ -139,6 +139,17 @@ export class MoveCommand {
               });
             }
           }
+        } else if (domain?.type === 'bspline' && Array.isArray(domain.paperItem?.data?.controlPoints)) {
+          const p0Init = item.initialPos || item.initialSegments[0]?.point;
+          const p0Final = item.finalPos || item.finalSegments[0]?.point;
+          if (p0Init && p0Final) {
+            const delta = useFinal ? p0Final.subtract(p0Init) : p0Init.subtract(p0Final);
+            if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.y) > 1e-9) {
+              domain.paperItem.data.controlPoints = domain.paperItem.data.controlPoints.map(
+                (pt) => ({ x: pt.x + delta.x, y: pt.y + delta.y })
+              );
+            }
+          }
         }
       } else {
         const pos = useFinal ? item.finalPos : item.initialPos;
