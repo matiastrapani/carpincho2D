@@ -61,6 +61,11 @@ export function applyTrimMetadata(service, targetPath, remainingPaths, reservedN
   delete origData.localHeight;
   delete origData.isPolyCurve;
   delete origData.subCurves;
+  delete origData.isBSpline;
+  delete origData.degree;
+  delete origData.closed;
+  delete origData.controlPoints;
+  delete origData.knots;
 
   const fallbackColor = CAD_THEME.properties.customFallbackColor;
   const resolvedOrigColor = service.runtime?.propertyManager
@@ -81,6 +86,7 @@ export function applyTrimMetadata(service, targetPath, remainingPaths, reservedN
     const isArcDomain = Boolean(segEntry?.paperItem && segEntry.type === 'arc');
     const isEllipticalArcDomain = Boolean(segEntry?.paperItem && segEntry.type === 'elliptical_arc');
     const isPolyCurveDomain = Boolean(segEntry?.paperItem && segEntry.type === 'polycurve');
+    const isBSplineDomain = Boolean(segEntry?.paperItem && segEntry.type === 'bspline');
     const segPath = segEntry?.paperItem || segEntry;
     const nextName = resolveUniqueTrimName(service.runtime, baseName, targetPath, reservedNames);
     const arcData = isArcDomain
@@ -111,6 +117,15 @@ export function applyTrimMetadata(service, targetPath, remainingPaths, reservedN
               isPolyCurve: true,
               subCurves: segPath.data.subCurves
             }
+          : isBSplineDomain
+            ? {
+                entity: segEntry,
+                isBSpline: true,
+                degree: segPath.data.degree,
+                closed: segPath.data.closed,
+                controlPoints: segPath.data.controlPoints,
+                ...(Array.isArray(segPath.data.knots) ? { knots: segPath.data.knots } : {})
+              }
           : {};
     segPath.data = { ...origData, ...arcData };
     segPath.name = nextName;
@@ -119,11 +134,11 @@ export function applyTrimMetadata(service, targetPath, remainingPaths, reservedN
     segPath.strokeWidth = origStrokeWidth;
     segPath.closed = false;
     segPath.data.layerId = layerId;
-    if (isArcDomain || isEllipticalArcDomain || isPolyCurveDomain) {
+    if (isArcDomain || isEllipticalArcDomain || isPolyCurveDomain || isBSplineDomain) {
       segEntry.paperItem = segPath;
     }
 
-    return (isArcDomain || isEllipticalArcDomain || isPolyCurveDomain)
+    return (isArcDomain || isEllipticalArcDomain || isPolyCurveDomain || isBSplineDomain)
       ? segEntry
       : (service._resolveDomainEntity?.(segPath) || segPath);
   });

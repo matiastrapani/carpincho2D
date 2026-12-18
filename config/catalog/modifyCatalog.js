@@ -562,5 +562,32 @@ export const MODIFY_CATALOG = {
       nothingExploded: 'No fue posible convertir las entidades seleccionadas.',
       cancelled: 'Conversión cancelada.'
     }
+  },
+  blend: {
+    id: 'blend',
+    displayName: 'Empalmar',
+    aliases: ['EMPALMAR', 'BLEND', 'BLENDCRV', 'BL'],
+    ui: { buttonId: 'btnFillet', iconId: 'currentFilletIcon', iconName: 'custom:blend' },
+    prompts: {
+      first: 'Seleccione la primera entidad a empalmar',
+      second: 'Seleccione la segunda entidad a empalmar',
+      confirm: 'Ajuste opciones o confirme el empalme (clic izq, Enter o clic der)',
+      tension: (val) => `Especifique tensión <${val}>`
+    },
+    options: {
+      c0: { key: 'C0', aliases: ['C0', 'G0'], label: 'C0' },
+      c1: { key: 'C1', aliases: ['C1', 'G1'], label: 'C1' },
+      c2: { key: 'C2', aliases: ['C2', 'G2'], label: 'C2' },
+      tension: { key: 'T', aliases: ['T', 'TENSION', 'TENSIÓN'], label: 'Tensión' }
+    },
+    logs: {
+      created: ({ nameA, nameB, mode }) => `Empalme ${mode.toUpperCase()} creado entre ${nameA} y ${nameB}.`,
+      modeChanged: ({ mode }) => `Continuidad de empalme: ${mode.toUpperCase()}.`,
+      tensionChanged: ({ value }) => `Tensión de empalme: ${value.toFixed(2)}.`,
+      invalidTension: 'La tensión debe ser un número mayor a 0 (ej. 0.5, 1, 1.5).',
+      invalidEntity: 'La entidad seleccionada no es válida para empalmar (debe ser abierta).',
+      sameEntity: 'Debe seleccionar dos entidades diferentes.',
+      cancelled: 'Empalme cancelado.'
+    }
   }
 };

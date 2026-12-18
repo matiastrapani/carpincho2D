@@ -149,5 +149,6 @@ offline para descargar. Más que nada que sepas
 por donde se va a desarrollar lo que falta
 
 falla el osnap en polycurvas
-extension y trim de bsplines y splines
 edicion de bsplines, splines y beziers
+
+iconos pixel perfect

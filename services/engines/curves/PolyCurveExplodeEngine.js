@@ -14,6 +14,7 @@ const TYPE_LABEL_MAP = {
   arc: 'Arco',
   elliptical_arc: 'Arco de elipse',
   spline: 'Spline',
+  bspline: 'B-Spline',
   bezier: 'Bézier',
   polycurve: 'Policurva',
   rectangle: 'Rectángulo'
@@ -29,6 +30,10 @@ export class PolyCurveExplodeEngine {
     const item = BaseEntity.toPaperItem(domain);
     if (!item || item.className === 'Raster' || item.data?.isImageEntity) return false;
     if (domain.type === 'circle' || domain.type === 'ellipse') return false;
+    if (domain.type === 'bspline' || item.data?.isBSpline) {
+      const multi = domain._findInteriorMultipleKnots?.() || [];
+      return multi.length > 0;
+    }
     const curves = item.curves;
     return Array.isArray(curves) && curves.length >= 1;
   }

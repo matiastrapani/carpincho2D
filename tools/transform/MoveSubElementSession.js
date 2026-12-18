@@ -46,7 +46,7 @@ export class MoveSubElementSession {
     }
 
     for (const entry of this._parametricGripEntries) {
-      if (entry.paperItem) {
+      if (entry.paperItem && entry.domain?.type !== 'bspline') {
         excludeEntities.push(entry.paperItem);
         extraIgnoreEntities.push(entry.paperItem);
       }
@@ -283,8 +283,8 @@ export class MoveSubElementSession {
     (this.service?.selectedParametricGrips || []).forEach((entry) => {
       const domain = entry?.entity?.paperItem ? entry.entity : entry?.entity?.data?.entity;
       const paperItem = domain?.paperItem;
-      const isCircular = domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse';
-      if (!domain || !isCircular || !paperItem || selectedPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
+      const isSupported = domain?.type === 'circle' || domain?.type === 'arc' || domain?.type === 'ellipse' || domain?.type === 'bspline';
+      if (!domain || !isSupported || !paperItem || selectedPaperSet.has(paperItem) || !editingPaperSet.has(paperItem)) return;
       if (!gripsByPaper.has(paperItem)) {
         gripsByPaper.set(paperItem, { domain, paperItem, gripIds: new Set() });
       }
@@ -295,7 +295,7 @@ export class MoveSubElementSession {
       const ids = Array.from(gripIds);
       if (ids.length === 0) return;
       const initialState = domain.getTransformState();
-      if (ids.length >= 2 || ids.includes('center')) {
+      if (domain.type !== 'bspline' && (ids.length >= 2 || ids.includes('center'))) {
         this._parametricGripEntries.push({ domain, paperItem, mode: 'whole', initialState });
         return;
       }

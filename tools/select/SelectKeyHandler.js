@@ -3,6 +3,7 @@
  */
 
 import { TransformEntityCommand } from '../../services/commands/cadCommands.js';
+import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectKeyHandler {
   constructor(tool) {
@@ -82,6 +83,52 @@ export class SelectKeyHandler {
       }
       this.service.selectionManager.selectAll();
       return true;
+    }
+
+    if (!isOtherInputFocused && (key === 'Backspace' || key === 'Delete')) {
+      if (isConsoleInput && event.target.value.length > 0) return false;
+
+      const selectedGrips = this.service.selectedParametricGrips || [];
+      const bsplineGrips = selectedGrips.filter((g) => {
+        const ent = BaseEntity.fromItem(g?.entity) || g?.entity;
+        return ent?.type === 'bspline' && typeof g?.gripId === 'string' && g.gripId.startsWith('cp_');
+      });
+
+      if (bsplineGrips.length > 0) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        const byEntity = new Map();
+        for (const g of bsplineGrips) {
+          const ent = BaseEntity.fromItem(g.entity) || g.entity;
+          const idx = Number(g.gripId.slice(3));
+          if (!Number.isInteger(idx)) continue;
+          if (!byEntity.has(ent)) byEntity.set(ent, []);
+          byEntity.get(ent).push(idx);
+        }
+
+        let removedAny = false;
+        for (const [ent, indices] of byEntity.entries()) {
+          const uniqueSortedDesc = [...new Set(indices)].sort((a, b) => b - a);
+          const initialState = ent.getTransformState?.();
+          let entityChanged = false;
+          for (const idx of uniqueSortedDesc) {
+            if (ent.removeControlPoint(idx)) entityChanged = true;
+          }
+          if (entityChanged) {
+            removedAny = true;
+            const finalState = ent.getTransformState?.();
+            if (initialState && finalState) {
+              const cmd = new TransformEntityCommand(this.service, ent, initialState, finalState);
+              this.service.executeCommand(cmd);
+            }
+          }
+        }
+
+        if (removedAny) {
+          this.service.selectedParametricGrips = selectedGrips.filter((g) => !bsplineGrips.includes(g));
+          this.tool._refreshView();
+          return true;
+        }
+      }
     }
 
     if (key === 'Escape') {

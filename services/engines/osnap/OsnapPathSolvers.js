@@ -295,7 +295,7 @@ export function collectEditingHandleCandidates({
         if (!g?.point || isSelfPoint(g.point)) return;
         const dist = g.point.getDistance(mousePoint);
         if (dist <= snapRadius) {
-          candidates.push({ point: g.point.clone(), type: 'node', entity: ent, dist, priority: 0 });
+          candidates.push({ point: g.point.clone(), type: 'endpoint', entity: ent, dist, priority: 0 });
         }
       });
       return;

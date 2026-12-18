@@ -7,6 +7,7 @@
 import { BaseEntity } from '../../../entities/BaseEntity.js';
 import { ArcEntity } from '../../../entities/ArcEntity.js';
 import { EllipticalArcEntity } from '../../../entities/EllipticalArcEntity.js';
+import { BSplineEntity } from '../../../entities/BSplineEntity.js';
 import {
   computeExtendInfo,
   computeArcExtendInfo,
@@ -14,6 +15,12 @@ import {
   solveBezierFactorForArcLength,
   applyBezierExtension
 } from './ExtendMath.js';
+import {
+  computeBSplineExtendInfo,
+  computeBSplineExtensionState,
+  applyBSplineExtensionState
+} from './ExtendBSplineMath.js';
+import { findClosestBSplineParam, sliceBSpline } from '../curves/BSplineMath.js';
 import { intersectCircleCircle, intersectCircleWithPath } from './CircleIntersectionMath.js';
 import {
   intersectEllipseEllipse,
@@ -75,6 +82,24 @@ function buildVirtualProbe(paperInst, item, hitPt) {
     if (rotationAngle) probe.rotate(rotationAngle, centerPt);
     probe.data = { isEllipseEntity: true, centerPt: centerPt.clone(), radiusX, radiusY, rotationAngle };
     return { item, probe, isClosed: false, extendInfo: info, side: info?.isStart ? 'start' : 'end' };
+  }
+
+  if (item.data?.isBSpline) {
+    const probe = item.clone({ insert: false });
+    const info = computeBSplineExtendInfo(paperInst, probe, hitPt);
+    if (!info) {
+      return { item, probe, isClosed: false, extendInfo: null, side: null };
+    }
+    const maxBSplineExt = Math.max(probe.length * 1.5, 250);
+    const extendBSplineEnd = (isStartSide) => {
+      const endInfo = computeBSplineExtendInfo(paperInst, probe, isStartSide ? probe.firstSegment.point : probe.lastSegment.point, { forceIsStart: isStartSide });
+      if (!endInfo) return;
+      const extState = computeBSplineExtensionState(endInfo, 'smooth', maxBSplineExt, { exactArcLength: false });
+      applyBSplineExtensionState(paperInst, probe, extState);
+    };
+    extendBSplineEnd(true);
+    extendBSplineEnd(false);
+    return { item, probe, isClosed: false, extendInfo: info, side: info.isStart ? 'start' : 'end' };
   }
 
   const probe = item.clone({ insert: false });
@@ -543,6 +568,104 @@ function resolvePathTrimExtendCandidates(paperInst, item, probe, vertexPt, hitPt
   return results;
 }
 
+function buildBSplineMutationFromState(paperInst, item, opKind, initialState, finalState, rubberSegments) {
+  if (!finalState || !Array.isArray(finalState.controlPoints) || finalState.controlPoints.length < BSplineEntity.MIN_CONTROL_POINTS) {
+    return null;
+  }
+  return {
+    kind: 'bspline',
+    opKind,
+    entity: BaseEntity.fromItem(item) || item,
+    initialState,
+    finalState,
+    rubberSegments
+  };
+}
+
+function resolveBSplineTrimExtendCandidates(paperInst, item, probe, vertexPt, hitPt, { allowExtend = true, allowTrim = true } = {}) {
+  const cps = item.data?.controlPoints;
+  if (!Array.isArray(cps) || cps.length < BSplineEntity.MIN_CONTROL_POINTS) return [];
+  const knots = Array.isArray(item.data?.knots) ? item.data.knots.slice() : null;
+  const initialState = {
+    closed: false,
+    controlPoints: cps.map((pt) => ({ x: Number(pt.x), y: Number(pt.y) })),
+    knots
+  };
+
+  const startPt = item.firstSegment.point;
+  const endPt = item.lastSegment.point;
+  const endpointSnapTol = 1e-3;
+  if (vertexPt.getDistance(startPt) <= endpointSnapTol || vertexPt.getDistance(endPt) <= endpointSnapTol) {
+    const matchedEnd = vertexPt.getDistance(startPt) <= endpointSnapTol ? startPt : endPt;
+    return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: matchedEnd.getDistance(hitPt) }];
+  }
+
+  const origStartLoc = probe.getNearestLocation(startPt);
+  const origEndLoc = probe.getNearestLocation(endPt);
+  const hLoc = probe.getNearestLocation(hitPt);
+  if (!origStartLoc || !origEndLoc || !hLoc) return [];
+
+  const minOrig = Math.min(origStartLoc.offset, origEndLoc.offset);
+  const maxOrig = Math.max(origStartLoc.offset, origEndLoc.offset);
+  const vOffsets = findAllLocationsNearPoint(paperInst, probe, vertexPt, minOrig, maxOrig, 0.15);
+  const tol = 1e-4;
+  const results = [];
+
+  vOffsets.forEach((vOff) => {
+    if (vOff >= minOrig - tol && vOff <= maxOrig + tol) {
+      if (!allowTrim) {
+        results.push({ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 });
+        return;
+      }
+      const keepBeforeV = hLoc.offset <= vOff;
+      const uVertex = findClosestBSplineParam(cps, vertexPt, { closed: false, knots });
+      const uStart = keepBeforeV ? 0 : uVertex;
+      const uEnd = keepBeforeV ? uVertex : 1;
+      const sliced = sliceBSpline(cps, uStart, uEnd, { closed: false, knots });
+      if (!sliced?.controlPoints || sliced.controlPoints.length < BSplineEntity.MIN_CONTROL_POINTS) return;
+      const finalState = {
+        closed: false,
+        controlPoints: sliced.controlPoints,
+        knots: sliced.knots || null
+      };
+      const rubberSegments = keepBeforeV
+        ? extractPathSubSegments(paperInst, probe, vOff, maxOrig, vertexPt, null)
+        : extractPathSubSegments(paperInst, probe, minOrig, vOff, null, vertexPt);
+      const mutation = buildBSplineMutationFromState(paperInst, item, 'trim', initialState, finalState, rubberSegments);
+      if (mutation) results.push({ mutation, endBias: 0 });
+      return;
+    }
+
+    if (!allowExtend) {
+      results.push({ mutation: { kind: 'intact', entity: BaseEntity.fromItem(item) || item }, endBias: 0 });
+      return;
+    }
+
+    const isReversed = origStartLoc.offset > origEndLoc.offset;
+    const extendsStart = isReversed ? (vOff > maxOrig) : (vOff < minOrig);
+    const origAnchorPt = extendsStart ? startPt : endPt;
+    const dist = Math.max(0, Math.abs(extendsStart ? (minOrig - vOff) : (vOff - maxOrig)));
+    const extendInfo = computeBSplineExtendInfo(paperInst, item, origAnchorPt, { forceIsStart: extendsStart });
+    if (!extendInfo) return;
+
+    const extState = computeBSplineExtensionState(extendInfo, 'smooth', dist, { exactArcLength: true });
+    const finalState = {
+      closed: false,
+      controlPoints: extState.controlPoints,
+      knots: extState.knots || null
+    };
+    const rubberSegments = extendsStart
+      ? extractPathSubSegments(paperInst, probe, vOff, minOrig, vertexPt, origAnchorPt)
+      : extractPathSubSegments(paperInst, probe, maxOrig, vOff, origAnchorPt, vertexPt);
+    const mutation = buildBSplineMutationFromState(paperInst, item, 'extend', initialState, finalState, rubberSegments);
+    if (mutation) {
+      results.push({ mutation, endBias: origAnchorPt.getDistance(hitPt) });
+    }
+  });
+
+  return results;
+}
+
 function buildEntityMutationCandidates(paperInst, probeData, vertexPt, hitPt, modeFlags) {
   if (probeData.isClosed) {
     return [{ mutation: { kind: 'intact', entity: BaseEntity.fromItem(probeData.item) || probeData.item }, endBias: 0 }];
@@ -552,6 +675,9 @@ function buildEntityMutationCandidates(paperInst, probeData, vertexPt, hitPt, mo
   }
   if (probeData.item.data?.isEllipticalArcEntity) {
     return resolveEllipticalArcTrimExtendCandidates(paperInst, probeData.item, vertexPt, hitPt, modeFlags);
+  }
+  if (probeData.item.data?.isBSpline) {
+    return resolveBSplineTrimExtendCandidates(paperInst, probeData.item, probeData.probe, vertexPt, hitPt, modeFlags);
   }
   return resolvePathTrimExtendCandidates(paperInst, probeData.item, probeData.probe, vertexPt, hitPt, modeFlags);
 }

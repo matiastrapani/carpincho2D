@@ -189,6 +189,16 @@ export class ExtendCommand {
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
+    if (this.arcPayload?.mode === 'bspline') {
+      const paperItem = BaseEntity.toPaperItem(this.path);
+      const state = this.arcPayload.finalState;
+      if (paperItem?.data && state && typeof this.path?.applyTransformState === 'function') {
+        paperItem.data.knots = Array.isArray(state.knots) ? state.knots.slice() : undefined;
+        this.path.applyTransformState(state);
+      }
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
     if (this.subCurvesPayload?.finalSubCurves) {
       const paperItem = BaseEntity.toPaperItem(this.path);
       if (paperItem?.data) paperItem.data.subCurves = cloneSubCurvesMeta(this.subCurvesPayload.finalSubCurves);
@@ -218,6 +228,16 @@ export class ExtendCommand {
     }
     if (this.arcPayload?.mode === 'ellipticalArc') {
       this.path?.setEllipticalArcParameters?.(this.arcPayload.initialArcState);
+      refreshEditViewport(this.service, { updateStrokes: true });
+      return;
+    }
+    if (this.arcPayload?.mode === 'bspline') {
+      const paperItem = BaseEntity.toPaperItem(this.path);
+      const state = this.arcPayload.initialState;
+      if (paperItem?.data && state && typeof this.path?.applyTransformState === 'function') {
+        paperItem.data.knots = Array.isArray(state.knots) ? state.knots.slice() : undefined;
+        this.path.applyTransformState(state);
+      }
       refreshEditViewport(this.service, { updateStrokes: true });
       return;
     }
@@ -332,6 +352,13 @@ export class ConnectCommand {
         m.entity.setArcParameters?.(m.finalArcState);
       } else if (m.kind === 'ellipticalArc') {
         m.entity.setEllipticalArcParameters?.(m.finalArcState);
+      } else if (m.kind === 'bspline') {
+        const paperItem = BaseEntity.toPaperItem(m.entity);
+        const state = m.finalState;
+        if (paperItem?.data && state && typeof m.entity?.applyTransformState === 'function') {
+          paperItem.data.knots = Array.isArray(state.knots) ? state.knots.slice() : undefined;
+          m.entity.applyTransformState(state);
+        }
       } else if (m.kind === 'path') {
         applyPathSegmentsSnapshot(paperInst, m.entity, m.finalSegments);
       }
@@ -352,6 +379,13 @@ export class ConnectCommand {
         m.entity.setArcParameters?.(m.initialArcState);
       } else if (m.kind === 'ellipticalArc') {
         m.entity.setEllipticalArcParameters?.(m.initialArcState);
+      } else if (m.kind === 'bspline') {
+        const paperItem = BaseEntity.toPaperItem(m.entity);
+        const state = m.initialState;
+        if (paperItem?.data && state && typeof m.entity?.applyTransformState === 'function') {
+          paperItem.data.knots = Array.isArray(state.knots) ? state.knots.slice() : undefined;
+          m.entity.applyTransformState(state);
+        }
       } else if (m.kind === 'path') {
         applyPathSegmentsSnapshot(paperInst, m.entity, m.initialSegments);
       }
@@ -424,6 +458,39 @@ export class ChamferCommand {
       }
     }
 
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+}
+
+export class BlendCommand {
+  constructor(cadService, blendEntity, nameA = '', nameB = '', continuity = 'c2') {
+    this.service = cadService;
+    this.blendEntity = blendEntity ? (BaseEntity.fromItem(blendEntity) || blendEntity) : null;
+    this.nameA = nameA;
+    this.nameB = nameB;
+    this.continuity = continuity;
+  }
+
+  getDescription() {
+    const label = (this.nameA && this.nameB)
+      ? `Empalmar (${this.continuity.toUpperCase()}) ${this.nameA} y ${this.nameB}`
+      : `Empalme ${this.continuity.toUpperCase()}`;
+    return { tag: 'EMPALMAR', label, skipExecuteLog: true };
+  }
+
+  execute() {
+    if (this.blendEntity) {
+      this.service.restoreEntity(this.blendEntity);
+    }
+    this.service?.deselectAllEntities?.();
+    this.service?.runtime?.layerManager?.syncZOrder?.();
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+
+  undo() {
+    if (this.blendEntity) {
+      this.service.removeEntity(this.blendEntity, { dispose: false });
+    }
     refreshEditViewport(this.service, { updateStrokes: true });
   }
 }

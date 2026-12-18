@@ -227,9 +227,14 @@ export class ParametricGripHandler {
     }
 
     this._isShiftOnDown = isShift;
-    this._wasWholeEntitySelectedOnDown = this._isWholeParametricSelected(target);
+    this._wasWholeEntitySelectedOnDown = target?.type !== 'bspline'
+      ? this._isWholeParametricSelected(target)
+      : false;
     this._wasAlreadySelectedOnDown = isGripMarker
-      ? Boolean(this._wasWholeEntitySelectedOnDown || sm?.isSelectedParametricGrip?.(target, itemData.gripId))
+      ? Boolean(
+          sm?.isSelectedParametricGrip?.(target, itemData.gripId) ||
+          (target?.type !== 'bspline' && this._wasWholeEntitySelectedOnDown)
+        )
       : false;
 
     if (isBSplineEdge) {

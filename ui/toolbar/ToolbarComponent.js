@@ -125,7 +125,8 @@ const TOOLBAR_ENTRIES = [
     id: 'btnFillet', defaultTool: 'chamfer', tooltip: 'Redondear / Chanfle', icon: 'custom:chamfer', iconId: 'currentFilletIcon',
     items: [
       { tool: 'fillet', icon: 'custom:fillet', title: 'Redondear (Fillet)', subtitle: 'Empalme curvo con radio', disabled: true },
-      { tool: 'chamfer', icon: 'custom:chamfer', title: 'Chanfle (Chamfer)', subtitle: 'Bisel recto en esquina' }
+      { tool: 'chamfer', icon: 'custom:chamfer', title: 'Chanfle (Chamfer)', subtitle: 'Bisel recto en esquina' },
+      { tool: 'blend', icon: 'custom:blend', title: 'Empalmar (Blend)', subtitle: 'Empalme por curvatura' }
     ]
   },
   { id: 'btnGroup', tooltip: 'Agrupar', icon: 'custom:agrupar', disabled: true },

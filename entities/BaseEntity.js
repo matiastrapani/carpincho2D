@@ -324,6 +324,25 @@ export class BaseEntity {
     return (1 - inDir.dot(outDir)) <= 1e-4;
   }
 
+  _classifyJointContinuity(prevCurve, nextCurve, jointSeg) {
+    if (!prevCurve || !nextCurve || !jointSeg) return 'c0';
+    if (prevCurve.isStraight() || nextCurve.isStraight()) return 'c0';
+    const hIn = jointSeg.handleIn;
+    const hOut = jointSeg.handleOut;
+    if (!hIn || !hOut || hIn.length <= 1e-4 || hOut.length <= 1e-4) return 'c0';
+    const inDir = hIn.multiply(-1).normalize();
+    const outDir = hOut.normalize();
+    if ((1 - inDir.dot(outDir)) > 1e-4) return 'c0';
+
+    // Evaluar salto de curvatura (diferencia de segunda derivada en el nodo)
+    const d2Prev = prevCurve.getCurvatureAtTime ? prevCurve.getCurvatureAtTime(1) : null;
+    const d2Next = nextCurve.getCurvatureAtTime ? nextCurve.getCurvatureAtTime(0) : null;
+    if (typeof d2Prev === 'number' && typeof d2Next === 'number' && Math.abs(d2Prev - d2Next) > 1e-3) {
+      return 'c1';
+    }
+    return 'c2';
+  }
+
   _copyExplodedChildStyles(childItem, item, layerId, isDynamic, baseWidth) {
     if (!childItem || !item) return;
     childItem.data = {
@@ -355,12 +374,13 @@ export class BaseEntity {
     baseWidth,
     LineEntityClass,
     BezierEntityClass,
-    splitAllSmooth = false
+    splitAllSmooth = false,
+    maxSplitLevel = 'c2'
   }) {
     const validCurves = (curves || []).filter((c) => c && c.length > 1e-6);
     if (validCurves.length === 0) return [];
 
-    const buildResult = (forceSplitAll) => {
+    const buildResult = (splitLevel) => {
       const out = [];
       let activeBezierChain = null;
 
@@ -414,12 +434,19 @@ export class BaseEntity {
         if (!s1 || !s2) continue;
 
         const prevCurve = i > 0 ? validCurves[i - 1] : null;
+        let shouldSplit = false;
+        if (prevCurve && prevCurve.segment2 === s1) {
+          const cont = this._classifyJointContinuity(prevCurve, curve, s1);
+          if (splitLevel === 'c0') shouldSplit = (cont === 'c0');
+          else if (splitLevel === 'c1') shouldSplit = (cont === 'c0' || cont === 'c1');
+          else shouldSplit = true;
+        }
+
         const canContinueChain =
-          !forceSplitAll &&
           activeBezierChain !== null &&
           prevCurve &&
           prevCurve.segment2 === s1 &&
-          this._isTangentialJoint(prevCurve, curve, s1);
+          !shouldSplit;
 
         if (canContinueChain) {
           activeBezierChain.push(s2);
@@ -433,11 +460,20 @@ export class BaseEntity {
       return out;
     };
 
-    const firstPass = buildResult(splitAllSmooth);
-    if (!splitAllSmooth && firstPass.length <= 1 && validCurves.length > 1) {
-      return buildResult(true);
+    if (splitAllSmooth) {
+      return buildResult('c2');
     }
-    return firstPass;
+
+    const c0Pass = buildResult('c0');
+    if (c0Pass.length > 1 || maxSplitLevel === 'c0') return c0Pass;
+
+    const c1Pass = buildResult('c1');
+    if (c1Pass.length > 1 || maxSplitLevel === 'c1') return c1Pass;
+
+    if (validCurves.length > 1) {
+      return buildResult('c2');
+    }
+    return c0Pass;
   }
 
   explode(options = {}) {

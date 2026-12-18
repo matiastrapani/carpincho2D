@@ -5,7 +5,7 @@
 
 import { BaseEntity } from './BaseEntity.js';
 import { CAD_THEME } from '../config/cadTheme.js';
-import { BSPLINE_DEGREE, convertBSplineToCubicBeziers } from '../services/engines/curves/BSplineMath.js';
+import { BSPLINE_DEGREE, convertBSplineToCubicBeziers, sliceBSpline } from '../services/engines/curves/BSplineMath.js';
 
 export class BSplineEntity extends BaseEntity {
   static MIN_CONTROL_POINTS = 2;
@@ -28,8 +28,8 @@ export class BSplineEntity extends BaseEntity {
     return points.map((pt) => ({ x: Number(pt.x), y: Number(pt.y) }));
   }
 
-  static _buildSegmentsFromControlPoints(p, controlPoints, { closed = false } = {}) {
-    const beziers = convertBSplineToCubicBeziers(controlPoints, { closed });
+  static _buildSegmentsFromControlPoints(p, controlPoints, { closed = false, knots = null } = {}) {
+    const beziers = convertBSplineToCubicBeziers(controlPoints, { closed, knots });
     if (beziers.length === 0) return [];
 
     const segments = [];
@@ -68,7 +68,8 @@ export class BSplineEntity extends BaseEntity {
     const closed = Boolean(options.closed) && controlPoints.length >= 3;
 
     const normalizedCps = BSplineEntity._normalizePoints(controlPoints);
-    const segments = BSplineEntity._buildSegmentsFromControlPoints(p, normalizedCps, { closed });
+    const knots = Array.isArray(options.knots) ? options.knots.slice() : null;
+    const segments = BSplineEntity._buildSegmentsFromControlPoints(p, normalizedCps, { closed, knots });
 
     const path = new p.Path({
       segments,
@@ -84,6 +85,7 @@ export class BSplineEntity extends BaseEntity {
       degree: BSplineEntity.DEGREE,
       closed,
       controlPoints: normalizedCps,
+      ...(knots ? { knots } : {}),
       isDynamicStroke: isDynamic,
       baseStrokeWidth: baseWidth,
       origStrokeColor: defaultColor,
@@ -135,7 +137,8 @@ export class BSplineEntity extends BaseEntity {
     const cps = this.paperItem.data?.controlPoints || [];
     if (cps.length < BSplineEntity.MIN_CONTROL_POINTS) return;
     const closed = Boolean(this.paperItem.data?.closed) && cps.length >= 3;
-    const segments = BSplineEntity._buildSegmentsFromControlPoints(this.paper, cps, { closed });
+    const knots = Array.isArray(this.paperItem.data?.knots) ? this.paperItem.data.knots : null;
+    const segments = BSplineEntity._buildSegmentsFromControlPoints(this.paper, cps, { closed, knots });
     this.paperItem.removeSegments();
     this.paperItem.closed = closed;
     this.paperItem.addSegments(segments);
@@ -173,6 +176,12 @@ export class BSplineEntity extends BaseEntity {
     if (!cps || cps.length <= BSplineEntity.MIN_CONTROL_POINTS) return false;
     if (index < 0 || index >= cps.length) return false;
     cps.splice(index, 1);
+    if (this.paperItem.data.closed && cps.length < 3) {
+      this.paperItem.data.closed = false;
+    }
+    if (Array.isArray(this.paperItem.data.knots)) {
+      delete this.paperItem.data.knots;
+    }
     this.rebuildGeometry();
     return true;
   }
@@ -312,12 +321,75 @@ export class BSplineEntity extends BaseEntity {
     return { grips, outlineSegments: cps };
   }
 
+  _findInteriorMultipleKnots() {
+    const knots = this.paperItem?.data?.knots;
+    const p = BSplineEntity.DEGREE;
+    if (!Array.isArray(knots) || knots.length <= (p + 1) * 2) return [];
+    const interior = knots.slice(p + 1, knots.length - (p + 1));
+    const groups = [];
+    let i = 0;
+    while (i < interior.length) {
+      const u = interior[i];
+      let count = 1;
+      while (i + count < interior.length && Math.abs(interior[i + count] - u) <= 1e-6) {
+        count += 1;
+      }
+      if (count >= 2) {
+        groups.push({ u, multiplicity: count, isC0: count >= p });
+      }
+      i += count;
+    }
+    return groups;
+  }
+
+  explode(options = {}) {
+    const p = options.paper || this.paper;
+    const cps = this.paperItem?.data?.controlPoints;
+    if (!p || !Array.isArray(cps) || cps.length < BSplineEntity.MIN_CONTROL_POINTS) return null;
+
+    const multiKnots = this._findInteriorMultipleKnots();
+    if (multiKnots.length === 0) return null;
+
+    // Salvedad: los nudos triples creados por extensión natural (smooth) se tratan como C1
+    // aunque estén alineados; por eso el corte por nudos múltiples siempre se resuelve
+    // respetando los grupos de multiplicidad >= 2 como uniones separables.
+    const knots = this.paperItem.data.knots.slice();
+    const splits = [0, ...multiKnots.map((g) => g.u), 1];
+    const baseOpts = {
+      paper: p,
+      layerManager: options.layerManager || this.layerManager,
+      layerId: options.layerId ?? this.layerId,
+      isDynamic: this.data?.isDynamicStroke ?? true,
+      baseWidth: this.data?.baseStrokeWidth ?? 1
+    };
+
+    const created = [];
+    for (let i = 0; i < splits.length - 1; i += 1) {
+      const u0 = splits[i];
+      const u1 = splits[i + 1];
+      if (u1 - u0 <= 1e-6) continue;
+      const sliced = sliceBSpline(cps, u0, u1, { closed: false, knots });
+      if (!sliced?.controlPoints || sliced.controlPoints.length < BSplineEntity.MIN_CONTROL_POINTS) continue;
+      const subEnt = BSplineEntity.create(sliced.controlPoints, {
+        ...baseOpts,
+        closed: false,
+        knots: sliced.knots || null
+      });
+      if (subEnt?.paperItem) {
+        this._copyExplodedChildStyles(subEnt.paperItem, this.paperItem, baseOpts.layerId, baseOpts.isDynamic, baseOpts.baseWidth);
+        created.push(subEnt);
+      }
+    }
+    return created.length > 1 ? created : null;
+  }
+
   getTransformState() {
     const base = typeof super.getTransformState === 'function' ? super.getTransformState() : {};
     return {
       ...base,
       closed: this.closed,
-      controlPoints: BSplineEntity._normalizePoints(this.paperItem?.data?.controlPoints || [])
+      controlPoints: BSplineEntity._normalizePoints(this.paperItem?.data?.controlPoints || []),
+      knots: Array.isArray(this.paperItem?.data?.knots) ? this.paperItem.data.knots.slice() : null
     };
   }
 
@@ -328,6 +400,11 @@ export class BSplineEntity extends BaseEntity {
     }
     if (Array.isArray(state.controlPoints)) {
       this.paperItem.data.controlPoints = BSplineEntity._normalizePoints(state.controlPoints);
+      if (Array.isArray(state.knots)) {
+        this.paperItem.data.knots = state.knots.slice();
+      } else {
+        delete this.paperItem.data.knots;
+      }
       this.rebuildGeometry();
     } else if (typeof super.applyTransformState === 'function') {
       super.applyTransformState(state);

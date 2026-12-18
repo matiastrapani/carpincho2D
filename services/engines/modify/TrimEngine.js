@@ -22,6 +22,11 @@ import {
   extractBoxPolyCurveTrimPaths,
   extractPolyCurveSplitPaths
 } from './TrimSliceHelper.js';
+import {
+  extractBSplineTrimEntities,
+  extractBoxBSplineTrimEntities,
+  extractBSplineSplitEntities
+} from './TrimBSplineHelper.js';
 import { projectPointOntoDivisibleEntity } from '../GeometryEngine.js';
 import { collectTrimCuts } from './TrimCutCollector.js';
 import {
@@ -182,13 +187,16 @@ export class TrimEngine {
       Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
     const isPolyCurveLikeTarget = targetDomain?.type === 'rectangle' || targetDomain?.type === 'polycurve' ||
       Boolean(targetItem.data?.isRectangleEntity || targetItem.data?.isPolyCurve);
+    const isBSplineTarget = targetDomain?.type === 'bspline' || Boolean(targetItem.data?.isBSpline);
     const remainingPaths = isCircularTarget
       ? extractCircularTrimArcs(p, targetItem, cuts, clickLoc.point)
       : isEllipticalTarget
         ? extractEllipticalTrimArcs(p, targetItem, cuts, clickLoc.point)
         : isPolyCurveLikeTarget
           ? (extractPolyCurveTrimPaths(p, targetItem, targetDomain, cuts, clickLoc.offset) ?? extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset))
-          : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
+          : isBSplineTarget
+            ? (extractBSplineTrimEntities(p, targetItem, cuts, clickLoc.offset) ?? extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset))
+            : extractTrimRemainingPaths(targetItem, cuts, clickLoc.offset);
     if (remainingPaths.length === 0) return false;
 
     const remainingDomains = this._applyTrimMetadata(targetItem, remainingPaths, new Set());
@@ -246,13 +254,16 @@ export class TrimEngine {
         Boolean(targetPath.data?.isEllipseEntity || targetPath.data?.isEllipticalArcEntity);
       const isPolyCurveLikeTarget = targetDomain?.type === 'rectangle' || targetDomain?.type === 'polycurve' ||
         Boolean(targetPath.data?.isRectangleEntity || targetPath.data?.isPolyCurve);
+      const isBSplineTarget = targetDomain?.type === 'bspline' || Boolean(targetPath.data?.isBSpline);
       const remainingPaths = isCircularTarget
         ? extractBoxCircularTrimArcs(p, targetPath, cuts, boxBounds, isWindowSelection)
         : isEllipticalTarget
           ? extractBoxEllipticalTrimArcs(p, targetPath, cuts, boxBounds, isWindowSelection)
           : isPolyCurveLikeTarget
             ? (extractBoxPolyCurveTrimPaths(p, targetPath, targetDomain, cuts, boxBounds, isWindowSelection) ?? extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection))
-            : extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
+            : isBSplineTarget
+              ? (extractBoxBSplineTrimEntities(p, targetPath, cuts, boxBounds, isWindowSelection) ?? extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection))
+              : extractBoxTrimRemainingPaths(targetPath, cuts, boxBounds, isWindowSelection);
       if (remainingPaths === null) return;
 
       const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);
@@ -317,13 +328,16 @@ export class TrimEngine {
       Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
     const isPolyCurveLikeTarget = targetDomain?.type === 'rectangle' || targetDomain?.type === 'polycurve' ||
       Boolean(targetItem.data?.isRectangleEntity || targetItem.data?.isPolyCurve);
+    const isBSplineTarget = targetDomain?.type === 'bspline' || Boolean(targetItem.data?.isBSpline);
     const splitPaths = isCircularTarget
       ? extractCircularSplitArcs(p, targetItem, cuts)
       : isEllipticalTarget
         ? extractEllipticalSplitArcs(p, targetItem, cuts)
         : isPolyCurveLikeTarget
           ? (extractPolyCurveSplitPaths(p, targetItem, targetDomain, cuts) ?? extractSplitAllPaths(targetItem, cuts))
-          : extractSplitAllPaths(targetItem, cuts);
+          : isBSplineTarget
+            ? (extractBSplineSplitEntities(p, targetItem, cuts) ?? extractSplitAllPaths(targetItem, cuts))
+            : extractSplitAllPaths(targetItem, cuts);
     if (splitPaths.length < 2) return false;
 
     const splitDomains = this._applyTrimMetadata(targetItem, splitPaths, new Set());
@@ -403,13 +417,16 @@ export class TrimEngine {
       Boolean(targetItem.data?.isEllipseEntity || targetItem.data?.isEllipticalArcEntity);
     const isPolyCurveLikeTarget = targetDomain?.type === 'rectangle' || targetDomain?.type === 'polycurve' ||
       Boolean(targetItem.data?.isRectangleEntity || targetItem.data?.isPolyCurve);
+    const isBSplineTarget = targetDomain?.type === 'bspline' || Boolean(targetItem.data?.isBSpline);
     const splitPaths = isCircularTarget
       ? extractCircularSplitArcs(p, targetItem, cuts)
       : isEllipticalTarget
         ? extractEllipticalSplitArcs(p, targetItem, cuts)
         : isPolyCurveLikeTarget
           ? (extractPolyCurveSplitPaths(p, targetItem, targetDomain, cuts) ?? extractSplitAllPaths(targetItem, cuts))
-          : extractSplitAllPaths(targetItem, cuts);
+          : isBSplineTarget
+            ? (extractBSplineSplitEntities(p, targetItem, cuts) ?? extractSplitAllPaths(targetItem, cuts))
+            : extractSplitAllPaths(targetItem, cuts);
     if (splitPaths.length < 2) return false;
 
     const splitDomains = this._applyTrimMetadata(targetItem, splitPaths, new Set());
@@ -473,13 +490,16 @@ export class TrimEngine {
         Boolean(targetPath.data?.isEllipseEntity || targetPath.data?.isEllipticalArcEntity);
       const isPolyCurveLikeTarget = targetDomain?.type === 'rectangle' || targetDomain?.type === 'polycurve' ||
         Boolean(targetPath.data?.isRectangleEntity || targetPath.data?.isPolyCurve);
+      const isBSplineTarget = targetDomain?.type === 'bspline' || Boolean(targetPath.data?.isBSpline);
       const splitPaths = isCircularTarget
         ? extractCircularSplitArcs(p, targetPath, cuts)
         : isEllipticalTarget
           ? extractEllipticalSplitArcs(p, targetPath, cuts)
           : isPolyCurveLikeTarget
             ? (extractPolyCurveSplitPaths(p, targetPath, targetDomain, cuts) ?? extractSplitAllPaths(targetPath, cuts))
-            : extractSplitAllPaths(targetPath, cuts);
+            : isBSplineTarget
+              ? (extractBSplineSplitEntities(p, targetPath, cuts) ?? extractSplitAllPaths(targetPath, cuts))
+              : extractSplitAllPaths(targetPath, cuts);
       if (splitPaths.length < 2) return;
 
       const wasBoundary = this.service.trimCuttingBoundaries.some((entry) => this._resolvePaperItem(entry) === targetPath);

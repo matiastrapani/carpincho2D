@@ -7,7 +7,9 @@
 import { BaseEntity } from '../../../entities/BaseEntity.js';
 import { PolylineEntity } from '../../../entities/PolylineEntity.js';
 import { BezierEntity } from '../../../entities/BezierEntity.js';
+import { BSplineEntity } from '../../../entities/BSplineEntity.js';
 import { PolyCurveEntity } from '../../../entities/PolyCurveEntity.js';
+import { joinBSplines, reverseBSplineData } from './BSplineMath.js';
 
 export const DEFAULT_JOIN_TOLERANCE = 1e-3;
 
@@ -31,6 +33,11 @@ function reverseSubCurve(p, sub) {
     nextParams.startAngle = nextParams.endAngle;
     nextParams.endAngle = prevStart;
     nextParams.anticlockwise = !Boolean(nextParams.anticlockwise);
+  }
+  if (sub?.domainType === 'bspline' && Array.isArray(nextParams.controlPoints)) {
+    const rev = reverseBSplineData(nextParams.controlPoints, nextParams.knots);
+    nextParams.controlPoints = rev.controlPoints;
+    if (rev.knots) nextParams.knots = rev.knots;
   }
 
   return {
@@ -193,6 +200,9 @@ export class PolyCurveJoinEngine {
       const isLinearOnly = chainSubCurves.every(
         (s) => s.domainType === 'line' || s.domainType === 'polyline'
       );
+      const isBSplineOnly = !isLinearOnly && chainSubCurves.every(
+        (s) => s.domainType === 'bspline' && Array.isArray(s.params?.controlPoints)
+      );
       const isBezierCompatible = (s) =>
         s.domainType === 'line' ||
         s.domainType === 'polyline' ||
@@ -229,6 +239,26 @@ export class PolyCurveJoinEngine {
           isDynamic: templateMember.paperItem.data?.isDynamicStroke ?? true,
           baseWidth: templateMember.paperItem.data?.baseStrokeWidth ?? 1
         });
+      } else if (isBSplineOnly) {
+        baseLabel = 'B-Spline';
+        const joined = joinBSplines(
+          chainSubCurves.map((s) => ({
+            controlPoints: s.params.controlPoints,
+            knots: s.params.knots || null
+          })),
+          { tolerance }
+        );
+        if (joined?.controlPoints) {
+          resultEntity = BSplineEntity.create(joined.controlPoints, {
+            paper,
+            layerManager,
+            layerId,
+            closed: false,
+            knots: joined.knots,
+            isDynamic: templateMember.paperItem.data?.isDynamicStroke ?? true,
+            baseWidth: templateMember.paperItem.data?.baseStrokeWidth ?? 1
+          });
+        }
       } else if (isBezierOrLinearOnly) {
         baseLabel = 'Bézier';
         const anchors = [];

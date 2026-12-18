@@ -29,6 +29,7 @@ import { ExtendTool } from './modify/ExtendTool.js';
 import { OffsetTool } from './modify/OffsetTool.js';
 import { ConnectTool } from './modify/ConnectTool.js';
 import { ChamferTool } from './modify/ChamferTool.js';
+import { BlendTool } from './modify/BlendTool.js';
 import { JoinTool } from './modify/JoinTool.js';
 import { ExplodeTool } from './modify/ExplodeTool.js';
 import { MoveTool } from './transform/MoveTool.js';
@@ -107,6 +108,7 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('offset', new OffsetTool(service, runtime));
   toolManager.registerTool('connect', new ConnectTool(service, runtime));
   toolManager.registerTool('chamfer', new ChamferTool(service, runtime));
+  toolManager.registerTool('blend', new BlendTool(service, runtime));
   toolManager.registerTool('join', new JoinTool(service, runtime));
   toolManager.registerTool('explode', new ExplodeTool(service, runtime, 'explode'));
   toolManager.registerTool('convert_bezier', new ExplodeTool(service, runtime, 'convert'));

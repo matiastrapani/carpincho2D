@@ -11,6 +11,7 @@ import { EllipticalArcEntity } from './EllipticalArcEntity.js';
 import { PolylineEntity } from './PolylineEntity.js';
 import { SplineEntity } from './SplineEntity.js';
 import { BezierEntity } from './BezierEntity.js';
+import { BSplineEntity } from './BSplineEntity.js';
 import { CAD_THEME } from '../config/cadTheme.js';
 
 const JOIN_EPSILON = 1e-3;
@@ -295,6 +296,12 @@ export class PolyCurveEntity extends BaseEntity {
         );
       } else if (sub.domainType === 'spline') {
         domainEntity = SplineEntity.create(segs.map((s) => s.point), baseOpts);
+      } else if (sub.domainType === 'bspline' && Array.isArray(sub.params?.controlPoints)) {
+        domainEntity = BSplineEntity.create(sub.params.controlPoints, {
+          ...baseOpts,
+          closed: Boolean(sub.params.closed),
+          knots: Array.isArray(sub.params.knots) ? sub.params.knots.slice() : null
+        });
       }
 
       if (!domainEntity) {
@@ -309,9 +316,10 @@ export class PolyCurveEntity extends BaseEntity {
           layerId: baseOpts.layerId,
           isDynamic: baseOpts.isDynamic,
           baseWidth: baseOpts.baseWidth,
-          LineEntityClass,
-          BezierEntityClass,
-          splitAllSmooth: false
+          LineEntityClass: options.LineEntityClass || LineEntity,
+          BezierEntityClass: options.BezierEntityClass || BezierEntity,
+          splitAllSmooth: false,
+          maxSplitLevel: 'c0'
         });
         tempBezPath.remove();
         if (parts.length > 0) {

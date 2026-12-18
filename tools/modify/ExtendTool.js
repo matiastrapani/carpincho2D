@@ -30,6 +30,11 @@ import {
   createClosedEllipseFromArc,
   applyBezierExtension
 } from '../../services/engines/modify/ExtendMath.js';
+import {
+  computeBSplineExtendInfo,
+  computeBSplineExtensionState,
+  applyBSplineExtensionState
+} from '../../services/engines/modify/ExtendBSplineMath.js';
 
 export class ExtendTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -218,6 +223,8 @@ export class ExtendTool extends BaseTool {
       ? computeEllipticalArcExtendInfo(this.paper, pathItem, pickPoint)
       : pathItem.data?.isArcEntity
       ? computeArcExtendInfo(this.paper, pathItem, pickPoint)
+      : pathItem.data?.isBSpline
+      ? computeBSplineExtendInfo(this.paper, pathItem, pickPoint)
       : computeExtendInfo(this.paper, pathItem, pickPoint);
     }
     if (!extendInfo) return false;
@@ -327,6 +334,14 @@ export class ExtendTool extends BaseTool {
   _applyExtensionDistance(projDist, { exactArcLength = false } = {}) {
     if (!this.extendData) return;
     const dist = Math.max(0, projDist);
+    if (this.extendData.isBSpline) {
+      const nextState = computeBSplineExtensionState(this.extendData, this.mode, dist, { exactArcLength });
+      this.extendData.pendingState = nextState;
+      applyBSplineExtensionState(this.paper, this.extendData.path, nextState);
+      this.runtime.selectionRenderer?.renderBezierHandles?.();
+      this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+      return;
+    }
     if (this.extendData.isEllipticalArc) {
       const nextState = computeEllipticalArcExtensionByDistance(this.extendData, dist);
       this.extendData.pendingArcState = nextState;
@@ -372,6 +387,8 @@ export class ExtendTool extends BaseTool {
       this.extendData.path.data.subCurves = this.extendData.initialSubCurvesBackup;
     } else if (this.extendData.isArc) {
       applyArcExtensionGeometry(this.paper, this.extendData.path, this.extendData.initialArcState);
+    } else if (this.extendData.isBSpline) {
+      applyBSplineExtensionState(this.paper, this.extendData.path, this.extendData.initialState);
     } else {
       applyPathSegmentsSnapshot(this.paper, this.extendData.path, this.extendData.initialControls.segmentsBackup);
     }
@@ -384,6 +401,29 @@ export class ExtendTool extends BaseTool {
     const effectivePoint = snappedSolution ? snappedSolution.point : rawPoint;
 
     const cycleSuffix = this.boundarySnapResolver.getCycleSuffix();
+
+    if (this.extendData.isBSpline) {
+      const anchorPt = this.extendData.isStart ? this.extendData.startPt : this.extendData.endPt;
+      const dir = this.extendData.dirVector;
+      const projDist = snappedSolution
+        ? snappedSolution.distance
+        : Math.max(0, effectivePoint.subtract(anchorPt).dot(dir));
+      if (projDist <= 1e-6) {
+        this.pendingExtendDistance = 0;
+        this.clearPreviews();
+        this.runtime.hud.hideFeedbackLabels();
+        this.runtime.hud.updateHUD(anchorPt);
+        this.paper.view.update();
+        return;
+      }
+      const nextState = computeBSplineExtensionState(this.extendData, this.mode, projDist);
+      this.extendData.pendingState = nextState;
+      this.pendingExtendDistance = this.previewController.syncPathPreview(
+        this.extendData.path, anchorPt, nextState.tipPt, nextState.previewBezierSeg || null, cycleSuffix
+      );
+      this.paper.view.update();
+      return;
+    }
 
     if (this.extendData.isEllipticalArc) {
       const nextState = snappedSolution
@@ -470,6 +510,16 @@ export class ExtendTool extends BaseTool {
 
   _applyDefaultOrConfirm() {
     if (!this.extendData) return;
+
+    if (this.extendData.isBSpline && this.extendData.pendingState && this.extendData.pendingState.addedLength > 1e-6) {
+      const addedLen = this.previewController.getPreviewLength() || this.extendData.pendingState.addedLength;
+      if (addedLen > 1e-6) {
+        this.lastExtendDistance = addedLen;
+      }
+      applyBSplineExtensionState(this.paper, this.extendData.path, this.extendData.pendingState);
+      this.confirm();
+      return;
+    }
 
     if (this.boundarySnapResolver.activeSnap) {
       const snap = this.boundarySnapResolver.activeSnap;
@@ -650,6 +700,29 @@ export class ExtendTool extends BaseTool {
 
   confirm() {
     if (!this.extendData) return;
+
+    if (this.extendData.isBSpline) {
+      const { path, initialState, pendingState } = this.extendData;
+      if (!pendingState || pendingState.addedLength <= 1e-6) {
+        this.cancel();
+        this._announceStep();
+        return;
+      }
+      applyBSplineExtensionState(this.paper, path, initialState);
+      const targetDomain = this._resolveDomainEntity(path) || path;
+      const extendCmd = new ExtendCommand(this.service, targetDomain, null, null, {
+        mode: 'bspline',
+        initialState,
+        finalState: {
+          closed: false,
+          controlPoints: pendingState.controlPoints,
+          knots: pendingState.knots
+        }
+      });
+      this.service.executeCommand(extendCmd);
+      this._finalizeConfirmedExtension(CAD_CATALOG.tools.extend.logs.created({ name: path.name || 'B-Spline' }));
+      return;
+    }
 
     if (this.extendData.isEllipticalArc) {
       const { path, initialArcState, pendingArcState } = this.extendData;
@@ -878,6 +951,8 @@ export class ExtendTool extends BaseTool {
       path.data.subCurves = this.extendData.initialSubCurvesBackup;
     } else if (this.extendData.isArc) {
       applyArcExtensionGeometry(this.paper, path, this.extendData.initialArcState);
+    } else if (this.extendData.isBSpline) {
+      applyBSplineExtensionState(this.paper, path, this.extendData.initialState);
     } else {
       applyPathSegmentsSnapshot(this.paper, path, initialControls.segmentsBackup);
     }

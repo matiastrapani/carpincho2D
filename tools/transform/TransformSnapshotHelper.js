@@ -295,7 +295,7 @@ export class TransformSnapshotHelper {
   rotateParametricGrips(parametricGripTargets, paperAngle, pivotPoint) {
     (parametricGripTargets || []).forEach((entry) => {
       if (!entry?.domain) return;
-      if (typeof entry.domain.rotate === 'function') {
+      if (entry.domain.type !== 'bspline' && typeof entry.domain.rotate === 'function') {
         if (entry.initialState) {
           this.applyStateToEntry(entry, entry.initialState);
         }
@@ -311,10 +311,7 @@ export class TransformSnapshotHelper {
 
   buildIgnoreContext({ sourceEntries = [], subElementTargets = [], rectSubElementTargets = [], parametricGripTargets = [] }) {
     const entitySet = new Set(
-      [
-        ...sourceEntries.map((e) => e.paperItem),
-        ...parametricGripTargets.map((e) => e.paperItem)
-      ].filter(Boolean)
+      sourceEntries.map((e) => e.paperItem).filter(Boolean)
     );
     const segSet = new Set();
     const handleList = [];

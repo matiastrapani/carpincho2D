@@ -544,17 +544,6 @@ export class SegmentEditHandler {
         this.runtime.hoveredCurve = null;
         this.runtime.selectionRenderer.renderBezierHandles();
       }
-      const seg = handleData.segment;
-      const hType = handleData.type;
-      const snapFilters = this.service?.snapFilters || {};
-      const isRectVirtualAnchor = Boolean(handleData.entity?.type === 'rectangle' && handleData.vertexPoint);
-      if (seg && !isRectVirtualAnchor && this.service?.isSnapMasterEnabled !== false) {
-        if ((hType === 'handleIn' || hType === 'handleOut') && seg[hType] && !seg[hType].isZero() && snapFilters.node !== false) {
-          this.runtime?.hud?.renderSnapMarker?.(seg.point.add(seg[hType]), 'node');
-        } else if ((hType === 'anchor' || hType === 'arm') && snapFilters.endpoint !== false) {
-          this.runtime?.hud?.renderSnapMarker?.(seg.point.clone(), 'endpoint');
-        }
-      }
       return true;
     }
 

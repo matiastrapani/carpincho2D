@@ -227,7 +227,7 @@ export class ConnectTool extends BaseTool {
       : mutation.finalSegments;
     const arcSource = mutation.rubberArcState || mutation.finalArcState;
 
-    if (mutation.kind === 'path' && Array.isArray(segsSource) && segsSource.length >= 2) {
+    if ((mutation.kind === 'path' || mutation.kind === 'bspline') && Array.isArray(segsSource) && segsSource.length >= 2) {
       return new p.Path({
         segments: segsSource.map((s) => new p.Segment(s.point.clone(), s.handleIn.clone(), s.handleOut.clone())),
         closed: false,
