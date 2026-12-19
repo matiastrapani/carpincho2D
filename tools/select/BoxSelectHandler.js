@@ -223,6 +223,53 @@ export class BoxSelectHandler {
             return;
           }
 
+          if (domainEntity.type === 'image') {
+            const pushGrip = (gripId) => {
+              const key = `${entity?.id}:${gripId}`;
+              if (!seenParametricGrips.has(key)) {
+                seenParametricGrips.add(key);
+                parametricGripsToSelect.push({ entity: domainEntity, gripId });
+              }
+            };
+            const outlineSegments = Array.isArray(rawGrips?.outlineSegments) ? rawGrips.outlineSegments : [];
+            const gripById = Object.fromEntries((grips || []).filter((g) => g?.id && g?.point).map((g) => [g.id, g.point]));
+            const [nw, ne, se, sw] = outlineSegments.length === 4
+              ? outlineSegments
+              : [gripById.nw, gripById.ne, gripById.se, gripById.sw];
+            const edges = [
+              { id: 'n', from: nw, to: ne, cornerIds: ['nw', 'ne'] },
+              { id: 'e', from: ne, to: se, cornerIds: ['ne', 'se'] },
+              { id: 's', from: se, to: sw, cornerIds: ['se', 'sw'] },
+              { id: 'w', from: sw, to: nw, cornerIds: ['sw', 'nw'] }
+            ];
+
+            (grips || []).forEach((g) => {
+              if (g?.point && boxBounds.contains(g.point)) {
+                pushGrip(g.id);
+              }
+            });
+
+            if (!isWindowSelection && paperInst?.Path?.Line) {
+              edges.forEach((edge) => {
+                if (!edge.from || !edge.to) return;
+                const tempLine = new paperInst.Path.Line({ from: edge.from, to: edge.to, insert: false });
+                const hitEdge = tempLine.curves?.[0] ? curveIntersectsRect(tempLine.curves[0], boxBounds) : false;
+                tempLine.remove();
+                if (hitEdge) {
+                  pushGrip(edge.id);
+                  edge.cornerIds.forEach(pushGrip);
+                }
+              });
+            }
+
+            edges.forEach((edge) => {
+              if (edge.cornerIds.every((cid) => seenParametricGrips.has(`${entity?.id}:${cid}`))) {
+                pushGrip(edge.id);
+              }
+            });
+            return;
+          }
+
           const curves = paperInst && entity instanceof paperInst.Path ? (entity.curves || []) : [];
           const crossesOutline = !isWindowSelection && Boolean(
             entity?.bounds &&

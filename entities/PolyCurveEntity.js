@@ -182,6 +182,10 @@ export class PolyCurveEntity extends BaseEntity {
     return false;
   }
 
+  get replacesDefaultOsnap() {
+    return false;
+  }
+
   getEditModeSummary() {
     const label = this.name || 'Policurva';
     return `${label} (${this.subCurveCount} tramos)`;

@@ -60,7 +60,9 @@ export function collectPathGeometryCandidates({
         snapRadius
       });
       if (Array.isArray(customCandidates)) {
-        customHandledPaths.add(path);
+        if (domain.replacesDefaultOsnap !== false) {
+          customHandledPaths.add(path);
+        }
         candidates.push(...customCandidates);
       }
     }

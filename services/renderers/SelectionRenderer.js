@@ -176,7 +176,7 @@ export class SelectionRenderer {
           : (ent.data.baseOpacity ?? ent.data.origOpacity ?? ent.opacity ?? 1.0);
 
         ent.data.baseOpacity = rasterOpacity;
-        //ent.opacity = isLocked ? Math.min(rasterOpacity, lockedRasterOpacity) : rasterOpacity;
+        ent.opacity = rasterOpacity;
         return;
       }
 

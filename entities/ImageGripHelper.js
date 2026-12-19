@@ -117,7 +117,7 @@ export class ImageGripHelper {
   onGripDrag(gripId, currentPt, startPt, options = {}) {
     if (!this.initialBounds || !this.raster) return;
 
-    const isShift = options.isShiftPressed || false;
+    const isCtrl = Boolean(options.isCtrlPressed);
 
     if (gripId === 'center') {
       const delta = currentPt.subtract(startPt);
@@ -126,16 +126,16 @@ export class ImageGripHelper {
     }
 
     if (['nw', 'ne', 'se', 'sw'].includes(gripId)) {
-      this._scaleFromCorner(gripId, currentPt, startPt, isShift);
+      this._scaleFromCorner(gripId, currentPt, startPt, isCtrl);
       return;
     }
 
     if (['n', 's', 'e', 'w'].includes(gripId)) {
-      this._stretchFromEdge(gripId, currentPt, isShift);
+      this._stretchFromEdge(gripId, currentPt, isCtrl);
     }
   }
 
-  _scaleFromCorner(gripId, currentPt, startPt, isShift) {
+  _scaleFromCorner(gripId, currentPt, startPt, isCtrl) {
     const m0 = this.initialMatrix;
     const w = this.raster.width || 0;
     const h = this.raster.height || 0;
@@ -150,7 +150,7 @@ export class ImageGripHelper {
       const PointCtor = startPt.constructor;
       let localAnchor;
 
-      if (isShift) {
+      if (isCtrl) {
         localAnchor = new PointCtor(0, 0);
       } else if (gripId === 'se') {
         localAnchor = new PointCtor(-halfW, -halfH);
@@ -186,7 +186,7 @@ export class ImageGripHelper {
     const b = this.initialBounds;
     const initialCenter = b.center;
 
-    if (isShift) {
+    if (isCtrl) {
       const initialDist = startPt.getDistance(initialCenter);
       const currentDist = currentPt.getDistance(initialCenter);
 
@@ -220,7 +220,7 @@ export class ImageGripHelper {
     if (gripId === 'ne') this.raster.bounds.bottomLeft = anchorPt;
   }
 
-  _stretchFromEdge(gripId, currentPt, isShift) {
+  _stretchFromEdge(gripId, currentPt, isCtrl) {
     const m0 = this.initialMatrix;
     const w = this.raster.width || 0;
     const h = this.raster.height || 0;
@@ -241,7 +241,7 @@ export class ImageGripHelper {
       let sy = 1;
       let localAnchor = new PointCtor(0, 0);
 
-      if (isShift) {
+      if (isCtrl) {
         if (gripId === 'e' || gripId === 'w') {
           const newHalfW = Math.max(minLocalW * 0.5, Math.abs(localCurr.x));
           sx = newHalfW / halfW;
@@ -280,7 +280,7 @@ export class ImageGripHelper {
     const b = this.initialBounds;
     const initialCenter = b.center;
 
-    if (isShift) {
+    if (isCtrl) {
       if (gripId === 'e' || gripId === 'w') {
         const distFromCenter = Math.abs(currentPt.x - initialCenter.x);
         this.raster.bounds.width = Math.max(5, distFromCenter * 2);

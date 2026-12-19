@@ -147,6 +147,25 @@ export class SubSelectionManager {
     return null;
   }
 
+  _isSameCurve(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const sigA = this._getCurveSignature(a);
+    const sigB = this._getCurveSignature(b);
+    return Boolean(sigA && sigB && sigA === sigB);
+  }
+
+  _isExplicitlyDeselectedCurve(curve) {
+    if (!curve || this._explicitlyDeselectedCurves.size === 0) return false;
+    if (this._explicitlyDeselectedCurves.has(curve)) return true;
+    const sig = this._getCurveSignature(curve);
+    if (!sig) return false;
+    for (const entry of this._explicitlyDeselectedCurves) {
+      if (entry && entry._sig === sig) return true;
+    }
+    return false;
+  }
+
   _clearExplicitDeselectionForSegment(segment) {
     if (!segment || this._explicitlyDeselectedCurves.size === 0) return;
     for (const curve of Array.from(this._explicitlyDeselectedCurves)) {
@@ -163,8 +182,8 @@ export class SubSelectionManager {
       const s2 = curve?.segment2;
       if (!s1 || !s2) return;
       if (this.selectedSegments.includes(s1) && this.selectedSegments.includes(s2)) {
-        const explicitlyDeselected = this._explicitlyDeselectedCurves.has(curve);
-        if (!explicitlyDeselected && !this.selectedCurves.includes(curve)) {
+        const explicitlyDeselected = this._isExplicitlyDeselectedCurve(curve);
+        if (!explicitlyDeselected && !this.selectedCurves.some((c) => this._isSameCurve(c, curve))) {
           this.selectedCurves.push(curve);
         }
       } else if (this.selectedCurves.includes(curve)) {
@@ -310,14 +329,8 @@ export class SubSelectionManager {
 
   isSelectedCurve(curve) {
     if (!curve) return false;
-    if (this.selectedCurves.includes(curve)) return true;
-    if (this._explicitlyDeselectedCurves.has(curve)) return false;
-    const sig = this._getCurveSignature(curve);
-    if (sig && this._explicitlyDeselectedCurves.size > 0) {
-      for (const entry of this._explicitlyDeselectedCurves) {
-        if (entry && entry._sig === sig) return false;
-      }
-    }
+    if (this.selectedCurves.some((c) => this._isSameCurve(c, curve))) return true;
+    if (this._isExplicitlyDeselectedCurve(curve)) return false;
     const s1 = curve.segment1;
     const s2 = curve.segment2;
     return Boolean(s1 && s2 && this.selectedSegments.includes(s1) && this.selectedSegments.includes(s2));
@@ -334,7 +347,7 @@ export class SubSelectionManager {
       this.selectedParametricGrips = [];
     }
 
-    if (!this.selectedCurves.includes(curve)) {
+    if (!this.selectedCurves.some((c) => this._isSameCurve(c, curve))) {
       this.selectedCurves.push(curve);
     }
 
@@ -359,7 +372,7 @@ export class SubSelectionManager {
     const curves = segment.path?.curves;
     if (Array.isArray(curves)) {
       return curves.some((otherCurve) => {
-        if (!otherCurve || otherCurve === excludedCurve) return false;
+        if (!otherCurve || this._isSameCurve(otherCurve, excludedCurve)) return false;
         if (otherCurve.segment1 !== segment && otherCurve.segment2 !== segment) return false;
         return this.isSelectedCurve(otherCurve);
       });
@@ -371,9 +384,9 @@ export class SubSelectionManager {
   deselectCurve(curve) {
     if (!curve) return false;
     let changed = false;
-    const index = this.selectedCurves.indexOf(curve);
-    if (index !== -1) {
-      this.selectedCurves.splice(index, 1);
+    const prevLen = this.selectedCurves.length;
+    this.selectedCurves = this.selectedCurves.filter((c) => !this._isSameCurve(c, curve));
+    if (this.selectedCurves.length !== prevLen) {
       changed = true;
     }
     const sig = this._getCurveSignature(curve);

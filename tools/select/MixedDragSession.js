@@ -90,7 +90,7 @@ export class MixedDragSession {
     return this.snapshot.getIgnoreContext();
   }
 
-  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true, ignoreEntities = [] } = {}) {
+  resolveSnappedPoint(startPt, rawTargetPt, isShift = false, { updateHud = true, updateRubberBand = true, ignoreEntities = [], fromPointOverride = null } = {}) {
     if (!startPt || !rawTargetPt) return rawTargetPt;
 
     const paperInst = this._getPaper();
@@ -115,7 +115,7 @@ export class MixedDragSession {
       constrainedTarget,
       null,
       {
-        fromPoint: startPt,
+        fromPoint: fromPointOverride || startPt,
         ignoreEntities: combinedIgnoreEntities,
         ignoreSegments,
         ignoreHandles,

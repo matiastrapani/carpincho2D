@@ -364,8 +364,19 @@ export class SegmentChainCloner {
     return clonedItem;
   }
 
+  static resolvePreviewStrokeWidth(sourceItem, propertyManager, zoom = 1) {
+    const safeZoom = zoom || 1;
+    const effectiveBaseWidth = propertyManager
+      ? propertyManager.getResolvedStrokeWidth(sourceItem)
+      : (sourceItem?.data?.baseStrokeWidth !== undefined ? sourceItem.data.baseStrokeWidth : 0);
+    return effectiveBaseWidth === 0 ? (1 / safeZoom) : effectiveBaseWidth;
+  }
+
   buildPreviewGhosts(hudLayer, itemsOrEntries = [], segmentChains = []) {
     if (!hudLayer || (itemsOrEntries.length === 0 && segmentChains.length === 0)) return [];
+
+    const zoom = this.paper?.view?.zoom || 1;
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
 
     const entityGhosts = itemsOrEntries
       .map((entry) => {
@@ -382,8 +393,8 @@ export class SegmentChainCloner {
         if (rawItem.data?.origFillColor && ghost.fillColor) {
           ghost.fillColor = rawItem.data.origFillColor;
         }
-        if (rawItem.data?.origStrokeWidth !== undefined && ghost.strokeWidth !== undefined) {
-          ghost.strokeWidth = rawItem.data.origStrokeWidth;
+        if (ghost.strokeWidth !== undefined) {
+          ghost.strokeWidth = SegmentChainCloner.resolvePreviewStrokeWidth(rawItem, propertyManager, zoom);
         }
         if (rawItem.data?.origDashArray !== undefined && ghost.dashArray !== undefined) {
           ghost.dashArray = Array.isArray(rawItem.data.origDashArray)
@@ -391,7 +402,7 @@ export class SegmentChainCloner {
             : rawItem.data.origDashArray;
         }
 
-        ghost.data = { isAuxiliary: true };
+        ghost.data = { isAuxiliary: true, previewSourceItem: rawItem };
         hudLayer.addChild(ghost);
         return ghost;
       })
@@ -404,7 +415,10 @@ export class SegmentChainCloner {
         if (!ghost) return null;
         ghost.guide = true;
         ghost.selected = false;
-        ghost.data = { isAuxiliary: true };
+        if (ghost.strokeWidth !== undefined) {
+          ghost.strokeWidth = SegmentChainCloner.resolvePreviewStrokeWidth(chain.sourcePaperItem, propertyManager, zoom);
+        }
+        ghost.data = { isAuxiliary: true, previewSourceItem: chain.sourcePaperItem };
         hudLayer.addChild(ghost);
         return ghost;
       })

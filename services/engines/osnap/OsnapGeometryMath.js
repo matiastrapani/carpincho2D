@@ -11,6 +11,7 @@ import {
   isAngleOnEllipticalArc
 } from './OsnapPrimitiveSolvers.js';
 import { resolveCircleCenter, isPointOnArc } from '../modify/CircleIntersectionMath.js';
+import { isTrulyCurved } from './TangentMath.js';
 
 const GEOM_EPSILON = 1e-6;
 const ORIGIN_SNAP_EPSILON = 0.01;
@@ -309,7 +310,7 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
   if (!(target instanceof p.Path) || !target.curves) return results;
 
   target.curves.forEach((curve) => {
-    if (!curve || curve.isLinear() || curve.length <= GEOM_EPSILON || isDynamicCurve?.(curve)) return;
+    if (!curve || !isTrulyCurved(curve) || curve.length <= GEOM_EPSILON || isDynamicCurve?.(curve)) return;
 
     const crossAt = (t) => {
       const pt = curve.getPointAtTime(t);
@@ -326,7 +327,8 @@ export function getTangentCandidates(paperInst, target, fromPoint, mousePoint, s
       const currT = i / steps;
       const currVal = crossAt(currT);
 
-      if (prevVal === 0 || (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0)) {
+      const isSignChange = (prevVal < 0 && currVal > 0) || (prevVal > 0 && currVal < 0);
+      if (isSignChange) {
         let lo = prevT;
         let hi = currT;
         let loVal = prevVal;

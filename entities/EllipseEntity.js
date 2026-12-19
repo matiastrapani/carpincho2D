@@ -584,25 +584,44 @@ export class EllipseEntity extends BaseEntity {
 
     if (options.isCtrlPressed) {
       const oppositeAnchor = anchorCenter.subtract(axisDir.multiply(initSemi));
-      const projectedFull = Math.abs(currentPt.subtract(oppositeAnchor).dot(axisDir));
-      const nextSemi = Math.max(EllipseEntity.MIN_RADIUS, projectedFull * 0.5);
-      const signDir = currentPt.subtract(oppositeAnchor).dot(axisDir) >= 0 ? 1 : -1;
+      const dragVec = currentPt.subtract(oppositeAnchor);
+      this._pendingConvertToLine = null;
+      this._isGripSolutionValid = true;
 
-      this.paperItem.data.centerPt = oppositeAnchor.add(axisDir.multiply(nextSemi * signDir));
+      if (options.isShiftPressed) {
+        const projectedFull = Math.abs(dragVec.dot(axisDir));
+        const nextSemi = Math.max(EllipseEntity.MIN_RADIUS, projectedFull * 0.5);
+        const signDir = dragVec.dot(axisDir) >= 0 ? 1 : -1;
+        this.paperItem.data.centerPt = oppositeAnchor.add(axisDir.multiply(nextSemi * signDir));
+        this.paperItem.data.rotationAngle = initRot;
+        if (spec.axis === 'x') {
+          this.paperItem.data.radiusX = nextSemi;
+        } else {
+          this.paperItem.data.radiusY = nextSemi;
+        }
+        this._rebuildGeometry();
+        return;
+      }
+
+      const dist = dragVec.length;
+      const nextSemi = Math.max(EllipseEntity.MIN_RADIUS, dist * 0.5);
+      const nextCenter = oppositeAnchor.add(currentPt).multiply(0.5);
+      const nextAngleDeg = dist > 1e-6 ? Math.atan2(dragVec.y, dragVec.x) * RAD_TO_DEG : (initRot + spec.offsetDeg);
+      this.paperItem.data.centerPt = nextCenter;
+      this.paperItem.data.rotationAngle = (((nextAngleDeg - spec.offsetDeg) % 360) + 360) % 360;
       if (spec.axis === 'x') {
         this.paperItem.data.radiusX = nextSemi;
       } else {
         this.paperItem.data.radiusY = nextSemi;
       }
-      this._isGripSolutionValid = true;
       this._rebuildGeometry();
       return;
     }
 
     const radialVec = currentPt.subtract(anchorCenter);
-    const rawProjAlong = Math.abs(radialVec.dot(axisDir));
+    const rawMeasure = options.isShiftPressed ? Math.abs(radialVec.dot(axisDir)) : radialVec.length;
 
-    if (rawProjAlong <= 1e-4) {
+    if (rawMeasure <= 1e-4) {
       const perpDir = new PointCtor(-axisDir.y, axisDir.x);
       const otherSemi = spec.axis === 'x' ? initRy : initRx;
       const isOtherAxisX = spec.axis !== 'x';
@@ -620,35 +639,24 @@ export class EllipseEntity extends BaseEntity {
     }
 
     this._pendingConvertToLine = null;
-    const projAlong = Math.max(EllipseEntity.MIN_RADIUS, rawProjAlong);
-
     this.paperItem.data.centerPt = anchorCenter.clone();
     this._isGripSolutionValid = true;
     if (options.isShiftPressed) {
+      const projAlong = Math.max(EllipseEntity.MIN_RADIUS, rawMeasure);
+      this.paperItem.data.rotationAngle = initRot;
       if (spec.axis === 'x') {
         this.paperItem.data.radiusX = projAlong;
       } else {
         this.paperItem.data.radiusY = projAlong;
       }
     } else {
-      const perpDir = new PointCtor(-axisDir.y, axisDir.x);
-      const projPerp = Math.abs(radialVec.dot(perpDir));
-      const otherSemi = spec.axis === 'x' ? initRy : initRx;
-      const ratio = otherSemi > 1e-6 ? (projPerp / otherSemi) : 1;
-      if (ratio >= 1 - 1e-6) {
-        this._isGripSolutionValid = false;
-        this.paperItem.data.centerPt = anchorCenter.clone();
-        this.paperItem.data.radiusX = initRx;
-        this.paperItem.data.radiusY = initRy;
-        this.paperItem.data.rotationAngle = initRot;
-        this._rebuildGeometry();
-        return;
-      }
-      const solvedSemi = Math.max(EllipseEntity.MIN_RADIUS, projAlong / Math.sqrt(Math.max(1e-12, 1 - ratio * ratio)));
+      const nextSemi = Math.max(EllipseEntity.MIN_RADIUS, rawMeasure);
+      const nextAngleDeg = Math.atan2(radialVec.y, radialVec.x) * RAD_TO_DEG;
+      this.paperItem.data.rotationAngle = (((nextAngleDeg - spec.offsetDeg) % 360) + 360) % 360;
       if (spec.axis === 'x') {
-        this.paperItem.data.radiusX = solvedSemi;
+        this.paperItem.data.radiusX = nextSemi;
       } else {
-        this.paperItem.data.radiusY = solvedSemi;
+        this.paperItem.data.radiusY = nextSemi;
       }
     }
     this._rebuildGeometry();

@@ -123,12 +123,13 @@ ttr y gridsnap no funciona, tampoco
 se puede copiar entidades a clipboard, svg mmm?
 
 split no se entiende cuando corta ux 
-arrastre magnetico de default en chamfer
 
+arrastre magnetico de default en chamfer
 opciones en chanfle con tab solo falla en arcos
 dos elipses o circulos superpuestos y cortados chaflan falla al salir de los contornos
 
-convertir a bezier en boton a parte
+
+convertir a bezier en boton a parte y reconstruir curva bspline
 explotar elementos en click derecho sobre herramienta explotar
 
 agregar radio en polilineas
@@ -152,3 +153,11 @@ falla el osnap en polycurvas
 edicion de bsplines, splines y beziers
 
 iconos pixel perfect
+  [x] espesor de preview simetrias 
+  [x] osnaps de polycurvas falla
+  [x] espesor de trim preview oscuro
+  [x] falla de transparencia de capa e imagenes
+distribucion de elementos
+  [x] rotacion de elipses
+  [x] osnap tangente e imagenes y rectas
+autosnap en bspline

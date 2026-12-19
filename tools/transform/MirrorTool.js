@@ -191,8 +191,19 @@ export class MirrorTool extends BaseTransformTool {
     );
     this.copyPreviewItems = ghosts.map((ghost) => ({
       ghost,
-      originSnapshot: ghost.clone({ insert: false })
+      originSnapshot: ghost.clone({ insert: false }),
+      sourceItem: ghost.data?.previewSourceItem || null
     }));
+  }
+
+  _syncCopyPreviewStrokes() {
+    if (!Array.isArray(this.copyPreviewItems) || this.copyPreviewItems.length === 0) return;
+    const zoom = this.paper?.view?.zoom || 1;
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
+    this.copyPreviewItems.forEach(({ ghost, sourceItem }) => {
+      if (!ghost || ghost.strokeWidth === undefined || !sourceItem) return;
+      ghost.strokeWidth = SegmentChainCloner.resolvePreviewStrokeWidth(sourceItem, propertyManager, zoom);
+    });
   }
 
   _clearCopyPreviewGhosts() {
@@ -224,6 +235,7 @@ export class MirrorTool extends BaseTransformTool {
     if (this.copyMode) {
       if (this.copyPreviewItems.length === 0) this._buildCopyPreviewGhosts();
       MirrorGeometryHelper.syncPreviewGhosts(this.copyPreviewItems, spec, this.paper);
+      this._syncCopyPreviewStrokes();
     } else {
       this._restoreInitialStates();
       this.sourceEntries.forEach(({ domain, paperItem }) => {

@@ -236,6 +236,18 @@ export class MirrorGeometryHelper {
       if (Array.isArray(originSnapshot.segments) && Array.isArray(ghost.segments)) {
         ghost.segments = originSnapshot.segments.map((s) => s.clone());
         ghost.closed = originSnapshot.closed;
+      } else if (
+        paperInst?.CompoundPath &&
+        originSnapshot instanceof paperInst.CompoundPath &&
+        Array.isArray(originSnapshot.children) &&
+        Array.isArray(ghost.children)
+      ) {
+        originSnapshot.children.forEach((srcChild, idx) => {
+          const dstChild = ghost.children[idx];
+          if (!dstChild || !Array.isArray(srcChild.segments) || !Array.isArray(dstChild.segments)) return;
+          dstChild.segments = srcChild.segments.map((s) => s.clone());
+          dstChild.closed = srcChild.closed;
+        });
       }
       if (originSnapshot.matrix && ghost.matrix) {
         ghost.matrix = originSnapshot.matrix.clone();

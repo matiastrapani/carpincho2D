@@ -40,10 +40,10 @@ export class ParametricGripRenderer {
     if (showCornerGrips && outlineSegments && outlineSegments.length === 4 && entity?.type !== 'bspline') {
       const [nw, ne, se, sw] = outlineSegments;
       const edges = [
-        { id: 'n', from: nw, to: ne, cursor: 'ns-resize' },
-        { id: 'e', from: ne, to: se, cursor: 'ew-resize' },
-        { id: 's', from: se, to: sw, cursor: 'ns-resize' },
-        { id: 'w', from: sw, to: nw, cursor: 'ew-resize' }
+        { id: 'n', from: nw, to: ne, cursor: 'ns-resize', cornerIds: ['nw', 'ne'] },
+        { id: 'e', from: ne, to: se, cursor: 'ew-resize', cornerIds: ['ne', 'se'] },
+        { id: 's', from: se, to: sw, cursor: 'ns-resize', cornerIds: ['se', 'sw'] },
+        { id: 'w', from: sw, to: nw, cursor: 'ew-resize', cornerIds: ['sw', 'nw'] }
       ];
 
       edges.forEach((edge) => {
@@ -52,7 +52,18 @@ export class ParametricGripRenderer {
           hoveredParametricGrip.entity === entity &&
           hoveredParametricGrip.gripId === edge.id
         );
-        const isEdgeActive = Boolean(
+        const isEdgeSelected = Array.isArray(selectedParametricGrips) && (
+          entity?.type === 'image'
+            ? selectedParametricGrips.some(
+                (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === edge.id
+              )
+            : edge.cornerIds.every((id) =>
+                selectedParametricGrips.some(
+                  (g) => (g?.entity === entity || g?.entity?.paperItem === paperItem) && g.gripId === id
+                )
+              )
+        );
+        const isEdgeActive = forceActiveHighlight || isEdgeSelected || Boolean(
           activeParametricGrip &&
           activeParametricGrip.entity === entity &&
           activeParametricGrip.gripId === edge.id

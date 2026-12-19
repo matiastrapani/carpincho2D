@@ -47,6 +47,20 @@ export class TrimPreviewController {
     return (this.service.selectedEntities || []).some((entry) => BaseEntity.toPaperItem(entry) === item);
   }
 
+  _resolveEntityStrokeWidths(targetItem, selMult) {
+    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
+    const zoom = this.paper?.view?.zoom || 1;
+    const effectiveBaseWidth = propertyManager
+      ? propertyManager.getResolvedStrokeWidth(targetItem)
+      : (targetItem?.data?.baseStrokeWidth !== undefined ? targetItem.data.baseStrokeWidth : 0);
+    const normalWidth = effectiveBaseWidth === 0 ? (1 / zoom) : effectiveBaseWidth;
+    const highlightWidth = effectiveBaseWidth === 0
+      ? (1 * selMult) / zoom
+      : effectiveBaseWidth * selMult;
+
+    return { zoom, normalWidth, highlightWidth };
+  }
+
   _appendPreviewEntriesToGroup(group, entries) {
     const baseStyle = this.tool.resolvePreviewStyle();
     const selMult = CAD_THEME.selection?.line?.widthMultiplier || 1.5;
@@ -56,6 +70,7 @@ export class TrimPreviewController {
       if (!targetItem || !Array.isArray(discardedPaths) || discardedPaths.length === 0) return;
 
       const isSelected = this._isItemSelected(targetItem);
+      const isHovered = BaseEntity.toPaperItem(this.service.hoveredEntity) === targetItem;
       const resolved = resolveExtendPreviewStyle(baseStyle, targetItem, {
         propertyManager: this.service?.propertyManager || this.runtime?.propertyManager,
         layerManager: this.runtime.layerManager,
@@ -64,8 +79,9 @@ export class TrimPreviewController {
 
       const strokeColor = isSelected ? selColor : resolved.color;
       const strokeWidth = baseStyle.strokeWidth ?? resolved.strokeWidth ?? 1;
-      const entityWidth = Number(targetItem.data?.origStrokeWidth ?? targetItem.strokeWidth) || 1;
-      const maskWidth = Math.max(entityWidth, entityWidth * selMult, Number(targetItem.strokeWidth) || 0, strokeWidth) + 2;
+      const { zoom, normalWidth, highlightWidth } = this._resolveEntityStrokeWidths(targetItem, selMult);
+      const visibleWidth = (isSelected || isHovered) ? highlightWidth : normalWidth;
+      const maskWidth = Math.max(visibleWidth, strokeWidth) + (2 / zoom);
 
       discardedPaths.forEach((segPath) => {
         if (!segPath) return;
@@ -196,20 +212,11 @@ export class TrimPreviewController {
     const selMult = selStyle.widthMultiplier || 1.5;
     const selColor = selStyle.strokeColor || '#88ff00';
 
-    const propertyManager = this.service?.propertyManager || this.runtime?.propertyManager;
-    const zoom = p.view?.zoom || 1;
-    const effectiveBaseWidth = propertyManager
-      ? propertyManager.getResolvedStrokeWidth(targetItem)
-      : (targetItem.data?.baseStrokeWidth !== undefined ? targetItem.data.baseStrokeWidth : 0);
-    const normalWidth = effectiveBaseWidth === 0 ? (1 / zoom) : effectiveBaseWidth;
-    const highlightWidth = effectiveBaseWidth === 0
-      ? (1 * selMult) / zoom
-      : effectiveBaseWidth * selMult;
+    const { zoom, normalWidth, highlightWidth } = this._resolveEntityStrokeWidths(targetItem, selMult);
 
     const strokeColor = isSelected ? resolved.color : selColor;
     const strokeWidth = isSelected ? normalWidth : highlightWidth;
-    const entityWidth = Number(targetItem.data?.origStrokeWidth ?? targetItem.strokeWidth) || 1;
-    const maskWidth = Math.max(entityWidth, entityWidth * selMult, Number(targetItem.strokeWidth) || 0, highlightWidth) + 2;
+    const maskWidth = Math.max(highlightWidth, strokeWidth) + (2 / zoom);
 
     const nodeTheme = CAD_THEME.node || {};
     const selNodeTheme = CAD_THEME.selection?.node || {};

@@ -300,20 +300,25 @@ export class RectangleEditController {
       const delta = pt.subtract(startPt);
       const targetVertexPt = startPoints[vIdx].add(delta);
       const dragVec = targetVertexPt.subtract(anchorPt);
+      const det = uDir.x * vDir.y - uDir.y * vDir.x;
 
       if (options.isCtrlPressed) {
-        const initialDist = Math.max(1e-6, startPoints[vIdx].getDistance(anchorPt));
-        const currentDist = targetVertexPt.getDistance(anchorPt);
-        const scaleFactor = Math.max(0, currentDist / initialDist);
-        const newU = uDir.multiply(uLen * scaleFactor);
-        const newV = vDir.multiply(vLen * scaleFactor);
+        const center = this._editSession.center;
+        const centerVec = targetVertexPt.subtract(center);
+        const halfU = Math.abs(det) > 1e-9
+          ? (centerVec.x * vDir.y - centerVec.y * vDir.x) / det
+          : centerVec.dot(uDir);
+        const halfV = Math.abs(det) > 1e-9
+          ? (uDir.x * centerVec.y - uDir.y * centerVec.x) / det
+          : centerVec.dot(vDir);
+        const vecU = uDir.multiply(halfU);
+        const vecV = vDir.multiply(halfV);
 
-        nextPoints[vIdx] = anchorPt.add(newU).add(newV);
-        nextPoints[uIdx] = anchorPt.add(newU);
-        nextPoints[vAdjIdx] = anchorPt.add(newV);
-        nextPoints[oppIdx] = anchorPt.clone();
+        nextPoints[vIdx] = center.add(vecU).add(vecV);
+        nextPoints[oppIdx] = center.subtract(vecU).subtract(vecV);
+        nextPoints[uIdx] = center.add(vecU).subtract(vecV);
+        nextPoints[vAdjIdx] = center.subtract(vecU).add(vecV);
       } else {
-        const det = uDir.x * vDir.y - uDir.y * vDir.x;
         const coeffU = Math.abs(det) > 1e-9
           ? (dragVec.x * vDir.y - dragVec.y * vDir.x) / det
           : dragVec.dot(uDir);
@@ -400,7 +405,17 @@ export class RectangleEditController {
       for (let edgeIdx = 0; edgeIdx < 4; edgeIdx++) {
         const s1 = getCornerSeg(edgeIdx);
         const s2 = getCornerSeg((edgeIdx + 1) % 4);
-        const isEdgeSelected = Boolean(s1 && s2 && selectedSegmentsSet.has(s1) && selectedSegmentsSet.has(s2));
+        const edgeCurve = {
+          path: entity,
+          entity,
+          segment1: s1,
+          segment2: s2,
+          edgeIndex: edgeIdx,
+          index: edgeIdx
+        };
+        const isEdgeSelected = typeof service?.isSelectedCurve === 'function'
+          ? Boolean(s1 && s2 && service.isSelectedCurve(edgeCurve))
+          : Boolean(s1 && s2 && selectedSegmentsSet.has(s1) && selectedSegmentsSet.has(s2));
         const isEdgeHovered = Boolean(
           !isEdgeSelected &&
           hoveredCurve &&

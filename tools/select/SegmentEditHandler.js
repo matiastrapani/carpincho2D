@@ -145,7 +145,20 @@ export class SegmentEditHandler {
     this.service.editingEntities.forEach((rawEnt) => {
       const entity = this._resolvePaperItem(rawEnt);
       const domain = entity?.data?.entity || (rawEnt?.paperItem ? rawEnt : null);
-      if (!entity || entity.visible === false || entity.data?.controller) return;
+      if (!entity || entity.visible === false) return;
+      if (entity.data?.controller) {
+        if (domain?.type === 'image' && typeof domain.getGrips === 'function') {
+          const rawGrips = domain.getGrips();
+          const grips = Array.isArray(rawGrips) ? rawGrips : (rawGrips?.grips || []);
+          (grips || []).forEach((g) => {
+            if (g?.id) parametricGripsToSelect.push({ entity: domain, gripId: g.id });
+          });
+          ['n', 'e', 's', 'w'].forEach((edgeId) => {
+            parametricGripsToSelect.push({ entity: domain, gripId: edgeId });
+          });
+        }
+        return;
+      }
 
       if (domain?.hasParametricGrips?.()) {
         if (typeof domain.getGrips === 'function') {
@@ -439,8 +452,28 @@ export class SegmentEditHandler {
     if (pivotSegData && pivotSegData.initialPt) {
       const startPt = pivotSegData.initialPt;
       const rawTargetPivot = startPt.add(event.point.subtract(startMousePt));
+      let tangentFromPt = null;
+      if (this.session.segmentsStart.length === 1 && !(this.session.handlesStart?.length > 0)) {
+        const seg = pivotSegData.segment;
+        const path = seg?.path;
+        if (path && !path.closed && Array.isArray(path.segments) && path.segments.length >= 2) {
+          const segIdx = path.segments.indexOf(seg);
+          if (segIdx === 0) {
+            const hOut = pivotSegData.initialHandleOut || seg.handleOut;
+            tangentFromPt = (hOut && !hOut.isZero())
+              ? startPt.add(hOut)
+              : path.segments[1]?.point?.clone() || null;
+          } else if (segIdx === path.segments.length - 1) {
+            const hIn = pivotSegData.initialHandleIn || seg.handleIn;
+            tangentFromPt = (hIn && !hIn.isZero())
+              ? startPt.add(hIn)
+              : path.segments[path.segments.length - 2]?.point?.clone() || null;
+          }
+        }
+      }
       const currentPivotPos = this.session.resolveSnappedPoint(startPt, rawTargetPivot, isShift, {
-        updateRubberBand: false
+        updateRubberBand: false,
+        fromPointOverride: tangentFromPt
       });
       globalDelta = currentPivotPos.subtract(startPt);
       anchorStartPt = startPt;
