@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_LAYER_ID } from '../config/cadConstants.js';
+import { generateStableId } from '../services/persistence/DocumentSchema.js';
 
 export class BaseEntity {
   constructor(paperItem, options = {}) {
@@ -113,11 +114,13 @@ export class BaseEntity {
     const data = this.paperItem.data;
     const rawLayerId = options.layerId ?? data.layerId ?? DEFAULT_LAYER_ID;
     data.layerId = String(rawLayerId);
+    data.uid = String(options.uid ?? data.uid ?? generateStableId('ent'));
 
     if (data.colorByLayer === undefined) data.colorByLayer = true;
     if (data.opacityByLayer === undefined) data.opacityByLayer = true;
     if (data.widthByLayer === undefined) data.widthByLayer = true;
     if (data.isLocked === undefined) data.isLocked = false;
+    if (data.parentId === undefined) data.parentId = null;
 
     const initialName = options.name ?? this.paperItem.name ?? data.name;
     if (initialName !== undefined && initialName !== null) {
@@ -129,6 +132,10 @@ export class BaseEntity {
 
   get id() {
     return this.paperItem ? this.paperItem.id : null;
+  }
+
+  get uid() {
+    return this.paperItem?.data?.uid || null;
   }
 
   get name() {
@@ -658,11 +665,66 @@ export class BaseEntity {
     });
   }
 
+  _serializeStyle() {
+    const item = this.paperItem;
+    const data = item?.data || {};
+    const toCss = (color) => (color && typeof color.toCSS === 'function' ? color.toCSS() : (color ?? null));
+
+    return {
+      colorByLayer: data.colorByLayer !== false,
+      opacityByLayer: data.opacityByLayer !== false,
+      widthByLayer: data.widthByLayer !== false,
+      strokeColor: toCss(item?.strokeColor),
+      fillColor: toCss(item?.fillColor),
+      strokeWidth: Number.isFinite(item?.strokeWidth) ? item.strokeWidth : 0,
+      opacity: Number.isFinite(item?.opacity) ? item.opacity : 1,
+      dashArray: Array.isArray(item?.dashArray) ? [...item.dashArray] : [],
+      isDynamicStroke: data.isDynamicStroke !== false,
+      baseStrokeWidth: Number.isFinite(data.baseStrokeWidth) ? data.baseStrokeWidth : 1
+    };
+  }
+
+  static applySerializedStyle(paperItem, style, paperInst = null) {
+    if (!paperItem || !style || typeof style !== 'object') return;
+    paperItem.data = paperItem.data || {};
+
+    if (style.colorByLayer !== undefined) paperItem.data.colorByLayer = Boolean(style.colorByLayer);
+    if (style.opacityByLayer !== undefined) paperItem.data.opacityByLayer = Boolean(style.opacityByLayer);
+    if (style.widthByLayer !== undefined) paperItem.data.widthByLayer = Boolean(style.widthByLayer);
+    if (style.isDynamicStroke !== undefined) paperItem.data.isDynamicStroke = Boolean(style.isDynamicStroke);
+    if (Number.isFinite(style.baseStrokeWidth)) paperItem.data.baseStrokeWidth = style.baseStrokeWidth;
+
+    const makeColor = (value) => {
+      if (!value) return null;
+      if (paperInst?.Color) return new paperInst.Color(value);
+      return value;
+    };
+
+    if (style.strokeColor !== undefined && style.strokeColor !== null) {
+      paperItem.strokeColor = makeColor(style.strokeColor);
+      paperItem.data.origStrokeColor = style.strokeColor;
+    }
+    if (style.fillColor !== undefined && style.fillColor !== null) {
+      paperItem.fillColor = makeColor(style.fillColor);
+      paperItem.data.origFillColor = style.fillColor;
+    }
+    if (Number.isFinite(style.strokeWidth)) {
+      paperItem.strokeWidth = style.strokeWidth;
+      paperItem.data.origStrokeWidth = style.strokeWidth;
+    }
+    if (Number.isFinite(style.opacity)) {
+      paperItem.opacity = style.opacity;
+    }
+    if (Array.isArray(style.dashArray)) {
+      paperItem.dashArray = [...style.dashArray];
+    }
+  }
+
   _serializePlainData() {
     const raw = this.paperItem?.data || {};
     const plain = {};
     for (const [key, val] of Object.entries(raw)) {
-      if (key === 'entity') continue;
+      if (key === 'entity' || key === 'controller' || key === 'uid') continue;
       if (val && typeof val === 'object' && typeof val.x === 'number' && typeof val.y === 'number') {
         plain[key] = { x: val.x, y: val.y };
       } else if (typeof val !== 'function') {
@@ -674,11 +736,16 @@ export class BaseEntity {
 
   toJSON() {
     return {
+      uid: this.uid,
       type: this.type,
       name: this.name,
       layerId: this.layerId,
-      data: this._serializePlainData(),
-      matrix: this.paperItem?.matrix?.values ? [...this.paperItem.matrix.values] : null
+      visible: !this.data?.isHidden,
+      locked: Boolean(this.data?.isLocked),
+      parentId: this.data?.parentId ?? null,
+      style: this._serializeStyle(),
+      matrix: this.paperItem?.matrix?.values ? [...this.paperItem.matrix.values] : null,
+      data: this._serializePlainData()
     };
   }
 

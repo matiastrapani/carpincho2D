@@ -369,24 +369,6 @@ function solvePolygonOrRectOffset(paperInst, domainEntity, paperItem, distance, 
     }
   }
 
-  if (isRect && offsetPts.length === 4) {
-    const w = offsetPts[0].getDistance(offsetPts[3]);
-    const h = offsetPts[0].getDistance(offsetPts[1]);
-    if (w < RectangleEntity.MIN_SIZE || h < RectangleEntity.MIN_SIZE) {
-      return { isValid: false, reason: 'invalidOffset' };
-    }
-    const previewSegments = offsetPts.map((pt) => new paperInst.Segment(pt));
-    return {
-      isValid: true,
-      distance: dist,
-      anchorPoint: nearestPt || rawPts[0],
-      targetPoint: sidePoint || offsetPts[0],
-      previewSegments,
-      closed: true,
-      descriptor: { kind: 'rectangle', points: offsetPts }
-    };
-  }
-
   const previewSegments = offsetPts.map((pt) => new paperInst.Segment(pt));
   return {
     isValid: true,

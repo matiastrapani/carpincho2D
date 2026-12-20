@@ -38,59 +38,74 @@ export function populateEntities(cadService) {
     layerManager.assignEntityToLayer(paperItem, DEFAULT_LAYER_ID);
   };
 
-  const rect = new paperInstance.Path.Rectangle({
-    point: [-180, -120],
-    size: [120, 80],
-    strokeColor: '#00e5ff',
-    strokeWidth: 2,
-    insert: false
+  const rect = cadService.createPathEntity([
+    new paperInstance.Point(-180, -120),
+    new paperInstance.Point(-60, -120),
+    new paperInstance.Point(-60, -40),
+    new paperInstance.Point(-180, -40)
+  ], {
+    closed: true,
+    isDynamic: true,
+    baseWidth: 2
   });
-  rect.data = {
-    layerId: DEFAULT_LAYER_ID,
-    colorByLayer: true,
-    widthByLayer: false,
-    baseStrokeWidth: 2,
-    isDynamicStroke: true
-  };
-  registerDemoEntity(rect, 'Rectángulo');
+  if (rect) {
+    rect.strokeColor = '#00e5ff';
+    rect.data = {
+      ...(rect.data || {}),
+      layerId: DEFAULT_LAYER_ID,
+      colorByLayer: true,
+      widthByLayer: false,
+      baseStrokeWidth: 2,
+      isDynamicStroke: true
+    };
+    registerDemoEntity(rect, 'Rectángulo');
+  }
 
-  const poly = new paperInstance.Path.RegularPolygon({
-    center: [150, -80],
-    sides: 6,
-    radius: 50,
-    strokeColor: '#f59e0b',
-    strokeWidth: 2,
-    insert: false
+  const polyPoints = Array.from({ length: 6 }, (_, i) => {
+    const angle = (i * Math.PI) / 3;
+    return new paperInstance.Point(150 + 50 * Math.cos(angle), -80 + 50 * Math.sin(angle));
   });
-  poly.data = {
-    layerId: DEFAULT_LAYER_ID,
-    colorByLayer: false,
-    origStrokeColor: '#f59e0b',
-    widthByLayer: false,
-    baseStrokeWidth: 2,
-    isDynamicStroke: true
-  };
-  registerDemoEntity(poly, 'Polígono');
+  const poly = cadService.createPathEntity(polyPoints, {
+    closed: true,
+    isDynamic: true,
+    baseWidth: 2
+  });
+  if (poly) {
+    poly.strokeColor = '#f59e0b';
+    poly.data = {
+      ...(poly.data || {}),
+      layerId: DEFAULT_LAYER_ID,
+      colorByLayer: false,
+      origStrokeColor: '#f59e0b',
+      widthByLayer: false,
+      baseStrokeWidth: 2,
+      isDynamicStroke: true
+    };
+    registerDemoEntity(poly, 'Polígono');
+  }
 
-  const curve = new paperInstance.Path({
-    segments: [
-      [new paperInstance.Point(-120, 100), null, new paperInstance.Point(40, -60)],
-      [new paperInstance.Point(0, 180), new paperInstance.Point(-40, 0), new paperInstance.Point(40, 0)],
-      [new paperInstance.Point(140, 100), new paperInstance.Point(-40, 50), null]
-    ],
-    strokeColor: '#10b981',
-    strokeWidth: 2.5,
-    insert: false
+  const curve = cadService.createPathEntity([
+    { point: new paperInstance.Point(-120, 100), handleOut: new paperInstance.Point(40, -60) },
+    { point: new paperInstance.Point(0, 180), handleIn: new paperInstance.Point(-40, 0), handleOut: new paperInstance.Point(40, 0) },
+    { point: new paperInstance.Point(140, 100), handleIn: new paperInstance.Point(-40, 50) }
+  ], {
+    isBezier: true,
+    isDynamic: true,
+    baseWidth: 2.5
   });
-  curve.data = {
-    layerId: DEFAULT_LAYER_ID,
-    colorByLayer: false,
-    origStrokeColor: '#10b981',
-    widthByLayer: false,
-    baseStrokeWidth: 2.5,
-    isDynamicStroke: true
-  };
-  registerDemoEntity(curve, 'Curva');
+  if (curve) {
+    curve.strokeColor = '#10b981';
+    curve.data = {
+      ...(curve.data || {}),
+      layerId: DEFAULT_LAYER_ID,
+      colorByLayer: false,
+      origStrokeColor: '#10b981',
+      widthByLayer: false,
+      baseStrokeWidth: 2.5,
+      isDynamicStroke: true
+    };
+    registerDemoEntity(curve, 'Curva');
+  }
 
   const pt1 = cadService.createPointEntity(new paperInstance.Point(-120, -120), {
     layerId: DEFAULT_LAYER_ID,

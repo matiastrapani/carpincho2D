@@ -37,12 +37,75 @@ export class HeaderControlsController {
             message: '¿Iniciar un dibujo nuevo? Se perderán los cambios actuales.',
             confirmLabel: 'Aceptar',
             cancelLabel: 'Cancelar',
-            onConfirm: () => this.service.resetDocument()
+            onConfirm: () => {
+              this.service.resetDocument();
+              this.runtime?.persistenceService?.clearSession?.();
+            }
           });
           return;
         }
 
         this.service.resetDocument();
+        this.runtime?.persistenceService?.clearSession?.();
+      });
+    }
+
+    // 0.1. Botón Abrir Dibujo (.cp2d)
+    const btnOpen = document.getElementById('btnHeaderOpen');
+    if (btnOpen) {
+      btnOpen.addEventListener('click', (e) => {
+        e.preventDefault();
+        const persistence = this.runtime?.persistenceService;
+        if (!persistence) return;
+
+        const pickAndOpen = () => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = '.cp2d,application/zip';
+          input.style.display = 'none';
+          input.addEventListener('change', async () => {
+            const file = input.files?.[0];
+            input.remove();
+            if (!file) return;
+            try {
+              await persistence.openFromFile(file);
+            } catch (err) {
+              console.error('[Persistence] Error al abrir .cp2d:', err);
+              this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] No se pudo abrir el archivo: ${err.message}`, { grouped: false });
+            }
+          });
+          document.body.appendChild(input);
+          input.click();
+        };
+
+        const hasWork = Boolean(this.service?.entities?.length > 0 || this.service?.history?.canUndo?.());
+        if (hasWork) {
+          ConfirmModal.open({
+            title: 'Abrir dibujo',
+            message: '¿Abrir un archivo .cp2d? Se reemplazarán los cambios actuales.',
+            confirmLabel: 'Abrir',
+            cancelLabel: 'Cancelar',
+            onConfirm: pickAndOpen
+          });
+          return;
+        }
+        pickAndOpen();
+      });
+    }
+
+    // 0.2. Botón Guardar Dibujo (.cp2d)
+    const btnSave = document.getElementById('btnHeaderSave');
+    if (btnSave) {
+      btnSave.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const persistence = this.runtime?.persistenceService;
+        if (!persistence) return;
+        try {
+          await persistence.saveToFile();
+        } catch (err) {
+          console.error('[Persistence] Error al guardar .cp2d:', err);
+          this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] No se pudo guardar el archivo: ${err.message}`, { grouped: false });
+        }
       });
     }
 

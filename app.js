@@ -10,10 +10,14 @@ import { CAD_THEME, applyThemeToDocument } from './config/cadTheme.js';
 import { populateEntities } from './services/demoScene.js';
 import { TooltipManager } from './ui/components/TooltipManager.js';
 import { HeaderToolbarComponent } from './ui/components/HeaderToolbarComponent.js';
+import { registerBuiltInEntities } from './services/persistence/registerBuiltInEntities.js';
+import { DocumentPersistenceService } from './services/persistence/DocumentPersistenceService.js';
+import { ConfirmModal } from './ui/components/ConfirmModal.js';
 
 const onLoadHandler = () => {
   window.removeEventListener('load', onLoadHandler);
   applyThemeToDocument(CAD_THEME);
+  registerBuiltInEntities();
 
   // 1. Inyectar la UI visual (Toolbar base + Consolas)
   const toolbar = new ToolbarComponent('fixedConsoleContainer');
@@ -39,12 +43,34 @@ const onLoadHandler = () => {
   const cadUI = new UIManager(cadRuntime, cadService);
   cadRuntime.uiManager = cadUI;
   cadRuntime.cadUI = cadUI;
-  cadService.onHistoryChange = () => cadUI.updateUndoRedoUI();
 
   const layerPanelUI = new LayerPanelUI(cadRuntime, 'layerPanelContainer');
   const propertyPanelUI = new PropertyPanelUI(cadRuntime, 'propertyPanelContainer', {
     layerPanelUI,
     paperInstance
+  });
+
+  const persistenceService = new DocumentPersistenceService({
+    cadService,
+    cadRuntime,
+    onDocumentLoaded: () => {
+      layerPanelUI.refresh();
+      propertyPanelUI.refresh();
+    }
+  });
+  cadRuntime.persistenceService = persistenceService;
+  cadService.onHistoryChange = () => {
+    cadUI.updateUndoRedoUI();
+    persistenceService.scheduleAutosave();
+  };
+
+  const flushOnExit = () => persistenceService.flushAutosave();
+  window.addEventListener('beforeunload', flushOnExit);
+  window.addEventListener('pagehide', flushOnExit);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushOnExit();
+    }
   });
 
   cadRuntime.layerManager.subscribe(() => {
@@ -72,6 +98,24 @@ const onLoadHandler = () => {
   cadRuntime.selectionRenderer.renderBezierHandles();
   cadRuntime.setTool('select');
   consoleManager.showWelcomeMessage();
+
+  persistenceService.hasSavedSession().then((hasSession) => {
+    if (!hasSession) return;
+    ConfirmModal.open({
+      title: 'Recuperar sesión',
+      message: 'Se encontró un dibujo guardado de la sesión anterior. ¿Querés recuperarlo?',
+      confirmLabel: 'Recuperar',
+      cancelLabel: 'Descartar',
+      onConfirm: () => {
+        persistenceService.restoreLastSession().catch((err) => {
+          console.error('[Persistence] Error al restaurar la última sesión:', err);
+        });
+      },
+      onCancel: () => {
+        persistenceService.clearSession().catch(() => {});
+      }
+    });
+  }).catch(() => {});
 };
 
 window.addEventListener('load', onLoadHandler);

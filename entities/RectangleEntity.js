@@ -829,6 +829,7 @@ export class RectangleEntity extends BaseEntity {
     const base = super.toJSON();
     return {
       ...base,
+      corners: this.corners.map((pt) => ({ x: pt.x, y: pt.y })),
       width: this.width,
       height: this.height,
       cornerRadii: this.cornerRadii

@@ -4,8 +4,8 @@ propiedades por herramienta
 exportacion/importacion de archivos (dxf? pdf?)
 Espacio Papel / Láminas de Impresión (Layouts & Viewports)
 agregar exportacion/importacion dxf
-guardado y apertura de documento propio de app
-restauracion de Sesion
+  [x] guardado y apertura de documento propio de app
+  [x] restauracion de Sesion
 modo parametrico estilo grassghopper o solidworks? 
 cotas
 modo colaborativo en linea
@@ -140,8 +140,10 @@ agregar radio en poligonos
 te cuento que faltan algunas cosas por corregir (bugs)
 y por desarrollar en la app, herramientas de creacion
 y algunas entidades.
-Bspline, arcos parabolicos e hiperbolicos,
-puentes curvos, poligonos, agrupar/desagrupar,
+Bspline, puentes curvos,
+arcos parabolicos e hiperbolicos,
+poligonos,
+agrupar/desagrupar,
 fillets, booleanas, edicion de beziers y polilineas,
 cotas y auditoria de entidades,
 luego guardado y apertura de archivos,
@@ -161,3 +163,7 @@ distribucion de elementos
   [x] rotacion de elipses
   [x] osnap tangente e imagenes y rectas
 autosnap en bspline
+
+importacion y guardado falla svg
+falla en offset polylineas
+recuperar tras cerrar
