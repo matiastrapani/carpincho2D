@@ -5,6 +5,7 @@
 
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { PropertyControls } from './PropertyControls.js';
+import { GroupEntitiesCommand, UngroupEntitiesCommand } from '../../services/commands/cadCommands.js';
 import { analyzeBatchSelection } from './BatchSelectionAnalyzer.js';
 import {
   buildLayerOptions,
@@ -83,11 +84,31 @@ export class PropertyBatchView {
     });
     const widthPresetOptions = buildWidthPresetOptions(strokeWidthPresets, s.sharedWidth, isWidthCustomMode);
 
+    const groupIds = selectedEntities
+      .map((ent) => ent?.data?.groupId || ent?.paperItem?.data?.groupId || null)
+      .filter(Boolean);
+    const hasAnyGroup = groupIds.length > 0;
+    const isSingleGroup = groupIds.length === selectedEntities.length && new Set(groupIds).size === 1;
+    const nameLabel = isSingleGroup ? 'Grupo' : 'Nombres';
+    const nameValue = isSingleGroup ? `Grupo (${selectedEntities.length} objetos)` : '-- Varios --';
+
+    const groupActionsHtml = `
+      <div class="flex items-center gap-1.5 mt-3 pt-2 border-t border-[#27272a]/60">
+        ${!isSingleGroup ? `
+          <button type="button" id="btnPropGroup" class="flex-1 bg-[#1e1e24] hover:bg-[#27272a] text-zinc-200 text-[11px] py-1 px-2 rounded transition-colors cursor-pointer">
+            Agrupar
+          </button>` : ''}
+        ${hasAnyGroup ? `
+          <button type="button" id="btnPropUngroup" class="flex-1 bg-[#1e1e24] hover:bg-[#27272a] text-zinc-200 text-[11px] py-1 px-2 rounded transition-colors cursor-pointer">
+            Desagrupar
+          </button>` : ''}
+      </div>`;
+
     container.innerHTML = `
       <div class="pb-6">
         <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
-          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Nombres</span>
-          <input type="text" id="propBatchNameInput" value="-- Varios --" disabled class="w-full bg-[#121215] text-zinc-500 text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
+          <span class="text-[11px] ${isSingleGroup ? 'text-purple-300 font-medium' : 'text-zinc-400'} w-[55px] shrink-0">${nameLabel}</span>
+          <input type="text" id="propBatchNameInput" value="${nameValue}" disabled class="w-full bg-[#121215] ${isSingleGroup ? 'text-purple-200' : 'text-zinc-500'} text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
         </div>
         ${renderLayerRow({ selectId: 'propBatchLayerSelect', layerOptions })}
         ${renderColorRow({
@@ -127,6 +148,7 @@ export class PropertyBatchView {
           isMixed: isWidthMixedMode,
           presetOptionsHtml: widthPresetOptions
         })}
+        ${groupActionsHtml}
       </div>
     `;
 
@@ -139,6 +161,25 @@ export class PropertyBatchView {
     this._bindBatchColorEvents(container);
     this._bindBatchOpacityEvents(container, selectedEntities);
     this._bindBatchWidthEvents(container, selectedEntities);
+    this._bindBatchGroupEvents(container, selectedEntities);
+  }
+
+  _bindBatchGroupEvents(container, selectedEntities) {
+    const btnGroup = container.querySelector('#btnPropGroup');
+    const btnUngroup = container.querySelector('#btnPropUngroup');
+    const cadService = this.runtime?.cadService || this.runtime?.service || null;
+    if (!cadService) return;
+
+    btnGroup?.addEventListener('click', () => {
+      if (selectedEntities.length < 2) return;
+      cadService.executeCommand(new GroupEntitiesCommand(cadService, selectedEntities));
+    });
+
+    btnUngroup?.addEventListener('click', () => {
+      const grouped = selectedEntities.filter((ent) => ent?.data?.groupId || ent?.paperItem?.data?.groupId);
+      if (grouped.length === 0) return;
+      cadService.executeCommand(new UngroupEntitiesCommand(cadService, grouped));
+    });
   }
 
   _bindBatchLayerEvents(container) {

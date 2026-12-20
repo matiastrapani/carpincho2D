@@ -286,6 +286,18 @@ export class ConsoleManager {
     if (['hide', 'show', 'lock', 'unlock'].includes(commandId)) {
       this.executeVisibilityLockCommand(commandId, { fromConsole: true });
       this.focusInput();
+      return;
+    }
+
+    if (commandId === 'group' || commandId === 'ungroup') {
+      const entry = CAD_CATALOG.commands[commandId];
+      const displayLabel = entry?.displayName || commandId;
+      if (isCommandRunning) this.endCommandGroup();
+      this.logUser(displayLabel, 'Comando: ', { grouped: false });
+      this.lastCommand = displayLabel;
+      if (commandId === 'group') this.runtime.service?.executeGroup?.();
+      else this.runtime.service?.executeUngroup?.();
+      this.focusInput();
     }
   }
 
@@ -415,6 +427,17 @@ export class ConsoleManager {
       } else {
         this.runtime.canvasElement?.focus?.();
       }
+      return;
+    }
+
+    if ((this.runtime.service?.editingEntities?.length || 0) > 0) {
+      this.runtime.service.selectionManager?.exitEditMode?.();
+      this.setPrompt('Comando:');
+      return;
+    }
+    if (this.runtime.service?.activeGroupId) {
+      this.runtime.service.exitGroupEditMode?.({ selectGroup: true });
+      this.setPrompt('Comando:');
       return;
     }
 

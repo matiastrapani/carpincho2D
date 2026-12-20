@@ -23,6 +23,7 @@ export class CommandSelectionHandler {
     this.onSelectionChangedFn = typeof options.onSelectionChanged === 'function' ? options.onSelectionChanged : null;
     this.entitiesOnly = Boolean(options.entitiesOnly);
     this.entityFilterFn = typeof options.entityFilter === 'function' ? options.entityFilter : null;
+    this.allowGrouped = options.allowGrouped !== undefined ? Boolean(options.allowGrouped) : true;
 
     this.boxSelectHandler = new BoxSelectHandler(cadService, cadRuntime);
     this.selectionMenuHandler = new SelectionMenuHandler(cadService, cadRuntime);
@@ -60,6 +61,10 @@ export class CommandSelectionHandler {
 
   _isEntityAllowed(entity) {
     if (!this._isLayerEditable(entity)) return false;
+    if (!this.allowGrouped) {
+      const paperItem = this._resolvePaperItem(entity);
+      if (paperItem?.data?.groupId || entity?.data?.groupId) return false;
+    }
     return this.entityFilterFn ? Boolean(this.entityFilterFn(entity)) : true;
   }
 

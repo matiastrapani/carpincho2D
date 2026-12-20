@@ -25,6 +25,7 @@ export class ConnectTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('connect', { defaultPromptKey: 'first' });
     this.cursorMode = 'pick';
+    this.allowsGroupedEntities = false;
     this.firstTarget = null;
     this.previewGroup = null;
     this.activeSolutionIndex = 0;
@@ -39,6 +40,7 @@ export class ConnectTool extends BaseTool {
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.connect.displayName,
       entitiesOnly: true,
+      allowGrouped: false,
       entityFilter: (ent) => this._isEntityAllowed(ent)
     });
   }

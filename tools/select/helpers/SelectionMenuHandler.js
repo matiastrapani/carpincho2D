@@ -74,15 +74,25 @@ export class SelectionMenuHandler {
     return rankMap;
   }
 
+  _getEntityGroupId(entity) {
+    if (!entity) return null;
+    return this.service.selectionManager?.getEntityGroupId?.(entity)
+      || entity.data?.groupId
+      || entity.data?.entity?.data?.groupId
+      || null;
+  }
+
   getSortedHits(point, tolerance) {
     const paperInst = this._getPaper();
     if (!paperInst?.project) return [];
 
     const layerRanks = this._buildLayerPriorityMap();
     const layerManager = this.runtime.layerManager;
+    const activeGroupId = this.service.activeGroupId || null;
 
     const isInteractiveRoot = (root) => {
       if (!root || root.visible === false) return false;
+      if (activeGroupId && this._getEntityGroupId(root) !== activeGroupId) return false;
       if (layerManager && !layerManager.isEntityInteractive(root)) return false;
       if (!layerManager && (root.data?.isHidden || root.data?.isLocked)) return false;
       return true;
@@ -226,10 +236,38 @@ export class SelectionMenuHandler {
       return [topCandidate];
     }
 
-    return candidates;
+    const seenGroups = new Set();
+    const collapsed = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const groupId = this._getEntityGroupId(candidate.entity);
+      if (groupId && groupId !== activeGroupId) {
+        if (seenGroups.has(groupId)) continue;
+        seenGroups.add(groupId);
+      }
+      collapsed.push(candidate);
+    }
+
+    return collapsed;
   }
 
   _getEntityDisplayMeta(entity) {
+    const activeGroupId = this.service.activeGroupId || null;
+    const groupId = this._getEntityGroupId(entity);
+    if (groupId && groupId !== activeGroupId) {
+      const memberCount = (this.service.entities || []).filter(
+        (e) => this._getEntityGroupId(this._resolvePaperItem(e)) === groupId
+      ).length;
+      const color = this.runtime.propertyManager?.getResolvedColor(entity)
+        || entity.strokeColor?.toCSS?.(true)
+        || '#88ff00';
+      return {
+        name: 'Grupo',
+        sublabel: `${memberCount} entidades`,
+        color
+      };
+    }
+
     const paperInst = this._getPaper();
     const layerId = String(entity.data?.layerId || DEFAULT_LAYER_ID);
     const layer = this.runtime.layerManager?.layers?.get(layerId);

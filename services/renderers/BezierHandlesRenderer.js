@@ -354,9 +354,12 @@ export class BezierHandlesRenderer {
         const selOverlay = entity.clone({ insert: false });
         selOverlay.data = {};
         selOverlay.guide = true;
-        selOverlay.opacity = 1.0;
+        selOverlay.opacity = styleConfig.opacity ?? 1.0;
         selOverlay.strokeColor = styleConfig.strokeColor || '#ffff00';
         selOverlay.strokeWidth = getResolvedStrokeWidth(entity, mult, zoom);
+        if (Array.isArray(styleConfig.dashArrayPx) && styleConfig.dashArrayPx.length > 0) {
+          selOverlay.dashArray = styleConfig.dashArrayPx.map((v) => v / zoom);
+        }
         controlHandlesGroup.addChild(selOverlay);
       }
     });

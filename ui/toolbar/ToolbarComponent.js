@@ -129,8 +129,8 @@ const TOOLBAR_ENTRIES = [
       { tool: 'blend', icon: 'custom:blend', title: 'Empalmar (Blend)', subtitle: 'Empalme por curvatura' }
     ]
   },
-  { id: 'btnGroup', tooltip: 'Agrupar', icon: 'custom:agrupar', disabled: true },
-  { id: 'btnUngroup', tooltip: 'Desagrupar', icon: 'custom:desagrupar', disabled: true },
+  { id: 'btnGroup', tooltip: 'Agrupar', icon: 'custom:agrupar' },
+  { id: 'btnUngroup', tooltip: 'Desagrupar', icon: 'custom:desagrupar' },
   { id: 'btnConnect', tooltip: 'Conectar', icon: 'custom:conectar' },
   { type: 'divider' },
   {

@@ -9,3 +9,4 @@ export * from './BatchTransformCommands.js';
 export * from './EditCommands.js';
 export * from './StyleCommands.js';
 export * from './CompositeCommands.js';
+export * from './GroupCommands.js';

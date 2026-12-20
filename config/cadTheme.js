@@ -53,6 +53,16 @@ export const CAD_THEME = {
       strokeColor: '#88ff00',
       widthMultiplier: 1.5
     },
+    group: {
+      strokeColor: '#88ff00',
+      widthMultiplier: 1.5,
+      boundsStrokeColor: '#88ff00',
+      boundsStrokeWidthPx: 1.0,
+      boundsDashArrayPx: [2, 2],
+      boundsOpacity: 0.5,
+      boundsPaddingPx: 6,
+      dimmedOpacity: 0.25
+    },
     raster: {
       selectedOpacity: 0.8,
       normalOpacity: 1.0

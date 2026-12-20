@@ -24,6 +24,7 @@ export class ChamferTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('chamfer', { defaultPromptKey: 'first' });
     this.cursorMode = 'pick';
+    this.allowsGroupedEntities = false;
 
     this.state = new ChamferStateManager();
     this.firstTarget = null;
@@ -39,6 +40,7 @@ export class ChamferTool extends BaseTool {
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.chamfer.displayName,
       entitiesOnly: true,
+      allowGrouped: false,
       entityFilter: (ent) => this._isEntityAllowed(ent)
     });
   }

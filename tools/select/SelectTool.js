@@ -35,6 +35,7 @@ export class SelectTool extends BaseTool {
     );
     this.keyHandler = new SelectKeyHandler(this);
     this.activeModule = null;
+    this._lastGroupClick = null;
 
     this.preservesSelection = 'all';
     this.preservesEditMode = true;
@@ -71,6 +72,7 @@ export class SelectTool extends BaseTool {
   _applyEntitySelection(targetItem, point, isShift, enableDrag = true, nativeEvent = null) {
     const domainEntity = BaseEntity.fromItem(targetItem) || targetItem;
     const isAlreadySelected = this._isEntitySelected(domainEntity);
+    let didChangeSelection = false;
 
     if (isShift) {
       if (isAlreadySelected) {
@@ -78,15 +80,22 @@ export class SelectTool extends BaseTool {
       } else {
         this.service.selectEntity(domainEntity, true);
       }
+      didChangeSelection = true;
     } else if (!isAlreadySelected) {
       this.service.selectEntity(domainEntity, false);
+      didChangeSelection = true;
     }
 
     if (enableDrag) {
       this.dragHandler.prepareDrag(targetItem, point, nativeEvent);
     }
 
-    this._refreshView();
+    if (didChangeSelection) {
+      const paperInst = this._getPaper();
+      if (paperInst?.view) paperInst.view.update();
+    } else {
+      this._refreshView();
+    }
   }
 
   _scheduleDelayedMenu(menuData, onChoice) {
@@ -192,7 +201,11 @@ export class SelectTool extends BaseTool {
       (this.service.selectedCurves?.length || 0) > 0 ||
       (this.service.selectedParametricGrips?.length || 0) > 0;
 
+    const activeGroupId = this.service.activeGroupId || null;
     const hits = this.selectionMenuHandler.getSortedHits(event.point, 8 / zoom).filter((h) => {
+      if (activeGroupId && this.service.selectionManager?.getEntityGroupId?.(h.entity) !== activeGroupId) {
+        return false;
+      }
       if (!hasActiveSubSelection) return true;
       const rawHit = this._resolvePaperItem(h.entity);
       const domainHit = BaseEntity.fromItem(rawHit);
@@ -209,6 +222,23 @@ export class SelectTool extends BaseTool {
         : null;
       const activeHit = alreadySelectedHit || hits[0];
       const targetItem = activeHit.entity;
+      const targetGroupId = this.service.selectionManager?.getEntityGroupId?.(targetItem) || null;
+
+      if (targetGroupId && targetGroupId !== activeGroupId) {
+        const isDoubleClick =
+          this._lastGroupClick &&
+          this._lastGroupClick.groupId === targetGroupId &&
+          (now - this._lastGroupClick.time) < 350;
+        if (isDoubleClick) {
+          this._lastGroupClick = null;
+          this.selectionMenuHandler.clearPendingMenu();
+          this.service.enterGroupEditMode(targetGroupId);
+          return;
+        }
+        this._lastGroupClick = { groupId: targetGroupId, time: now };
+      } else {
+        this._lastGroupClick = null;
+      }
 
       if (this.segmentEditHandler.tryEnterEditModeOnDoubleClick(targetItem, isShift, now)) {
         this.selectionMenuHandler.clearPendingMenu();
@@ -223,6 +253,7 @@ export class SelectTool extends BaseTool {
       this._applyEntitySelection(targetItem, event.point, isShift, true, event.event);
       
     } else {
+      this._lastGroupClick = null;
       this.segmentEditHandler.resetClickHistory();
       if (!isShift) {
         this.service.deselectAllEntities();
@@ -352,11 +383,36 @@ export class SelectTool extends BaseTool {
   }
 
   onKeyDown(event) {
-    if ((event.key || event.code) === 'Escape' && this.runtime?.rectCornerRadiusSession?.hasSelection?.()) {
+    const key = event.key || event.code;
+
+    if (key === 'Tab') {
+      const hasSelection = (this.service.selectedEntities?.length || 0) > 0;
+      const isEditingNodes = (this.service.editingEntities?.length || 0) > 0;
+
+      if (this.service.activeGroupId) {
+        if (!hasSelection && !isEditingNodes) {
+          event.preventDefault?.();
+          return this.service.exitGroupEditMode({ selectGroup: true });
+        }
+        // Con algo seleccionado o en edición, deja que SelectKeyHandler maneje Tab
+      } else {
+        const firstSelected = this.service.selectedEntities?.[0];
+        const groupId = this.service.selectionManager?.getEntityGroupId?.(firstSelected);
+        if (groupId) {
+          event.preventDefault?.();
+          return this.service.enterGroupEditMode(groupId);
+        }
+      }
+    }
+
+    if (key === 'Escape' && this.runtime?.rectCornerRadiusSession?.hasSelection?.()) {
       return this.runtime.rectCornerRadiusSession.clear();
     }
+    if (key === 'Escape' && this.service.activeGroupId && (this.service.editingEntities?.length || 0) === 0) {
+      return this.service.exitGroupEditMode({ selectGroup: true });
+    }
     if (this.keyHandler.onKeyDown(event)) return true;
-    if ((event.key || event.code) === 'Escape') {
+    if (key === 'Escape') {
       return super.onKeyDown(event);
     }
     return false;

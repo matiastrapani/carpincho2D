@@ -57,6 +57,9 @@ export class SelectionRenderer {
   _getSelectionStyleConfig(entity) {
     if (!CAD_THEME?.selection) return {};
     const domain = this._getDomainEntity(entity);
+    if (entity?.data?.groupId || domain?.data?.groupId) {
+      return CAD_THEME.selection.group || CAD_THEME.selection.line || {};
+    }
     const isCircle = domain?.type === 'circle' || Boolean(entity?.data?.isCircleEntity);
     return isCircle
       ? (CAD_THEME.selection.circle || {})
@@ -109,6 +112,8 @@ export class SelectionRenderer {
     );
     const hoveredItem = this._resolvePaperItem(this.service?.hoveredEntity);
     const lockedColor = CAD_THEME?.locked?.strokeColor || '#71717a';
+    const activeGroupId = this.service?.activeGroupId || null;
+    const groupDimFactor = CAD_THEME?.selection?.group?.dimmedOpacity ?? 0.25;
     //const lockedRasterOpacity = CAD_THEME?.locked?.rasterOpacity ?? 0.45;
     const nonInteractiveSelected = [];
 
@@ -139,6 +144,9 @@ export class SelectionRenderer {
       const resolvedOpacity = ent.data.opacityByLayer !== false
         ? layerOpacity
         : (ent.data.origOpacity !== undefined ? ent.data.origOpacity : (ent.opacity ?? 1.0));
+      const entityGroupId = ent.data?.groupId || domain?.data?.groupId || null;
+      const isDimmedByGroup = Boolean(activeGroupId && entityGroupId !== activeGroupId);
+      const effectiveOpacity = isDimmedByGroup ? (resolvedOpacity * groupDimFactor) : resolvedOpacity;
 
       const isEditing = isInteractive && editingSet.has(ent);
       const isSelected = isInteractive && selectedSet.has(ent);
@@ -149,7 +157,7 @@ export class SelectionRenderer {
         const nodeTheme = CAD_THEME?.node || {};
         const nodeSelectionTheme = CAD_THEME?.selection?.node || {};
 
-        ent.opacity = 1.0;
+        ent.opacity = isDimmedByGroup ? groupDimFactor : 1.0;
         ent.fillColor = isSelected
           ? (nodeSelectionTheme.fillColor || nodeTheme.defaultFillColor || '#10141D')
           : (ent.data.origFillColor || nodeTheme.defaultFillColor || '#10141D');
@@ -163,7 +171,7 @@ export class SelectionRenderer {
           : (isSelected ? (nodeSelectionTheme.strokeColor || '#ffff00') : resolvedPointColor);
 
         const strokeColorObj = new paperInst.Color(strokeHex);
-        strokeColorObj.alpha = isSelected ? 1.0 : resolvedOpacity;
+        strokeColorObj.alpha = isSelected ? 1.0 : effectiveOpacity;
         ent.strokeColor = strokeColorObj;
         return;
       }
@@ -176,7 +184,7 @@ export class SelectionRenderer {
           : (ent.data.baseOpacity ?? ent.data.origOpacity ?? ent.opacity ?? 1.0);
 
         ent.data.baseOpacity = rasterOpacity;
-        ent.opacity = rasterOpacity;
+        ent.opacity = isDimmedByGroup ? (rasterOpacity * groupDimFactor) : rasterOpacity;
         return;
       }
 
@@ -197,7 +205,7 @@ export class SelectionRenderer {
             ? propertyManager.getResolvedColor(ent)
             : (ent.data.origStrokeColor || '#00e5ff'));
 
-        ent.opacity = resolvedOpacity;
+        ent.opacity = effectiveOpacity;
         ent.strokeColor = effectiveColor;
         if (ent.fillColor) {
           const fillCol = new paperInst.Color(ent.fillColor);
@@ -305,6 +313,8 @@ export class SelectionRenderer {
       ...styleHelpers
     });
 
+    this._renderGroupSelectionBounds(selectableEntities, this.controlHandlesGroup, paperInst, zoom);
+
     this.bezierHandlesRenderer.renderSelectionOverlays(
       selectableEntities,
       activeEntities,
@@ -334,9 +344,12 @@ export class SelectionRenderer {
           const selOverlay = entity.clone({ insert: false });
           selOverlay.data = {};
           selOverlay.guide = true;
-          selOverlay.opacity = 1.0;
+          selOverlay.opacity = styleConfig.opacity ?? 1.0;
           selOverlay.strokeColor = styleConfig.strokeColor || '#ffff00';
           selOverlay.strokeWidth = this._getResolvedStrokeWidth(entity, mult, zoom);
+          if (Array.isArray(styleConfig.dashArrayPx) && styleConfig.dashArrayPx.length > 0) {
+            selOverlay.dashArray = styleConfig.dashArrayPx.map((v) => v / zoom);
+          }
           this.controlHandlesGroup.addChild(selOverlay);
         }
 
@@ -398,5 +411,46 @@ export class SelectionRenderer {
     }
 
     this.pointLayerRenderer.ensurePointsLayer();
+  }
+
+  _renderGroupSelectionBounds(selectableEntities, targetGroup, paperInst, zoom = 1) {
+    if (!targetGroup || !paperInst || !Array.isArray(selectableEntities) || selectableEntities.length === 0) {
+      return;
+    }
+
+    const activeGroupId = this.service?.activeGroupId || null;
+    const groupedBounds = new Map();
+    selectableEntities.forEach((entity) => {
+      if (!entity || !entity.visible || !entity.bounds) return;
+      const domain = this._getDomainEntity(entity);
+      const groupId = entity.data?.groupId || domain?.data?.groupId;
+      if (!groupId || groupId === activeGroupId) return;
+
+      const existing = groupedBounds.get(groupId);
+      groupedBounds.set(groupId, existing ? existing.unite(entity.bounds) : entity.bounds.clone());
+    });
+
+    if (groupedBounds.size === 0) return;
+
+    const groupStyle = CAD_THEME?.selection?.group || {};
+    const padding = (groupStyle.boundsPaddingPx ?? 6) / zoom;
+    const strokeWidth = (groupStyle.boundsStrokeWidthPx ?? 1.0) / zoom;
+    const dashArray = (groupStyle.boundsDashArrayPx || [4, 4]).map((v) => v / zoom);
+
+    groupedBounds.forEach((bounds) => {
+      const rect = new paperInst.Path.Rectangle({
+        point: [bounds.left - padding, bounds.top - padding],
+        size: [bounds.width + padding * 2, bounds.height + padding * 2],
+        fillColor: null,
+        strokeColor: groupStyle.boundsStrokeColor || groupStyle.strokeColor || '#88ff00',
+        strokeWidth,
+        dashArray,
+        opacity: groupStyle.boundsOpacity ?? 0.5,
+        insert: false,
+        guide: true,
+        data: { isAuxiliary: true }
+      });
+      targetGroup.addChild(rect);
+    });
   }
 }

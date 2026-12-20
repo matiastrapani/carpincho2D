@@ -44,6 +44,7 @@ export class UIManager {
     this.toolbarDockController.init();
     this.sidebarLayoutController.init();
     this.bindImageImport();
+    this.bindGroupButtons();
     this.headerControlsController.init();
   }
 
@@ -151,6 +152,27 @@ export class UIManager {
     });
   }
 
+  bindGroupButtons() {
+    const btnGroup = document.getElementById('btnGroup');
+    const btnUngroup = document.getElementById('btnUngroup');
+
+    if (btnGroup) {
+      this._onGroupClick = () => {
+        this.service?.executeGroup?.();
+        this.runtime?.consoleManager?.focusInput?.();
+      };
+      btnGroup.addEventListener('click', this._onGroupClick);
+    }
+
+    if (btnUngroup) {
+      this._onUngroupClick = () => {
+        this.service?.executeUngroup?.();
+        this.runtime?.consoleManager?.focusInput?.();
+      };
+      btnUngroup.addEventListener('click', this._onUngroupClick);
+    }
+  }
+
   updateUndoRedoUI() {
     this.headerControlsController?.updateUndoRedoUI();
   }
@@ -165,5 +187,14 @@ export class UIManager {
     this.toolbarDockController?.cleanup();
     this.sidebarLayoutController?.cleanup();
     this.headerControlsController?.cleanup();
+
+    if (this._onGroupClick) {
+      document.getElementById('btnGroup')?.removeEventListener('click', this._onGroupClick);
+      this._onGroupClick = null;
+    }
+    if (this._onUngroupClick) {
+      document.getElementById('btnUngroup')?.removeEventListener('click', this._onUngroupClick);
+      this._onUngroupClick = null;
+    }
   }
 }

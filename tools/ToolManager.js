@@ -96,15 +96,20 @@ export class ToolManager {
     const selectionMode = isPanMode
       ? 'all'
       : (nextTool?.getSelectionPreserveMode?.(name) ?? nextTool?.preservesSelection ?? false);
+    const allowsGroups = isPanMode || (nextTool?.canOperateOnGroups?.(name) ?? (nextTool?.allowsGroupedEntities !== false));
     const isCreation = Boolean(nextTool?.isCreationTool?.(name));
     const preservesEditMode = isPanMode ||
       name === 'select' ||
       Boolean(nextTool?.shouldPreserveEditMode?.(name) ?? nextTool?.preservesEditMode);
 
+    const prevSelectedCount = this.service.selectedEntities?.length || 0;
     const preservedSelection = (selectionMode && this.service.selectedEntities)
-      ? this.service.selectedEntities.filter(
-          (ent) => ent && (selectionMode === 'all' || !ent.data?.isPointEntity)
-        )
+      ? this.service.selectedEntities.filter((ent) => {
+          if (!ent) return false;
+          if (selectionMode !== 'all' && ent.data?.isPointEntity) return false;
+          if (!allowsGroups && (ent.data?.groupId || ent.paperItem?.data?.groupId)) return false;
+          return true;
+        })
       : null;
 
     const preservedEditState = preservesEditMode
@@ -150,7 +155,7 @@ export class ToolManager {
     }
 
     // 5. Restaurar la selección y el estado de edición resguardados
-    if (preservedSelection && preservedSelection.length > 0) {
+    if (preservedSelection && (preservedSelection.length > 0 || (!allowsGroups && prevSelectedCount > 0))) {
       this.service.selectedEntities = preservedSelection;
     }
     if (preservedEditState) {

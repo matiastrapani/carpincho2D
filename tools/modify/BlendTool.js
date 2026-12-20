@@ -20,6 +20,7 @@ export class BlendTool extends BaseTool {
     super(cadService, cadRuntime);
     this.initFromCatalog('blend', { defaultPromptKey: 'first' });
     this.cursorMode = 'pick';
+    this.allowsGroupedEntities = false;
     this.firstTarget = null;
     this.secondTarget = null;
     this.previewPath = null;
@@ -32,6 +33,7 @@ export class BlendTool extends BaseTool {
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.blend.displayName,
       entitiesOnly: true,
+      allowGrouped: false,
       entityFilter: (ent) => this._isEntityAllowed(ent)
     });
   }

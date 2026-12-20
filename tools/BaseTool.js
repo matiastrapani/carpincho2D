@@ -20,6 +20,7 @@ export class BaseTool {
     this.promptText = 'Comando:';
     this.preservesSelection = false; // false | 'curves' | 'all'
     this.preservesEditMode = false;
+    this.allowsGroupedEntities = true;
     this.isCreation = false;
     this.clearsHudOnActivate = false;
     this.cursorMode = 'draw';
@@ -351,6 +352,10 @@ export class BaseTool {
 
   getSelectionPreserveMode(toolName) {
     return this.preservesSelection;
+  }
+
+  canOperateOnGroups(toolName) {
+    return this.allowsGroupedEntities !== false;
   }
 
   isCreationTool(toolName = null) {

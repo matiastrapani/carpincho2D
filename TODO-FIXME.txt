@@ -167,3 +167,10 @@ autosnap en bspline
   [x] importacion y guardado falla svg
   [x] falla en offset polylineas
   [x] recuperar tras cerrar
+
+  colores de bspline capa, rubber, etc
+  tangente de bezier arcos, circulos, elipses
+  osnap al reabrir bspline con bspline anterior
+
+  grilla falla al abrir
+  reescribir al guardar?

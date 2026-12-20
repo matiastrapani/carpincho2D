@@ -19,6 +19,7 @@ export class OffsetTool extends BaseTool {
   constructor(cadService, cadRuntime) {
     super(cadService, cadRuntime);
     this.initFromCatalog('offset', { defaultPromptKey: 'select' });
+    this.allowsGroupedEntities = false;
 
     this.targetEntity = null;
     this.previewPath = null;
@@ -40,6 +41,7 @@ export class OffsetTool extends BaseTool {
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.offset.displayName,
       entitiesOnly: true,
+      allowGrouped: false,
       entityFilter: (ent) => this._isEntityEligible(ent)
     });
   }

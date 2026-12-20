@@ -36,8 +36,6 @@ export class ToolFlyoutController {
       { id: 'btnConnect', tool: 'connect' },
       { id: 'btnJoin', tool: 'join' },
       { id: 'btnExplode', tool: 'explode', rightClickTool: 'convert_bezier' },
-      { id: 'btnGroup', tool: 'group' },
-      { id: 'btnUngroup', tool: 'ungroup' },
       { id: 'btnList', tool: 'list' }
     ];
 

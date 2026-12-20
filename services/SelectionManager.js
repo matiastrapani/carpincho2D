@@ -13,6 +13,7 @@ export class SelectionManager {
     this._runtime = cadRuntime;
     this._selectedEntities = [];
     this.editingEntities = [];
+    this.activeGroupId = null;
     this._listeners = new Set();
     this._subSelection = new SubSelectionManager({
       resolveEntity: (item) => this._resolveEntity(item),
@@ -111,6 +112,9 @@ export class SelectionManager {
   }
 
   _isEntityInteractive(entityOrItem) {
+    if (this.activeGroupId && this.getEntityGroupId(entityOrItem) !== this.activeGroupId) {
+      return false;
+    }
     const paperItem = this._resolvePaperItem(entityOrItem);
     const layerManager = this._getLayerManager();
     if (layerManager && typeof layerManager.isEntityInteractive === 'function' && paperItem) {
@@ -125,6 +129,61 @@ export class SelectionManager {
     if (!paperItem) return false;
     const domain = this._resolveDomain(paperItem);
     return Boolean(domain?.hasParametricGrips?.() || paperItem.data?.controller);
+  }
+
+  getEntityGroupId(entityOrItem) {
+    const target = this._resolveEntity(entityOrItem);
+    const paperItem = this._resolvePaperItem(target);
+    return paperItem?.data?.groupId || target?.data?.groupId || null;
+  }
+
+  _expandWithGroupMembers(entityOrItem) {
+    const target = this._resolveEntity(entityOrItem);
+    const groupId = this.getEntityGroupId(target);
+    if (!groupId || groupId === this.activeGroupId || !Array.isArray(this.service?.entities)) {
+      return target ? [target] : [];
+    }
+    return this.service.entities
+      .map((ent) => this._resolveEntity(ent))
+      .filter((candidate) => {
+        const cItem = this._resolvePaperItem(candidate);
+        if (!cItem || !cItem.parent) return false;
+        const cGroupId = cItem.data?.groupId || candidate?.data?.groupId || null;
+        return cGroupId === groupId && this._isEntityInteractive(candidate);
+      });
+  }
+
+  _expandBatchWithGroupMembers(entities) {
+    const list = Array.isArray(entities) ? entities : [];
+    const groupIds = new Set();
+    const resolved = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const target = this._resolveEntity(list[i]);
+      const paperItem = this._resolvePaperItem(target);
+      if (!target || !paperItem) continue;
+      resolved.push(target);
+      const groupId = this.getEntityGroupId(target);
+      if (groupId && groupId !== this.activeGroupId && this._isEntityInteractive(target)) {
+        groupIds.add(groupId);
+      }
+    }
+
+    if (groupIds.size === 0 || !Array.isArray(this.service?.entities)) {
+      return resolved;
+    }
+
+    const resultSet = new Set(resolved);
+    for (let i = 0; i < this.service.entities.length; i++) {
+      const candidate = this._resolveEntity(this.service.entities[i]);
+      const cItem = this._resolvePaperItem(candidate);
+      if (!cItem || !cItem.parent) continue;
+      const cGroupId = cItem.data?.groupId || candidate?.data?.groupId || null;
+      if (cGroupId && groupIds.has(cGroupId) && this._isEntityInteractive(candidate)) {
+        resultSet.add(candidate);
+      }
+    }
+    return Array.from(resultSet);
   }
 
   _refreshRender({ stroke = true, handles = true, updateView = false } = {}) {
@@ -162,14 +221,17 @@ export class SelectionManager {
       this._getRuntime()?.rectCornerRadiusSession?.clear?.();
     }
 
-    if (!this._selectedEntities.includes(target)) {
-      if (typeof target.captureOriginalStyles === 'function') {
-        target.captureOriginalStyles();
+    const targetsToSelect = this._expandWithGroupMembers(target);
+    targetsToSelect.forEach((member) => {
+      if (!this._selectedEntities.includes(member)) {
+        if (typeof member.captureOriginalStyles === 'function') {
+          member.captureOriginalStyles();
+        }
+        this._selectedEntities.push(member);
+        const mItem = this._resolvePaperItem(member);
+        if (mItem) mItem.selected = false;
       }
-
-      this._selectedEntities.push(target);
-      paperItem.selected = false;
-    }
+    });
 
     this._refreshRender();
     this._notify();
@@ -187,8 +249,9 @@ export class SelectionManager {
     const selectedSet = new Set(this._selectedEntities);
     let changed = !addToSelection;
 
-    for (let i = 0; i < list.length; i++) {
-      const target = this._resolveEntity(list[i]);
+    const expanded = this._expandBatchWithGroupMembers(list);
+    for (let i = 0; i < expanded.length; i++) {
+      const target = expanded[i];
       const paperItem = this._resolvePaperItem(target);
       if (!target || !paperItem || selectedSet.has(target) || !this._isEntityInteractive(target)) continue;
 
@@ -218,7 +281,9 @@ export class SelectionManager {
       const domain = this._resolveEntity(ent);
       const paperItem = this._resolvePaperItem(domain);
       if (!domain || !paperItem || !paperItem.parent) return false;
-      return this._isEntityInteractive(domain);
+      if (!this._isEntityInteractive(domain)) return false;
+      if (this.activeGroupId && this.getEntityGroupId(domain) !== this.activeGroupId) return false;
+      return true;
     });
 
     this.editingEntities = [];
@@ -281,12 +346,15 @@ export class SelectionManager {
     if (!paperItem) return;
     this._invalidateViewportCache();
 
-    const index = this._selectedEntities.findIndex((ent) => this._resolvePaperItem(ent) === paperItem);
-    if (index !== -1) {
-      this._selectedEntities.splice(index, 1);
-    }
+    const membersToRemove = new Set(
+      this._expandWithGroupMembers(paperItem).map((m) => this._resolvePaperItem(m)).filter(Boolean)
+    );
+    membersToRemove.add(paperItem);
 
-    this._subSelection.purgeByPredicate((pItem) => pItem !== paperItem);
+    this._selectedEntities = this._selectedEntities.filter(
+      (ent) => !membersToRemove.has(this._resolvePaperItem(ent))
+    );
+    this._subSelection.purgeByPredicate((pItem) => !membersToRemove.has(pItem));
 
     this._refreshRender();
     this._notify();
@@ -297,7 +365,11 @@ export class SelectionManager {
     if (list.length === 0) return;
 
     this._invalidateViewportCache();
-    const toRemove = new Set(list.map((ent) => this._resolvePaperItem(ent)).filter(Boolean));
+    const toRemove = new Set(
+      this._expandBatchWithGroupMembers(list)
+        .map((m) => this._resolvePaperItem(m))
+        .filter(Boolean)
+    );
 
     const prevTotal = this._selectedEntities.length + this._subSelection.totalCount;
     this._selectedEntities = this._selectedEntities.filter((ent) => !toRemove.has(this._resolvePaperItem(ent)));
@@ -463,6 +535,8 @@ export class SelectionManager {
       .map((ent) => this._resolveEntity(ent))
       .filter((target) => {
         if (!target || !this._isEntityInteractive(target)) return false;
+        const groupId = this.getEntityGroupId(target);
+        if (groupId && groupId !== this.activeGroupId) return false;
         return typeof target.isEditable === 'function' ? target.isEditable() : true;
       });
 
@@ -533,6 +607,54 @@ export class SelectionManager {
       : ` (${exitedNames.length} entidades)`;
     runtime?.consoleManager?.logSystem(CAD_CATALOG.system.editModeEnded({ suffix }), { grouped: false });
 
+    return true;
+  }
+
+  enterGroupEditMode(groupIdOrEntity) {
+    const groupId = typeof groupIdOrEntity === 'string'
+      ? groupIdOrEntity
+      : this.getEntityGroupId(groupIdOrEntity);
+    if (!groupId || this.activeGroupId === groupId) return false;
+
+    this.activeGroupId = groupId;
+    this.editingEntities = [];
+    this._selectedEntities = [];
+    this._subSelection.clearAll({ clearExplicitCurves: true });
+    this._getRuntime()?.rectCornerRadiusSession?.clear?.();
+
+    this._refreshRender({ stroke: true, handles: true, updateView: true });
+    this._notify();
+
+    this._getRuntime()?.consoleManager?.logSystem(
+      '[GRUPO] Modo edición de grupo iniciado (Esc para salir).',
+      { grouped: false }
+    );
+    return true;
+  }
+
+  exitGroupEditMode({ selectGroup = true } = {}) {
+    if (!this.activeGroupId) return false;
+
+    if (this.editingEntities.length > 0) {
+      this.exitEditMode();
+    }
+
+    const prevGroupId = this.activeGroupId;
+    this.activeGroupId = null;
+    this._subSelection.clearAll({ clearExplicitCurves: true });
+
+    if (selectGroup && Array.isArray(this.service?.entities)) {
+      const members = this.service.entities.filter(
+        (ent) => this.getEntityGroupId(ent) === prevGroupId && this._isEntityInteractive(ent)
+      );
+      this._selectedEntities = members;
+    } else {
+      this._selectedEntities = [];
+    }
+
+    this._refreshRender({ stroke: true, handles: true, updateView: true });
+    this._notify();
+    this._getRuntime()?.consoleManager?.logSystem('[GRUPO] Modo edición de grupo finalizado.', { grouped: false });
     return true;
   }
 

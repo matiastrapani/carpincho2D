@@ -95,6 +95,24 @@ export const SYSTEM_COMMANDS_CATALOG = {
       empty: 'No hay nada para desbloquear.',
       done: (count) => (count === 1 ? '1 entidad desbloqueada.' : `${count} entidades desbloqueadas.`)
     }
+  },
+  group: {
+    id: 'group',
+    displayName: 'Agrupar',
+    aliases: ['AGRUPAR', 'GROUP', 'GRP'],
+    logs: {
+      empty: 'Seleccioná al menos 2 entidades para agrupar.',
+      done: (count) => `Grupo creado con ${count} entidades.`
+    }
+  },
+  ungroup: {
+    id: 'ungroup',
+    displayName: 'Desagrupar',
+    aliases: ['DESAGRUPAR', 'UNGROUP', 'UNGRP'],
+    logs: {
+      empty: 'No hay entidades agrupadas en la selección.',
+      done: (count) => (count === 1 ? '1 entidad desagrupada.' : `${count} entidades desagrupadas.`)
+    }
   }
 };
 

@@ -48,10 +48,12 @@ export class ExtendTool extends BaseTool {
     this.redoCount = 0;
     this.mode = 'smooth';
     this.cursorMode = 'pick';
+    this.allowsGroupedEntities = false;
 
     this.selectionHandler = new CommandSelectionHandler(cadService, cadRuntime, {
       commandLabel: CAD_CATALOG.tools.extend.displayName,
       entitiesOnly: true,
+      allowGrouped: false,
       entityFilter: (ent) => this._isEntityEditable(ent)
     });
     this.previewController = new ExtendPreviewController(this);

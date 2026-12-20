@@ -10,7 +10,9 @@ import { EntityFactory } from './EntityFactory.js';
 import { EntityRegistryManager } from './EntityRegistryManager.js';
 import { DeleteCommand } from './commands/TransformCommands.js';
 import { EntityVisibilityLockCommand } from './commands/StyleCommands.js';
+import { GroupEntitiesCommand, UngroupEntitiesCommand } from './commands/GroupCommands.js';
 import { CAD_CATALOG, normalizeCommandKey } from '../config/cadCatalog.js';
+import { BaseEntity } from '../entities/BaseEntity.js';
 
 export class CADService {
   constructor() {
@@ -82,6 +84,10 @@ export class CADService {
 
   get selectedParametricGrips() { return this.selectionManager.selectedParametricGrips; }
   set selectedParametricGrips(val) { this.selectionManager.selectedParametricGrips = val; }
+
+  get activeGroupId() { return this.selectionManager.activeGroupId; }
+  enterGroupEditMode(target) { return this.selectionManager.enterGroupEditMode(target); }
+  exitGroupEditMode(opts) { return this.selectionManager.exitGroupEditMode(opts); }
 
   _notifyHistoryChange() {
     if (typeof this.onHistoryChange === 'function') {
@@ -405,6 +411,76 @@ export class CADService {
 
     return false;
   }
+
+  executeGroup({ silentEmptyLog = false } = {}) {
+    const entry = CAD_CATALOG.commands.group;
+    const layerManager = this.layerManager || this.runtime?.layerManager || null;
+    const targets = (this.selectedEntities || []).filter((ent) => {
+      const item = BaseEntity.toPaperItem(ent);
+      return typeof layerManager?.isEntityInteractive === 'function'
+        ? layerManager.isEntityInteractive(item)
+        : true;
+    });
+
+    if (targets.length < 2) {
+      if (typeof this.runtime?.setTool === 'function') {
+        this.runtime.setTool('group');
+        return true;
+      }
+      if (!silentEmptyLog && this.runtime?.consoleManager && entry) {
+        const tag = normalizeCommandKey(entry.displayName || 'group');
+        this.runtime.consoleManager.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
+      }
+      return false;
+    }
+
+    this.executeCommand(new GroupEntitiesCommand(this, targets));
+    this.selectionManager.selectEntities(targets, false);
+    if (this.runtime?.consoleManager && entry) {
+      const tag = normalizeCommandKey(entry.displayName || 'group');
+      this.runtime.consoleManager.logSystem(`[${tag}] ${entry.logs.done(targets.length)}`, { grouped: false });
+    }
+    if (this.runtime?.currentToolMode === 'group' && typeof this.runtime?.setTool === 'function') {
+      this.runtime.setTool('select', { reason: 'completed' });
+    }
+    return true;
+  }
+
+  executeUngroup({ silentEmptyLog = false } = {}) {
+    const entry = CAD_CATALOG.commands.ungroup;
+    const layerManager = this.layerManager || this.runtime?.layerManager || null;
+    const targets = (this.selectedEntities || []).filter((ent) => {
+      const item = BaseEntity.toPaperItem(ent);
+      const hasGroup = Boolean(item?.data?.groupId || ent?.data?.groupId);
+      if (!hasGroup) return false;
+      return typeof layerManager?.isEntityInteractive === 'function'
+        ? layerManager.isEntityInteractive(item)
+        : true;
+    });
+
+    if (targets.length === 0) {
+      if (typeof this.runtime?.setTool === 'function') {
+        this.runtime.setTool('ungroup');
+        return true;
+      }
+      if (!silentEmptyLog && this.runtime?.consoleManager && entry) {
+        const tag = normalizeCommandKey(entry.displayName || 'ungroup');
+        this.runtime.consoleManager.logSystem(`[${tag}] ${entry.logs.empty}`, { grouped: false });
+      }
+      return false;
+    }
+
+    this.executeCommand(new UngroupEntitiesCommand(this, targets));
+    this.selectionManager.selectEntities(targets, false);
+    if (this.runtime?.consoleManager && entry) {
+      const tag = normalizeCommandKey(entry.displayName || 'ungroup');
+      this.runtime.consoleManager.logSystem(`[${tag}] ${entry.logs.done(targets.length)}`, { grouped: false });
+    }
+    if (this.runtime?.currentToolMode === 'ungroup' && typeof this.runtime?.setTool === 'function') {
+      this.runtime.setTool('select', { reason: 'completed' });
+    }
+    return true;
+  }
   
   createPointEntity(pt, options = {}) {
     return this.entityFactory.createPointEntity(pt, options);
@@ -439,6 +515,20 @@ export class CADService {
   }
 
   registerEntity(entity) {
+    const activeGroupId = this.activeGroupId;
+    if (activeGroupId && entity) {
+      const paperItem = BaseEntity.toPaperItem(entity);
+      const existingGroupId = paperItem?.data?.groupId || entity.data?.groupId;
+      if (!existingGroupId) {
+        if (entity.data && typeof entity.data === 'object') {
+          entity.data.groupId = activeGroupId;
+        }
+        if (paperItem) {
+          if (!paperItem.data) paperItem.data = {};
+          paperItem.data.groupId = activeGroupId;
+        }
+      }
+    }
     return this.entityRegistry.registerEntity(entity);
   }
 

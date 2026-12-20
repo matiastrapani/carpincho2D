@@ -40,6 +40,7 @@ import { ScaleTool } from './transform/ScaleTool.js';
 import { Scale1DTool } from './transform/Scale1DTool.js';
 import { ScaleNUTool } from './transform/ScaleNUTool.js';
 import { VisibilityLockTool } from './utility/VisibilityLockTool.js';
+import { GroupTool } from './utility/GroupTool.js';
 
 export function registerDefaultTools(toolManager, service, runtime) {
   // Selección
@@ -114,6 +115,8 @@ export function registerDefaultTools(toolManager, service, runtime) {
   toolManager.registerTool('convert_bezier', new ExplodeTool(service, runtime, 'convert'));
   toolManager.registerTool('hide', new VisibilityLockTool(service, runtime, 'hide'));
   toolManager.registerTool('lock', new VisibilityLockTool(service, runtime, 'lock'));
+  toolManager.registerTool('group', new GroupTool(service, runtime, 'group'));
+  toolManager.registerTool('ungroup', new GroupTool(service, runtime, 'ungroup'));
 
   // Consulta y Medición
   toolManager.registerTool('distance', new DistanceTool(service, runtime));
