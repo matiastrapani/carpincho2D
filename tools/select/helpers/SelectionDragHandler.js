@@ -4,21 +4,58 @@
 
 
 import { MixedDragSession } from './MixedDragSession.js';
+import { SegmentChainCloner } from '../../transform/helpers/SegmentChainCloner.js';
+import { CopyEntitiesCommand } from '../../../services/commands/BatchTransformCommands.js';
+import { BaseEntity } from '../../../entities/BaseEntity.js';
 
 export class SelectionDragHandler {
   constructor(cadService, cadRuntime) {
     this.service = cadService;
     this.runtime = cadRuntime;
     this.session = new MixedDragSession(cadService, cadRuntime);
+    this.chainCloner = new SegmentChainCloner(cadService, cadRuntime, null);
     this.reset();
   }
 
+  setCopyCursor(active) {
+    if (this._isCopyCursorActive === Boolean(active)) return;
+    this._isCopyCursorActive = Boolean(active);
+    const canvas = this.runtime?.canvasElement || (typeof document !== 'undefined' ? document.getElementById('cadCanvas') : null);
+    if (!canvas) return;
+    if (this._isCopyCursorActive) {
+      canvas.className = 'tool-select-add';
+    } else if (this.runtime?.syncToolCursor) {
+      this.runtime.syncToolCursor();
+    }
+  }
+
+  _clearCopyPreviewGhosts() {
+    if (Array.isArray(this._copyPreviewItems)) {
+      this._copyPreviewItems.forEach(({ ghost }) => ghost?.remove?.());
+    }
+    this._copyPreviewItems = [];
+  }
+
+  _buildCopyPreviewGhosts(entities) {
+    this._clearCopyPreviewGhosts();
+    const hudLayer = this.runtime?.hudLayer || this.runtime?.controlHandlesGroup;
+    if (!hudLayer || !entities?.length) return;
+    const ghosts = this.chainCloner.buildPreviewGhosts(hudLayer, entities, []);
+    this._copyPreviewItems = ghosts.map((ghost) => ({ ghost, originPos: ghost.position.clone() }));
+  }
+
   reset() {
+    this._clearCopyPreviewGhosts();
+    this.setCopyCursor(false);
     this.session?.reset();
     this.dragAnchorEntity = null;
     this.pivotPoint = null;
     this.isPivotFromPoint = false;
     this.pendingMenu = null;
+    this.isCopyMode = false;
+    this._copySourceEntities = [];
+    this._lastCopyDelta = null;
+    this._lastAppliedRectDelta = null;
   }
 
   isDragging() {
@@ -122,6 +159,9 @@ export class SelectionDragHandler {
 
     this.pivotPoint = closestVertex ? closestVertex.clone() : point.clone();
     this.isPivotFromPoint = isPivotFromPoint;
+    this.isCopyMode = Boolean(
+      nativeEvent?.ctrlKey || nativeEvent?.metaKey || this.service?.isCtrlOrCmdPressed
+    );
     this.session.begin(point, nativeEvent);
   }
 
@@ -131,8 +171,13 @@ export class SelectionDragHandler {
       return false;
     }
 
+    const wasConfirmed = this.session.isConfirmed;
     if (!this.session.hasExceededThreshold(event)) {
       return true;
+    }
+
+    if (!wasConfirmed && (event.event?.ctrlKey || event.event?.metaKey || this.service?.isCtrlOrCmdPressed)) {
+      this.isCopyMode = true;
     }
 
     this.pendingMenu = null;
@@ -143,6 +188,24 @@ export class SelectionDragHandler {
     const finalTargetPivot = this.session.resolveSnappedPoint(pivotPoint, rawTargetPivot, isShift);
 
     const globalDelta = finalTargetPivot.subtract(pivotPoint);
+
+    if (this.isCopyMode) {
+      this.setCopyCursor(true);
+      if (!this._copySourceEntities?.length) {
+        this._copySourceEntities = [...this.service.selectedEntities];
+        this._buildCopyPreviewGhosts(this._copySourceEntities);
+      }
+      this._lastCopyDelta = globalDelta.clone();
+      this._copyPreviewItems.forEach(({ ghost, originPos }) => {
+        ghost.position = originPos.add(globalDelta);
+      });
+      if (!this.isPivotFromPoint) {
+        this.runtime.renderPivotMarker?.(finalTargetPivot);
+      }
+      this._getPaper()?.view?.update?.();
+      return true;
+    }
+
     this.session.applyDelta(globalDelta);
 
     // Sincronizar metadatos virtuales de rectángulos y policurvas arrastradas como entidad completa
@@ -194,6 +257,48 @@ export class SelectionDragHandler {
       if (pendingMenu && pendingMenu.hits?.length > 1) {
         return { handled: true, pendingMenu };
       }
+      this._clearCopyPreviewGhosts();
+      this.isCopyMode = false;
+      this._copySourceEntities = [];
+      this._lastCopyDelta = null;
+      this._lastAppliedRectDelta = null;
+      return { handled: true, pendingMenu: null };
+    }
+
+    if (this.isCopyMode && this._copySourceEntities?.length > 0 && this._lastCopyDelta) {
+      const delta = this._lastCopyDelta;
+      const clones = [];
+      this._copySourceEntities.forEach((src) => {
+        const srcName = src?.name || src?.data?.name || 'Entidad';
+        const nextName = this.runtime?.generateCopyEntityName
+          ? this.runtime.generateCopyEntityName(srcName)
+          : `${srcName} copia`;
+        const cloned = this.chainCloner.cloneEntityDetached(src, nextName);
+        if (!cloned) return;
+        if (cloned instanceof BaseEntity) {
+          cloned.moveBy(delta);
+        } else if (typeof cloned.translate === 'function') {
+          cloned.translate(delta);
+        } else if (cloned.position) {
+          cloned.position = cloned.position.add(delta);
+        }
+        clones.push(cloned);
+      });
+
+      this._clearCopyPreviewGhosts();
+      if (clones.length > 0) {
+        const cmd = new CopyEntitiesCommand(this.service, clones, {
+          tag: 'COPIAR',
+          skipExecuteLog: true
+        });
+        this.service.executeCommand(cmd);
+        this.service.deselectAllEntities?.();
+        clones.forEach((c) => this.service.selectEntity?.(c, true));
+        this.runtime?.cadUI?.updateUndoRedoUI?.();
+      }
+      this.isCopyMode = false;
+      this._copySourceEntities = [];
+      this._lastCopyDelta = null;
       this._lastAppliedRectDelta = null;
       return { handled: true, pendingMenu: null };
     }

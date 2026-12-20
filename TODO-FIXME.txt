@@ -144,9 +144,10 @@ y algunas entidades.
 arcos parabolicos e hiperbolicos,
 poligonos,
   [x] agrupar/desagrupar,
-fillets, booleanas, edicion de beziers y polilineas,
+fillets, booleanas,
+edicion de beziers y polilineas,
 cotas y auditoria de entidades,
-luego guardado y apertura de archivos,
+  [x] luego guardado y apertura de archivos,
 modo colaborativo, guardado de sesion y app
 offline para descargar. Más que nada que sepas
 por donde se va a desarrollar lo que falta
@@ -174,3 +175,5 @@ autosnap en bspline
 
   [x] grilla falla al abrir
   reescribir al guardar?
+  las herramientas de modificacion en grupos se pueden aplicar pero solo cuando esta en modo edicion de grupos
+  

@@ -5,6 +5,9 @@
 import { CAD_THEME } from '../../../config/cadTheme.js';
 import { getShortcutLabel } from '../../../services/input/ShortcutResolver.js';
 import { MixedDragSession } from './MixedDragSession.js';
+import { PolylineNodeCommand, applyPathSegmentsSnapshot } from '../../../services/commands/EditCommands.js';
+import { JoinEntitiesCommand } from '../../../services/commands/cadCommands.js';
+import { PolyCurveJoinEngine } from '../../../services/engines/curves/PolyCurveJoinEngine.js';
 import { SplineEntity } from '../../../entities/SplineEntity.js';
 import { DEFAULT_LAYER_ID } from '../../../config/cadConstants.js';
 import {
@@ -72,6 +75,9 @@ export class SegmentEditHandler {
     this.pivotPoint = null;
     this.activeRectEntity = null;
     this.activeRectMode = null;
+    this.insertDragState = null;
+    this.hoveredInsertLocation = null;
+    this._setInsertCursor(false);
   }
 
   resetClickHistory() {
@@ -656,5 +662,531 @@ export class SegmentEditHandler {
       this.runtime.selectionRenderer.renderBezierHandles();
     }
     return false;
+  }
+
+  _snapshotPathSegments(path) {
+    return (path?.segments || []).map((s) => ({
+      point: s.point.clone(),
+      handleIn: s.handleIn.clone(),
+      handleOut: s.handleOut.clone()
+    }));
+  }
+
+  _isEditablePolylinePath(rawEnt) {
+    const paperInst = this._getPaper();
+    const ent = this._resolvePaperItem(rawEnt);
+    if (!ent || !paperInst || !(ent instanceof paperInst.Path)) return false;
+    if (this._containsItem(this.service.selectedEntities, ent)) return false;
+    if (ent.data?.isPointEntity || ent.data?.controller) return false;
+    if (ent.data?.isCircleEntity || ent.data?.isArcEntity || ent.data?.isEllipseEntity || ent.data?.isEllipticalArcEntity || ent.data?.isBSpline) return false;
+    const domain = ent.data?.entity || (rawEnt?.paperItem ? rawEnt : null);
+    if (domain?.hasParametricGrips?.()) return false;
+    if (domain?.type === 'rectangle' || domain?.type === 'bspline') return false;
+    return true;
+  }
+
+  _setInsertCursor(active) {
+    if (this.isInsertCursorActive === Boolean(active)) return;
+    this.isInsertCursorActive = Boolean(active);
+    const canvas = this.runtime?.canvasElement || (typeof document !== 'undefined' ? document.getElementById('cadCanvas') : null);
+    if (!canvas) return;
+    if (this.isInsertCursorActive) {
+      canvas.className = 'tool-select-add';
+    } else if (this.runtime?.syncToolCursor) {
+      this.runtime.syncToolCursor();
+    }
+  }
+
+  _findNearestInsertLocation(point, zoom) {
+    const paperInst = this._getPaper();
+    if (!paperInst) return null;
+    const snapRadius = 14 / zoom;
+    let bestLoc = null;
+    let bestDist = snapRadius;
+
+    for (const rawEnt of this.service.editingEntities || []) {
+      const ent = this._resolvePaperItem(rawEnt);
+      if (!this._isEditablePolylinePath(ent) || !ent.curves?.length) continue;
+      if (ent.bounds && !ent.bounds.expand(snapRadius * 2).contains(point)) continue;
+
+      const loc = ent.getNearestLocation(point);
+      if (!loc?.point) continue;
+      const dist = loc.point.getDistance(point);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestLoc = loc;
+      }
+    }
+    return bestLoc;
+  }
+
+  _isSnapEnabled(type) {
+    if (this.service?.isSnapSuspendedByAlt) return false;
+    if (this.service?.isSnapMasterEnabled === false) return false;
+    const filters = this.service?.snapFilters;
+    if (!filters) return true;
+    return filters[type] !== false;
+  }
+
+  _findPolylineHoverSnap(point, zoom) {
+    const hitHandle = this.runtime.controlHandlesGroup ? this.runtime.controlHandlesGroup.hitTest(point, {
+      fill: true,
+      stroke: true,
+      segments: true,
+      tolerance: 8 / zoom,
+      match: (res) => {
+        const data = res.item?.data;
+        return data?.type === 'anchor' && this._isEditablePolylinePath(data.segment?.path);
+      }
+    }) : null;
+
+    if (hitHandle?.item?.data?.segment) {
+      const seg = hitHandle.item.data.segment;
+      return {
+        point: seg.point.clone(),
+        type: 'endpoint',
+        segment: seg,
+        path: seg.path,
+        location: null
+      };
+    }
+
+    const loc = this._findNearestInsertLocation(point, zoom);
+    if (!loc?.path || !loc?.point) return null;
+
+    const snapTol = 12 / zoom;
+    const c = loc.curve;
+    if (c && this._isSnapEnabled('endpoint')) {
+      const s1 = c.segment1?.point;
+      const s2 = c.segment2?.point;
+      if (s1 && s1.getDistance(point) <= snapTol) {
+        return { point: s1.clone(), type: 'endpoint', segment: c.segment1, path: loc.path, location: loc };
+      }
+      if (s2 && s2.getDistance(point) <= snapTol) {
+        return { point: s2.clone(), type: 'endpoint', segment: c.segment2, path: loc.path, location: loc };
+      }
+    }
+
+    if (c && this._isSnapEnabled('midpoint') && typeof c.getPointAtTime === 'function') {
+      const midPt = c.getPointAtTime(0.5);
+      if (midPt && midPt.getDistance(point) <= snapTol) {
+        return { point: midPt.clone(), type: 'midpoint', segment: null, path: loc.path, location: loc };
+      }
+    }
+
+    if (this.runtime?.snapManager?.findSnapPoint) {
+      const extra = this.runtime.snapManager.findSnapPoint(point, { excludeEntity: null });
+      if (extra?.point && extra.type !== 'nearest' && extra.type !== 'grid') {
+        const nearestOnPath = loc.path.getNearestPoint(extra.point);
+        if (nearestOnPath && nearestOnPath.getDistance(extra.point) <= (2 / zoom)) {
+          return { point: nearestOnPath.clone(), type: extra.type, segment: null, path: loc.path, location: loc };
+        }
+      }
+    }
+
+    return { point: loc.point.clone(), type: 'nearest', segment: null, path: loc.path, location: loc };
+  }
+
+  _findFreeEndpointSnap(point, currentPath, excludeSegs, zoom) {
+    const tol = 12 / zoom;
+    let best = null;
+    let bestDist = tol;
+    const excluded = Array.isArray(excludeSegs) ? excludeSegs : [excludeSegs];
+
+    for (const rawEnt of this.service.editingEntities || []) {
+      const ent = this._resolvePaperItem(rawEnt);
+      if (!this._isEditablePolylinePath(ent) || ent.closed || !ent.segments?.length) continue;
+
+      const ends = [ent.firstSegment, ent.lastSegment].filter(Boolean);
+      for (const seg of ends) {
+        if (ent === currentPath && excluded.includes(seg)) continue;
+        const dist = seg.point.getDistance(point);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          best = { path: ent, segment: seg, isFirst: seg === ent.firstSegment };
+        }
+      }
+    }
+    return best;
+  }
+
+  _applyTangentPreviewOnExtend(paperInst, state, anchorSegRef, activeSeg, targetEndpointSnap) {
+    if (!paperInst || !anchorSegRef || !activeSeg) return;
+    const zero = new paperInst.Point(0, 0);
+    const chordLen = anchorSegRef.point.getDistance(activeSeg.point);
+    const tangentLen = Math.max(0.01, chordLen / 3);
+    const origAnchor = state.initialSegments?.[state.anchorIndex];
+    const oppositeTangent = (existingHandle) => {
+      if (!existingHandle || existingHandle.isZero()) return zero.clone();
+      return existingHandle.normalize().multiply(-tangentLen);
+    };
+
+    const targetHandle = targetEndpointSnap?.isFirst
+      ? targetEndpointSnap.segment.handleOut
+      : targetEndpointSnap?.segment?.handleIn;
+
+    if (state.insertedSide === 'before') {
+      anchorSegRef.handleIn = oppositeTangent(origAnchor?.handleOut);
+      activeSeg.handleOut = oppositeTangent(targetHandle);
+    } else {
+      anchorSegRef.handleOut = oppositeTangent(origAnchor?.handleIn);
+      activeSeg.handleIn = oppositeTangent(targetHandle);
+    }
+  }
+
+  _chooseInsertSide(path, anchorIndex, targetPt) {
+    const segs = path?.segments || [];
+    const len = segs.length;
+    if (len < 2) return 'after';
+    const anchorPt = segs[anchorIndex]?.point;
+    if (!anchorPt) return 'after';
+    const dir = targetPt.subtract(anchorPt);
+    if (dir.length < 1e-6) return 'after';
+
+    const hasPrev = path.closed || anchorIndex > 0;
+    const hasNext = path.closed || anchorIndex < len - 1;
+    const prevPt = hasPrev ? segs[(anchorIndex - 1 + len) % len].point : null;
+    const nextPt = hasNext ? segs[(anchorIndex + 1) % len].point : null;
+
+    if (!hasPrev && nextPt) {
+      const vNext = nextPt.subtract(anchorPt).normalize();
+      return dir.dot(vNext) < 0 ? 'before' : 'after';
+    }
+    if (!hasNext && prevPt) {
+      const vPrev = prevPt.subtract(anchorPt).normalize();
+      return dir.dot(vPrev) < 0 ? 'after' : 'before';
+    }
+    if (prevPt && nextPt) {
+      const vPrev = prevPt.subtract(anchorPt).normalize();
+      const vNext = nextPt.subtract(anchorPt).normalize();
+      return dir.dot(vPrev) >= dir.dot(vNext) ? 'before' : 'after';
+    }
+    return 'after';
+  }
+
+  handleInsertHover(point, zoom, isCtrlOrCmd) {
+    const canInsert = Boolean(isCtrlOrCmd && (this.service.editingEntities?.length || 0) > 0);
+    this._setInsertCursor(canInsert);
+    if (!canInsert) {
+      this.hoveredInsertLocation = null;
+      return false;
+    }
+
+    const snap = this._findPolylineHoverSnap(point, zoom);
+    this.hoveredInsertLocation = snap?.location || null;
+    if (snap?.point) {
+      this.runtime?.hud?.renderSnapMarker?.(snap.point, snap.type);
+      this._getPaper()?.view?.update?.();
+      return true;
+    }
+    return false;
+  }
+
+  tryStartInsertOnMouseDown(event, zoom) {
+    const isCtrlOrCmd = Boolean(event?.event?.ctrlKey || event?.event?.metaKey || this.service?.isCtrlOrCmdPressed);
+    if (!isCtrlOrCmd || !(this.service.editingEntities?.length > 0)) return false;
+
+    const hitHandle = this.runtime.controlHandlesGroup ? this.runtime.controlHandlesGroup.hitTest(event.point, {
+      fill: true,
+      stroke: true,
+      segments: true,
+      tolerance: 8 / zoom,
+      match: (res) => {
+        const data = res.item?.data;
+        return data?.type === 'anchor' && this._isEditablePolylinePath(data.segment?.path);
+      }
+    }) : null;
+
+    if (hitHandle?.item?.data?.segment) {
+      const anchorSeg = hitHandle.item.data.segment;
+      const path = anchorSeg.path;
+      this.insertDragState = {
+        mode: 'extend',
+        path,
+        anchorSegment: anchorSeg,
+        anchorIndex: anchorSeg.index,
+        initialSegments: this._snapshotPathSegments(path),
+        initialClosed: Boolean(path.closed),
+        activeSegment: null,
+        insertedSide: null,
+        startPt: anchorSeg.point.clone(),
+        currentPt: anchorSeg.point.clone(),
+        moved: false
+      };
+      return true;
+    }
+
+    const snap = this._findPolylineHoverSnap(event.point, zoom);
+    const loc = snap?.location || this._findNearestInsertLocation(event.point, zoom);
+    if (loc?.path) {
+      const path = loc.path;
+      const initialSegments = this._snapshotPathSegments(path);
+      const insertLoc = (snap?.point && snap.type !== 'nearest')
+        ? (path.getNearestLocation(snap.point) || loc)
+        : loc;
+      const newSeg = path.divideAt(insertLoc);
+      if (newSeg) {
+        if (snap?.point) newSeg.point = snap.point.clone();
+        this._resmoothAffectedSplines();
+        this.service.deselectAllHandles();
+        this.service.deselectAllSegments();
+        this.service.selectSegment(newSeg, false);
+        this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+        this.runtime.selectionRenderer?.renderBezierHandles?.();
+        this._getPaper()?.view?.update?.();
+        this.insertDragState = {
+          mode: 'insert',
+          path,
+          anchorSegment: null,
+          anchorIndex: null,
+          initialSegments,
+          activeSegment: newSeg,
+          insertedSide: null,
+          startPt: newSeg.point.clone(),
+          currentPt: newSeg.point.clone(),
+          moved: false
+        };
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  onInsertMouseDrag(event) {
+    if (!this.insertDragState) return false;
+    const state = this.insertDragState;
+    const isShift = Boolean(event?.event?.shiftKey);
+    const activeSeg = state.activeSegment || null;
+    const snappedPt = this.runtime.resolveConstrainedPoint(event.point, {
+      fromPoint: state.startPt,
+      isShift,
+      ignoreSegments: activeSeg ? [activeSeg] : null
+    });
+    const paperInst = this._getPaper();
+    const zoom = paperInst?.view?.zoom || 1;
+    const dist = snappedPt.getDistance(state.startPt);
+    state.currentPt = snappedPt.clone();
+
+    if (state.mode === 'insert') {
+      if (dist >= 0.001) state.moved = true;
+      if (state.activeSegment) {
+        state.activeSegment.point = snappedPt.clone();
+        this._resmoothAffectedSplines();
+        this.runtime.selectionRenderer?.renderBezierHandles?.();
+        paperInst?.view?.update?.();
+      }
+      return true;
+    }
+
+    if (dist < (2 / zoom) && !state.moved) {
+      return true;
+    }
+    state.moved = true;
+
+    const isOpenEndpointExtend =
+      !state.path.closed &&
+      (state.anchorIndex === 0 || state.anchorIndex === state.initialSegments.length - 1);
+    const anchorIdxBeforeSnap = state.insertedSide === 'before' ? state.anchorIndex + 1 : state.anchorIndex;
+    const targetEndpointSnap = isOpenEndpointExtend
+      ? this._findFreeEndpointSnap(
+          snappedPt,
+          state.path,
+          [state.activeSegment, state.path.segments[anchorIdxBeforeSnap]].filter(Boolean),
+          zoom
+        )
+      : null;
+    state.targetEndpointSnap = targetEndpointSnap;
+
+    if (!state.insertedSide || !state.activeSegment) {
+      state.insertedSide = this._chooseInsertSide(state.path, state.anchorIndex, snappedPt);
+      applyPathSegmentsSnapshot(paperInst, state.path, state.initialSegments);
+      const orig = state.initialSegments[state.anchorIndex];
+      const zero = new paperInst.Point(0, 0);
+      const origHIn = orig?.handleIn ? orig.handleIn.clone() : zero.clone();
+      const origHOut = orig?.handleOut ? orig.handleOut.clone() : zero.clone();
+      const anchorSegRef = state.path.segments[state.anchorIndex];
+
+      if (state.insertedSide === 'before') {
+        if (anchorSegRef) {
+          anchorSegRef.handleIn = zero.clone();
+          anchorSegRef.handleOut = origHOut;
+        }
+        state.activeSegment = state.path.insert(
+          state.anchorIndex,
+          new paperInst.Segment(snappedPt.clone(), origHIn, zero.clone())
+        );
+      } else {
+        if (anchorSegRef) {
+          anchorSegRef.handleIn = origHIn;
+          anchorSegRef.handleOut = zero.clone();
+        }
+        state.activeSegment = state.path.insert(
+          state.anchorIndex + 1,
+          new paperInst.Segment(snappedPt.clone(), zero.clone(), origHOut)
+        );
+      }
+    } else {
+      state.activeSegment.point = snappedPt.clone();
+    }
+
+    if (isOpenEndpointExtend && state.activeSegment) {
+      const anchorIdx = state.insertedSide === 'before' ? state.anchorIndex + 1 : state.anchorIndex;
+      this._applyTangentPreviewOnExtend(paperInst, state, state.path.segments[anchorIdx], state.activeSegment, targetEndpointSnap);
+    }
+
+    if (state.activeSegment) {
+      this._resmoothAffectedSplines();
+      this.service.deselectAllHandles();
+      this.service.deselectAllSegments();
+      this.service.selectSegment(state.activeSegment, false);
+    }
+    this.runtime.selectionRenderer?.updateEntitiesStroke?.();
+    this.runtime.selectionRenderer?.renderBezierHandles?.();
+    paperInst?.view?.update?.();
+    return true;
+  }
+
+  onInsertMouseUp() {
+    if (!this.insertDragState) return false;
+    const {
+      mode,
+      path,
+      initialSegments,
+      initialClosed,
+      activeSegment,
+      moved,
+      targetEndpointSnap
+    } = this.insertDragState;
+    this.insertDragState = null;
+    this.runtime?.hud?.clearDragRubberBand?.();
+    this.runtime?.hud?.clear?.();
+
+    if (path && activeSegment && (mode === 'insert' || moved)) {
+      const paperInst = this._getPaper();
+
+      if (
+        mode === 'extend' &&
+        targetEndpointSnap?.path &&
+        targetEndpointSnap.path !== path &&
+        targetEndpointSnap.segment &&
+        !path.closed &&
+        !targetEndpointSnap.path.closed
+      ) {
+        activeSegment.point = targetEndpointSnap.segment.point.clone();
+        const finalSegments = this._snapshotPathSegments(path);
+        const { groups } = PolyCurveJoinEngine.buildJoinedGroups(
+          [path, targetEndpointSnap.path],
+          {
+            paper: paperInst,
+            layerManager: this.runtime?.layerManager || this.service?.layerManager || null,
+            nameGenerator: (baseLabel) => (this.runtime?.generateNextEntityName
+              ? this.runtime.generateNextEntityName(baseLabel)
+              : baseLabel)
+          }
+        );
+
+        if (groups.length > 0 && groups[0].resultEntity) {
+          this._resmoothAffectedSplines();
+          const targetPath = targetEndpointSnap.path;
+          const joinCmd = new JoinEntitiesCommand(this.service, groups);
+          const joinedEntity = groups[0].resultEntity;
+          const removedItems = new Set([path, targetPath]);
+          const restoreEditing = (entitiesToAdd) => {
+            const current = (this.service.editingEntities || []).filter((ent) => {
+              const item = this._resolvePaperItem(ent);
+              return item && !removedItems.has(item) && item !== this._resolvePaperItem(joinedEntity);
+            });
+            this.service.deselectAllHandles?.();
+            this.service.deselectAllSegments?.();
+            this.service.editingEntities = [...current, ...entitiesToAdd];
+            this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
+            this.runtime?.selectionRenderer?.renderBezierHandles?.();
+            paperInst?.view?.update?.();
+          };
+          let isFirstExecute = true;
+          const self = this;
+          this.service.executeCommand({
+            getDescription() {
+              return joinCmd.getDescription?.() || { tag: 'UNIR', label: 'Extender y unir curvas' };
+            },
+            execute() {
+              if (!isFirstExecute) {
+                applyPathSegmentsSnapshot(paperInst, path, finalSegments);
+                path.closed = false;
+              }
+              isFirstExecute = false;
+              joinCmd.execute();
+              restoreEditing([joinedEntity]);
+            },
+            undo() {
+              joinCmd.undo();
+              applyPathSegmentsSnapshot(paperInst, path, initialSegments);
+              if (typeof initialClosed === 'boolean') {
+                path.closed = initialClosed;
+              }
+              const srcA = path.data?.entity || path;
+              const srcB = targetPath.data?.entity || targetPath;
+              self._resmoothAffectedSplines();
+              restoreEditing([srcA, srcB]);
+            }
+          });
+          this.runtime?.cadUI?.updateUndoRedoUI?.();
+          return true;
+        }
+      }
+
+      let finalClosed = Boolean(path.closed);
+      let selectIdx = activeSegment.index;
+      let label = mode === 'insert' ? 'Insertar nodo' : 'Agregar nodo';
+
+      if (mode === 'extend' && !path.closed && path.segments.length >= 3) {
+        const isFirst = activeSegment === path.firstSegment;
+        const isLast = activeSegment === path.lastSegment;
+        if (isFirst || isLast) {
+          const otherEnd = isFirst ? path.lastSegment : path.firstSegment;
+          if (otherEnd && activeSegment.point.getDistance(otherEnd.point) <= 0.01) {
+            activeSegment.remove();
+            path.closed = true;
+            const paperInst = this._getPaper();
+            const firstSeg = path.firstSegment;
+            const lastSeg = path.lastSegment;
+            if (paperInst && firstSeg && lastSeg) {
+              const chordLen = firstSeg.point.getDistance(lastSeg.point);
+              const tangentLen = Math.max(0.01, chordLen / 3);
+              if (firstSeg.handleOut && !firstSeg.handleOut.isZero()) {
+                firstSeg.handleIn = firstSeg.handleOut.normalize().multiply(-tangentLen);
+              } else {
+                firstSeg.handleIn = new paperInst.Point(0, 0);
+              }
+              if (lastSeg.handleIn && !lastSeg.handleIn.isZero()) {
+                lastSeg.handleOut = lastSeg.handleIn.normalize().multiply(-tangentLen);
+              } else {
+                lastSeg.handleOut = new paperInst.Point(0, 0);
+              }
+            }
+            finalClosed = true;
+            selectIdx = otherEnd.index;
+            label = path.data?.isBezier ? 'Cerrar curva Bézier' : 'Cerrar polilínea';
+          }
+        }
+      }
+
+      this._resmoothAffectedSplines();
+      const finalSegments = this._snapshotPathSegments(path);
+      this.service.executeCommand(new PolylineNodeCommand(
+        this.service,
+        path,
+        initialSegments,
+        finalSegments,
+        {
+          selectedSegmentIndex: selectIdx,
+          label,
+          initialClosed: typeof initialClosed === 'boolean' ? initialClosed : Boolean(path.closed),
+          finalClosed
+        }
+      ));
+    }
+    return true;
   }
 }

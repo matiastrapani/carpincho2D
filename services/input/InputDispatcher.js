@@ -31,6 +31,7 @@ export class InputDispatcher {
     window.removeEventListener('paste', this._onPaste, true);
     if (this.service) {
       this.service.isSnapSuspendedByAlt = false;
+      this.service.isCtrlOrCmdPressed = false;
     }
     this._service = null;
   }
@@ -189,6 +190,13 @@ export class InputDispatcher {
           cadRuntime.refreshActivePreview();
         }
       }
+      return;
+    }
+
+    // 2c. Ctrl/Cmd mantenido: habilita cursor '+' y OSNAP cercano en edición de polilíneas
+    if ((e.key === 'Control' || e.key === 'Meta') && !e.repeat) {
+      if (this.service) this.service.isCtrlOrCmdPressed = true;
+      cadRuntime?.refreshActivePreview?.();
       return;
     }
 
@@ -377,6 +385,12 @@ export class InputDispatcher {
       return;
     }
 
+    if (e.key === 'Control' || e.key === 'Meta') {
+      if (this.service) this.service.isCtrlOrCmdPressed = false;
+      cadRuntime?.refreshActivePreview?.();
+      return;
+    }
+
     if (e.key === 'Shift' || e.keyCode === 16) {
       if (cadRuntime?.refreshActivePreview) {
         cadRuntime.refreshActivePreview(false);
@@ -385,8 +399,9 @@ export class InputDispatcher {
   }
 
   _handleWindowBlur() {
-    if (this.service && this.service.isSnapSuspendedByAlt) {
+    if (this.service && (this.service.isSnapSuspendedByAlt || this.service.isCtrlOrCmdPressed)) {
       this.service.isSnapSuspendedByAlt = false;
+      this.service.isCtrlOrCmdPressed = false;
       const cadRuntime = this.runtime;
       if (cadRuntime && typeof cadRuntime.refreshActivePreview === 'function') {
         cadRuntime.refreshActivePreview();

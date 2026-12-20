@@ -522,3 +522,58 @@ export class BlendCommand {
   }
 }
 
+export class PolylineNodeCommand {
+  constructor(cadService, path, initialSegments, finalSegments, {
+    selectedSegmentIndex = null,
+    label = 'Editar nodos',
+    initialClosed = null,
+    finalClosed = null
+  } = {}) {
+    this.service = cadService;
+    this.path = BaseEntity.fromItem(path) || path;
+    this.initialSegments = initialSegments;
+    this.finalSegments = finalSegments;
+    this.selectedSegmentIndex = selectedSegmentIndex;
+    this.label = label;
+    this.initialClosed = initialClosed;
+    this.finalClosed = finalClosed;
+  }
+
+  getDescription() {
+    const target = this.path?.name || 'Polilínea';
+    return { tag: 'NODOS', label: `${this.label} en ${target}` };
+  }
+
+  _applyState(segmentsData, selectIndex = null, closedState = null) {
+    const runtime = this.service?.runtime || null;
+    const paperInst = this.service?._getPaper?.() || runtime?.paper || null;
+    const pathItem = BaseEntity.toPaperItem(this.path);
+    if (!pathItem) return;
+
+    applyPathSegmentsSnapshot(paperInst, pathItem, segmentsData);
+    if (typeof closedState === 'boolean') {
+      pathItem.closed = closedState;
+    }
+
+    this.service.deselectAllHandles?.();
+    this.service.deselectAllSegments?.();
+    if (
+      Number.isInteger(selectIndex) &&
+      selectIndex >= 0 &&
+      selectIndex < (pathItem.segments?.length || 0)
+    ) {
+      this.service.selectSegment?.(pathItem.segments[selectIndex], false);
+    }
+
+    refreshEditViewport(this.service, { updateStrokes: true });
+  }
+
+  execute() {
+    this._applyState(this.finalSegments, this.selectedSegmentIndex, this.finalClosed);
+  }
+
+  undo() {
+    this._applyState(this.initialSegments, null, this.initialClosed);
+  }
+}
+

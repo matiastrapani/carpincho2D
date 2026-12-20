@@ -3,6 +3,7 @@
  */
 
 import { TransformEntityCommand } from '../../../services/commands/cadCommands.js';
+import { PolylineNodeCommand } from '../../../services/commands/EditCommands.js';
 import { BaseEntity } from '../../../entities/BaseEntity.js';
 
 export class SelectKeyHandler {
@@ -73,6 +74,9 @@ export class SelectKeyHandler {
 
     if (key === 'Meta' || key === 'Control') {
       this.tool.parametricGripHandler?.refreshRectCornerDragModifiers?.(event);
+      if ((this.service.editingEntities?.length || 0) === 0) {
+        this.tool.dragHandler?.setCopyCursor?.(true);
+      }
     }
 
     if (!isOtherInputFocused && (event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'a' || event.code === 'KeyA')) {
@@ -87,6 +91,64 @@ export class SelectKeyHandler {
 
     if (!isOtherInputFocused && (key === 'Backspace' || key === 'Delete')) {
       if (isConsoleInput && event.target.value.length > 0) return false;
+
+      const selectedHandles = this.service.selectedHandles || [];
+      if (selectedHandles.length > 0) {
+        const paperInst = this._getPaper();
+        const byPath = new Map();
+
+        for (const h of selectedHandles) {
+          const seg = h?.segment;
+          const path = seg?.path;
+          if (!seg || !path || (h.type !== 'handleIn' && h.type !== 'handleOut')) continue;
+          if (!byPath.has(path)) byPath.set(path, []);
+          byPath.get(path).push(h);
+        }
+
+        if (byPath.size > 0) {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+
+          const snapshot = (p) => (p?.segments || []).map((s) => ({
+            point: s.point.clone(),
+            handleIn: s.handleIn.clone(),
+            handleOut: s.handleOut.clone()
+          }));
+
+          const commands = [];
+          for (const [path, handles] of byPath.entries()) {
+            const initialSegments = snapshot(path);
+            let changed = false;
+            for (const h of handles) {
+              const vec = h.segment[h.type];
+              if (vec && !vec.isZero()) {
+                h.segment[h.type] = paperInst ? new paperInst.Point(0, 0) : vec.multiply(0);
+                changed = true;
+              }
+            }
+            if (changed) {
+              const finalSegments = snapshot(path);
+              commands.push(new PolylineNodeCommand(this.service, path, initialSegments, finalSegments, {
+                label: 'Resetear tiradores'
+              }));
+            }
+          }
+
+          if (commands.length === 1) {
+            this.service.executeCommand(commands[0]);
+          } else if (commands.length > 1) {
+            this.service.executeCommand({
+              getDescription: () => ({ tag: 'NODOS', label: 'Resetear tiradores' }),
+              execute: () => commands.forEach((c) => c.execute()),
+              undo: () => [...commands].reverse().forEach((c) => c.undo())
+            });
+          }
+
+          this.service.deselectAllHandles?.();
+          this.runtime?.cadUI?.updateUndoRedoUI?.();
+          this.tool._refreshView();
+          return true;
+        }
+      }
 
       const selectedGrips = this.service.selectedParametricGrips || [];
       const bsplineGrips = selectedGrips.filter((g) => {
@@ -169,6 +231,9 @@ export class SelectKeyHandler {
     const key = event?.key || event?.code;
     if (key === 'Meta' || key === 'Control') {
       this.tool.parametricGripHandler?.refreshRectCornerDragModifiers?.(event);
+      if (!this.tool.dragHandler?.isDragging?.()) {
+        this.tool.dragHandler?.setCopyCursor?.(false);
+      }
     }
     return false;
   }

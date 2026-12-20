@@ -182,6 +182,10 @@ export class SelectTool extends BaseTool {
       this.runtime.clearHoverHighlight();
     }
 
+    if (this.segmentEditHandler.tryStartInsertOnMouseDown(event, zoom)) {
+      return;
+    }
+
     const editOutcome = this.editMenuResolver.handleMouseDown(event, isShift, zoom);
     if (editOutcome?.handled) {
       this.activeModule = editOutcome.activeModule || null;
@@ -242,6 +246,8 @@ export class SelectTool extends BaseTool {
 
       if (this.segmentEditHandler.tryEnterEditModeOnDoubleClick(targetItem, isShift, now)) {
         this.selectionMenuHandler.clearPendingMenu();
+        const isCtrlOrCmd = Boolean(event?.event?.ctrlKey || event?.event?.metaKey || this.service?.isCtrlOrCmdPressed);
+        this.segmentEditHandler._setInsertCursor(isCtrlOrCmd);
         return;
       }
 
@@ -265,6 +271,10 @@ export class SelectTool extends BaseTool {
   onMouseDrag(event) {
     if (this.selectionMenuHandler.isOpen()) return;
     this.selectionMenuHandler.cancelScheduledOpen();
+
+    if (this.segmentEditHandler.onInsertMouseDrag(event)) {
+      return;
+    }
 
     if (this.activeModule) {
       this.activeModule.onMouseDrag(event);
@@ -297,6 +307,11 @@ export class SelectTool extends BaseTool {
 
   onMouseUp(event) {
     if (this.selectionMenuHandler.isOpen()) return;
+
+    if (this.segmentEditHandler.onInsertMouseUp()) {
+      this.cleanBox();
+      return;
+    }
 
     const hadConfirmedDrag =
       Boolean(this.activeModule?.session?.isConfirmed) ||
@@ -353,6 +368,14 @@ export class SelectTool extends BaseTool {
     }
 
     const zoom = this._getPaper()?.view?.zoom || 1;
+    const isCtrlOrCmd = Boolean(event?.event?.ctrlKey || event?.event?.metaKey || this.service?.isCtrlOrCmdPressed);
+    if (this.segmentEditHandler.handleInsertHover(event.point, zoom, isCtrlOrCmd)) {
+      return;
+    }
+
+    const isEntityMode = (this.service.editingEntities?.length || 0) === 0;
+    this.dragHandler.setCopyCursor(isEntityMode && isCtrlOrCmd);
+
     if (this.segmentEditHandler.handleHover(event.point, zoom)) {
       return;
     }
@@ -374,6 +397,14 @@ export class SelectTool extends BaseTool {
     this.runtime.hoveredHandle = null;
     this.runtime.hoveredCurve = null;
     this.runtime.clearHoverHighlight();
+
+    if (this.service?.isCtrlOrCmdPressed) {
+      if ((this.service.editingEntities?.length || 0) > 0) {
+        this.segmentEditHandler._setInsertCursor(true);
+      } else {
+        this.dragHandler.setCopyCursor(true);
+      }
+    }
 
     this._refreshView();
   }
