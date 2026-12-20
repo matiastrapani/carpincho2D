@@ -16,6 +16,39 @@ import {
   renderWidthRow
 } from './PropertyViewHelpers.js';
 
+const ENTITY_TYPE_LABELS = {
+  line: 'Línea',
+  polyline: 'Polilínea',
+  polycurve: 'Policurva',
+  rectangle: 'Rectángulo',
+  circle: 'Círculo',
+  arc: 'Arco',
+  ellipse: 'Elipse',
+  elliptical_arc: 'Arco elíptico',
+  bezier: 'Bézier',
+  bspline: 'B-Spline',
+  spline: 'Spline',
+  point: 'Punto',
+  image: 'Imagen',
+  compound_path: 'Trazado compuesto'
+};
+
+function resolveEntityTypeLabel(entity, isRaster = false) {
+  if (isRaster) return 'Imagen';
+  const rawType = entity?.data?.entity?.type || entity?.type || '';
+  const key = String(rawType).toLowerCase();
+  if (ENTITY_TYPE_LABELS[key]) return ENTITY_TYPE_LABELS[key];
+  if (entity?.data?.isBSpline) return 'B-Spline';
+  if (entity?.data?.isSpline) return 'Spline';
+  if (entity?.data?.isCircleEntity) return 'Círculo';
+  if (entity?.data?.isArcEntity) return 'Arco';
+  if (entity?.data?.isEllipseEntity) return 'Elipse';
+  if (entity?.data?.isEllipticalArcEntity) return 'Arco elíptico';
+  if (entity?.data?.isRectangleEntity) return 'Rectángulo';
+  if (entity?.data?.isPointEntity) return 'Punto';
+  return rawType || 'Elemento';
+}
+
 export class PropertySingleView {
   constructor({
     runtime,
@@ -54,6 +87,7 @@ export class PropertySingleView {
     const isRaster = (this.paper?.Raster && entity instanceof this.paper.Raster)
       || entity.className === 'Raster'
       || entity.data?.isImageEntity;
+    const entityTypeLabel = resolveEntityTypeLabel(entity, isRaster);
 
     const isColorByLayer = entity.data?.colorByLayer !== undefined
       ? entity.data.colorByLayer === true
@@ -82,6 +116,10 @@ export class PropertySingleView {
     container.innerHTML = `
       <div class="pb-6">
         <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
+          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Tipo</span>
+          <input type="text" id="propTypeInput" value="${escapeHtml(entityTypeLabel)}" readonly disabled class="w-full bg-[#121215] text-zinc-500 text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
+        </div>
+        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
           <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Nombre</span>
           <input type="text" id="propNameInput" value="${escapeHtml(entityName)}" placeholder="${escapeHtml(entity.type || 'Elemento')}" class="w-full bg-[#17171c] hover:bg-[#27272a] focus:bg-[#09090b] text-zinc-200 text-[11px] px-2 py-1 rounded outline-none border-0 flex-1 min-w-0 transition-colors">
         </div>

@@ -5,7 +5,6 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
-import { CAD_THEME } from '../../config/cadTheme.js';
 import { BSplineEntity } from '../../entities/BSplineEntity.js';
 
 export class BSplineTool extends BaseTool {
@@ -79,7 +78,6 @@ export class BSplineTool extends BaseTool {
         fromPoint,
         isShift,
         path: staticPath,
-        disableFromPoint: this.controlPoints.length >= 2,
         customSnapPoints: customSnapPoints.length > 0 ? customSnapPoints : null
       });
     } finally {
@@ -87,16 +85,25 @@ export class BSplineTool extends BaseTool {
     }
   }
 
+  _getActiveEntityStyle(zoom) {
+    const pm = this.service?.propertyManager || this.runtime?.propertyManager;
+    const preview = this.resolvePreviewStyle();
+    const baseWidth = pm?.getResolvedStrokeWidth?.() ?? 0;
+    return {
+      strokeColor: preview.color,
+      opacity: preview.opacity,
+      strokeWidth: baseWidth === 0 ? 1 / zoom : Math.max(baseWidth / zoom, 1 / zoom)
+    };
+  }
+
   _ensurePreviewPolygon() {
     if (this.previewPolygon) return this.previewPolygon;
-    const zoom = this.paper.view?.zoom || 1;
-    const entityColor = CAD_THEME.properties.customFallbackColor;
-    const rb = CAD_THEME.rubberBand;
-    const dash = Array.isArray(rb.dashArrayPx) ? rb.dashArrayPx.map((d) => d / zoom) : [2 / zoom, 2 / zoom];
+    const rbStyle = this.resolvePreviewStyle();
     this.previewPolygon = new this.paper.Path({
-      strokeColor: entityColor,
-      strokeWidth: 1 / zoom,
-      dashArray: dash,
+      strokeColor: rbStyle.color,
+      strokeWidth: rbStyle.strokeWidth,
+      dashArray: rbStyle.dashArray,
+      opacity: rbStyle.opacity,
       fillColor: null,
       insert: false
     });
@@ -108,10 +115,11 @@ export class BSplineTool extends BaseTool {
   _ensurePreviewCurve() {
     if (this.previewCurve) return this.previewCurve;
     const zoom = this.paper.view?.zoom || 1;
-    const color = CAD_THEME.properties.customFallbackColor;
+    const entStyle = this._getActiveEntityStyle(zoom);
     this.previewCurve = new this.paper.Path({
-      strokeColor: color,
-      strokeWidth: 1.5 / zoom,
+      strokeColor: entStyle.strokeColor,
+      strokeWidth: entStyle.strokeWidth,
+      opacity: entStyle.opacity,
       fillColor: null,
       insert: false
     });
@@ -144,25 +152,27 @@ export class BSplineTool extends BaseTool {
 
     const zoom = this.paper.view?.zoom || 1;
     if (this.controlPoints.length >= 2) {
-      const entityColor = CAD_THEME.properties.customFallbackColor;
-      const rb = CAD_THEME.rubberBand;
-      const dash = Array.isArray(rb.dashArrayPx) ? rb.dashArrayPx.map((d) => d / zoom) : [2 / zoom, 2 / zoom];
+      const rbStyle = this.resolvePreviewStyle();
       const poly = this._ensurePreviewPolygon();
       poly.removeSegments();
       poly.addSegments(this.controlPoints.map((p) => p.clone()));
-      poly.strokeColor = entityColor;
-      poly.strokeWidth = 1 / zoom;
-      poly.dashArray = dash;
+      poly.strokeColor = rbStyle.color;
+      poly.strokeWidth = rbStyle.strokeWidth;
+      poly.dashArray = rbStyle.dashArray;
+      poly.opacity = rbStyle.opacity;
     } else if (this.previewPolygon) {
       this.previewPolygon.remove();
       this.previewPolygon = null;
     }
 
+    const entStyle = this._getActiveEntityStyle(zoom);
     const curve = this._ensurePreviewCurve();
     const segments = BSplineEntity._buildSegmentsFromControlPoints(this.paper, allPts);
     curve.removeSegments();
     curve.addSegments(segments);
-    curve.strokeWidth = 1.5 / zoom;
+    curve.strokeColor = entStyle.strokeColor;
+    curve.strokeWidth = entStyle.strokeWidth;
+    curve.opacity = entStyle.opacity;
 
     this.paper.view.update();
   }
@@ -282,7 +292,6 @@ export class BSplineTool extends BaseTool {
   _finishBSpline({ closed = false } = {}) {
     const { logs } = CAD_CATALOG.tools.bspline;
     const pts = this.controlPoints;
-    const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
     const isClosed = Boolean(closed) && pts.length >= 3;
     this.clearPreviews();
     this.redoPoints = [];
@@ -301,9 +310,6 @@ export class BSplineTool extends BaseTool {
           totalLength: paperItem.length.toFixed(2),
           closed: isClosed
         }));
-        if (lastPt) {
-          this.service.suppressOsnapUntilLeave?.(lastPt);
-        }
         this.runtime.hud.clear();
         this.paper.view.update();
         this.completeTool();
@@ -312,9 +318,6 @@ export class BSplineTool extends BaseTool {
       paperItem?.remove();
     }
 
-    if (lastPt) {
-      this.service.suppressOsnapUntilLeave?.(lastPt);
-    }
     this.controlPoints = [];
     this.runtime.hud.clear();
     this.paper.view.update();
@@ -370,9 +373,6 @@ export class BSplineTool extends BaseTool {
   }
 
   cancel() {
-    if (this.controlPoints.length > 0) {
-      this.service.suppressOsnapUntilLeave?.(this.controlPoints[this.controlPoints.length - 1]);
-    }
     this.clearPreviews();
     this.controlPoints = [];
     this.redoPoints = [];

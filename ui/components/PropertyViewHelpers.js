@@ -60,7 +60,7 @@ export function renderColorRow({
   tooltip = 'Cambiar color'
 }) {
   const swatchHtml = unknownColor
-    ? `<button type="button" id="${pickerId}" class="w-[23px] h-[23px] p-0 rounded cursor-pointer bg-[#17171c] hover:bg-[#27272a] flex items-center justify-center ${unknownColorClass} text-[11px] font-sans font-bold select-none shrink-0 border-0 outline-none transition-colors">?</button>`
+    ? `<button type="button" id="${pickerId}" data-color="${hexColor}" class="w-[23px] h-[23px] p-0 rounded cursor-pointer bg-[#17171c] hover:bg-[#27272a] flex items-center justify-center ${unknownColorClass} text-[11px] font-sans font-bold select-none shrink-0 border-0 outline-none transition-colors">?</button>`
     : `<button type="button" id="${pickerId}" data-color="${hexColor}" style="background-color: ${hexColor}" class="w-[23px] h-[23px] rounded cursor-pointer border-0 outline-none p-0 shrink-0"></button>`;
 
   return `

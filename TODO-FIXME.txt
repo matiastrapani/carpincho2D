@@ -143,7 +143,7 @@ y algunas entidades.
   [x] Bspline, puentes curvos,
 arcos parabolicos e hiperbolicos,
 poligonos,
-agrupar/desagrupar,
+  [x] agrupar/desagrupar,
 fillets, booleanas, edicion de beziers y polilineas,
 cotas y auditoria de entidades,
 luego guardado y apertura de archivos,
@@ -168,9 +168,9 @@ autosnap en bspline
   [x] falla en offset polylineas
   [x] recuperar tras cerrar
 
-  colores de bspline capa, rubber, etc
-  tangente de bezier arcos, circulos, elipses
-  osnap al reabrir bspline con bspline anterior
+  [x] colores de bspline capa, rubber, etc
+  [x] tangente de bezier arcos, circulos, elipses
+  [x] osnap al reabrir bspline con bspline anterior
 
-  grilla falla al abrir
+  [x] grilla falla al abrir
   reescribir al guardar?

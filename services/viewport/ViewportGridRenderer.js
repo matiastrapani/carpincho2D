@@ -42,6 +42,7 @@ export class ViewportGridRenderer {
 
     const bounds = p.view.bounds;
     const zoom = p.view.zoom;
+    const layer = targetLayer || p.project?.layers?.[CANVAS_LAYERS.DRAW];
 
     const { axisXColor, axisYColor, axisWidthPx } = CAD_THEME.canvas;
     const { majorColor, minorColor, majorWidthPx, minorWidthPx } = CAD_THEME.grid;
@@ -50,17 +51,24 @@ export class ViewportGridRenderer {
     const subStep = zoom > 3 ? 4 : (zoom < 0.3 ? 100 : 20);
 
     // 1. Reutilización rápida si el paso no cambió y el viewport sigue dentro del área cacheada
-    if (!forceRedraw && this.gridGroup && this._cache) {
+    if (!forceRedraw && this.gridGroup && this.gridGroup.parent && (!layer || this.gridGroup.parent === layer) && this._cache) {
       const c = this._cache;
-      if (c.mainStep === mainStep && c.subStep === subStep &&
+      const cacheWidth = c.maxX - c.minX;
+      const cacheHeight = c.maxY - c.minY;
+      const isSizeStale = cacheWidth < bounds.width || cacheHeight < bounds.height;
+      if (!isSizeStale &&
+          c.mainStep === mainStep && c.subStep === subStep &&
           bounds.left >= c.minX && bounds.right <= c.maxX &&
           bounds.top >= c.minY && bounds.bottom <= c.maxY) {
-        this.gridGroup.children.forEach((item) => {
-          if (!item.data) return;
-          if (item.data.type === 'axis') item.strokeWidth = axisWidthPx / zoom;
-          else if (item.data.type === 'major') item.strokeWidth = majorWidthPx / zoom;
-          else if (item.data.type === 'minor') item.strokeWidth = minorWidthPx / zoom;
-        });
+        if (c.zoom !== zoom) {
+          this.gridGroup.children.forEach((item) => {
+            if (!item.data) return;
+            if (item.data.type === 'axis') item.strokeWidth = axisWidthPx / zoom;
+            else if (item.data.type === 'major') item.strokeWidth = majorWidthPx / zoom;
+            else if (item.data.type === 'minor') item.strokeWidth = minorWidthPx / zoom;
+          });
+          c.zoom = zoom;
+        }
         return;
       }
     }
@@ -74,7 +82,6 @@ export class ViewportGridRenderer {
     this.gridGroup.name = 'gridGroup';
     this.gridGroup.data = { isAuxiliary: true };
 
-    const layer = targetLayer || p.project?.layers?.[CANVAS_LAYERS.DRAW];
     if (layer) {
       layer.insertChild(0, this.gridGroup);
     }
@@ -92,7 +99,7 @@ export class ViewportGridRenderer {
     const startY = Math.floor(minY / subStep) * subStep;
     const endY = Math.ceil(maxY / subStep) * subStep;
 
-    this._cache = { mainStep, subStep, minX, maxX, minY, maxY };
+    this._cache = { mainStep, subStep, minX, maxX, minY, maxY, zoom };
 
     for (let x = startX; x <= endX; x += subStep) {
       const isMain = Math.abs(Math.round(x)) % mainStep === 0;

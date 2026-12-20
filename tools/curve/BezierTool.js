@@ -61,13 +61,11 @@ export class BezierTool extends BaseTool {
     const activePath = this.runtime.activePath;
     const lastSeg = activePath?.lastSegment || null;
     const fromPoint = lastSeg ? lastSeg.point : null;
-    const disableFromPoint = Boolean(lastSeg && !lastSeg.handleOut.isZero());
 
     return this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint,
       isShift,
-      excludeEntity: activePath,
-      disableFromPoint
+      excludeEntity: activePath
     });
   }
 

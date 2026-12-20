@@ -165,10 +165,21 @@ export class DocumentPersistenceService {
 
   _refreshAppAfterLoad() {
     const paperInst = this.runtime?.paper || this.cadService?.paper;
+    this.runtime?.viewportManager?.drawGrid?.(true);
     this.runtime?.selectionRenderer?.updateEntitiesStroke?.();
     this.runtime?.selectionRenderer?.renderBezierHandles?.();
     paperInst?.view?.update?.();
     this.runtime?.uiManager?.updateUndoRedoUI?.();
+    this.runtime?.uiManager?.syncOsnapUI?.(
+      Boolean(this.cadService?.isSnapMasterEnabled),
+      this.cadService?.snapFilters
+    );
+    this.runtime?.uiManager?.syncGridButtonState?.(
+      Boolean(this.runtime?.viewportManager?.isGridVisible ?? this.runtime?.isGridVisible)
+    );
+    this.runtime?.uiManager?.syncOrthoButtonState?.(
+      Boolean(this.cadService?.isOrthoEnabled)
+    );
     this.onDocumentLoaded?.();
   }
 

@@ -83,13 +83,11 @@ export class SplineTool extends BaseTool {
   _resolveNextPoint(rawPoint, isShift) {
     const activePath = this.runtime.activePath;
     const fromPoint = activePath?.lastSegment ? activePath.lastSegment.point : null;
-    const disableFromPoint = Boolean(activePath && activePath.segments.length >= 2);
 
     return this.runtime.resolveConstrainedPoint(rawPoint, {
       fromPoint,
       isShift,
-      excludeEntity: activePath,
-      disableFromPoint
+      excludeEntity: activePath
     });
   }
 
