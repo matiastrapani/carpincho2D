@@ -3,7 +3,7 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { PolyCurveExplodeEngine } from '../../services/engines/curves/PolyCurveExplodeEngine.js';
 import { ExplodeEntitiesCommand } from '../../services/commands/cadCommands.js';
 import { MODIFY_CATALOG } from '../../config/catalog/modifyCatalog.js';

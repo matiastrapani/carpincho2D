@@ -49,7 +49,8 @@ export function collectSelfTJunctions(targetPath, rawCuts, tol) {
 
           const subTime = loc.time ?? loc.parameter;
           const origTime = tStart + subTime * (tEnd - tStart);
-          const pathOffset = curveStartOffset + curve.getOffsetAt(origTime);
+          const localOffset = origTime > 0 ? (curve.getPart(0, origTime)?.length ?? 0) : 0;
+          const pathOffset = curveStartOffset + localOffset;
           if (Math.abs(pathOffset - selfOffset) <= minSep) return;
 
           rawCuts.push({ offset: pathOffset, point: pt.clone(), boundary: targetPath });

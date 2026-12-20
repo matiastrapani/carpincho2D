@@ -3,7 +3,7 @@
  */
 
 import { BaseTransformTool } from './BaseTransformTool.js';
-import { SegmentChainCloner } from './SegmentChainCloner.js';
+import { SegmentChainCloner } from './helpers/SegmentChainCloner.js';
 import { CopyEntitiesCommand } from '../../services/commands/BatchTransformCommands.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';

@@ -341,6 +341,99 @@ export function findClosestBSplineParam(controlPoints, targetPt, { closed = fals
 }
 
 /**
+ * Refina un parámetro u ∈ [0, 1] alrededor de uGuess hacia targetPt sin saltar
+ * a otra rama en curvas autointersectadas.
+ */
+export function refineBSplineParamNearGuess(
+  controlPoints,
+  targetPt,
+  uGuess,
+  { closed = false, knots = null, halfWindow = 0.05 } = {}
+) {
+  const n = controlPoints?.length || 0;
+  if (n < 2 || !targetPt || !Number.isFinite(uGuess)) return uGuess;
+
+  if (closed && n >= 3) {
+    const beziers = convertBSplineToCubicBeziers(controlPoints, { closed: true });
+    const total = beziers.length;
+    if (total === 0) return uGuess;
+
+    const evalBez = (b, t) => {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * mt * b.p0.x + 3 * mt * mt * t * b.p1.x + 3 * mt * t * t * b.p2.x + t * t * t * b.p3.x,
+        y: mt * mt * mt * b.p0.y + 3 * mt * mt * t * b.p1.y + 3 * mt * t * t * b.p2.y + t * t * t * b.p3.y
+      };
+    };
+
+    const sGuess = uGuess * total;
+    const windowS = halfWindow * total;
+    const localSteps = 32;
+    let bestS = sGuess;
+    let bestDistSq = Infinity;
+
+    for (let i = 0; i <= localSteps; i += 1) {
+      const s = (sGuess - windowS) + (windowS * 2) * (i / localSteps);
+      const ws = ((s % total) + total) % total;
+      const pt = evalBez(beziers[Math.floor(ws) % total], ws - Math.floor(ws));
+      const d2 = (pt.x - targetPt.x) ** 2 + (pt.y - targetPt.y) ** 2;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestS = s;
+      }
+    }
+
+    const stepS = (windowS * 2) / localSteps;
+    let left = bestS - stepS;
+    let right = bestS + stepS;
+    for (let iter = 0; iter < 30; iter += 1) {
+      const m1 = left + (right - left) / 3;
+      const m2 = right - (right - left) / 3;
+      const wm1 = ((m1 % total) + total) % total;
+      const wm2 = ((m2 % total) + total) % total;
+      const p1 = evalBez(beziers[Math.floor(wm1) % total], wm1 - Math.floor(wm1));
+      const p2 = evalBez(beziers[Math.floor(wm2) % total], wm2 - Math.floor(wm2));
+      const d1 = (p1.x - targetPt.x) ** 2 + (p1.y - targetPt.y) ** 2;
+      const d2 = (p2.x - targetPt.x) ** 2 + (p2.y - targetPt.y) ** 2;
+      if (d1 < d2) right = m2;
+      else left = m1;
+    }
+    const finalS = (((left + right) * 0.5) % total + total) % total;
+    return finalS / total;
+  }
+
+  const lo0 = Math.max(0, uGuess - halfWindow);
+  const hi0 = Math.min(1, uGuess + halfWindow);
+  const localSteps = 32;
+  let bestU = Math.max(lo0, Math.min(hi0, uGuess));
+  let bestDistSq = Infinity;
+
+  for (let i = 0; i <= localSteps; i += 1) {
+    const u = lo0 + (hi0 - lo0) * (i / localSteps);
+    const pt = evaluateBSpline(controlPoints, u, { knots });
+    const d2 = (pt.x - targetPt.x) ** 2 + (pt.y - targetPt.y) ** 2;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestU = u;
+    }
+  }
+
+  let left = Math.max(lo0, bestU - (hi0 - lo0) / localSteps);
+  let right = Math.min(hi0, bestU + (hi0 - lo0) / localSteps);
+  for (let iter = 0; iter < 30; iter += 1) {
+    const m1 = left + (right - left) / 3;
+    const m2 = right - (right - left) / 3;
+    const p1 = evaluateBSpline(controlPoints, m1, { knots });
+    const p2 = evaluateBSpline(controlPoints, m2, { knots });
+    const d1 = (p1.x - targetPt.x) ** 2 + (p1.y - targetPt.y) ** 2;
+    const d2 = (p2.x - targetPt.x) ** 2 + (p2.y - targetPt.y) ** 2;
+    if (d1 < d2) right = m2;
+    else left = m1;
+  }
+  return (left + right) * 0.5;
+}
+
+/**
  * Estima el parámetro u ∈ [0, 1] correspondiente a una fracción de longitud de arco
  * en una B-Spline abierta clamped uniform.
  */

@@ -478,7 +478,6 @@ export class SelectionManager {
     const newlyAdded = [];
     editableTargets.forEach((target) => {
       const paperItem = this._resolvePaperItem(target);
-      if (paperItem?.data && this.service) paperItem.data.service = this.service;
       const alreadyEditing = this.editingEntities.some((e) => this._resolvePaperItem(e) === paperItem);
       if (!alreadyEditing) {
         this.editingEntities.push(target);

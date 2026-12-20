@@ -2,7 +2,7 @@
  * services/renderers/ScaleGuideRenderer.js - Renderizado de guías radiales, HUD de factor y fantasmas de copia para escala
  */
 
-import { ScaleGeometryHelper } from '../../tools/transform/ScaleGeometryHelper.js';
+import { ScaleGeometryHelper } from '../../tools/transform/helpers/ScaleGeometryHelper.js';
 
 export class ScaleGuideRenderer {
   constructor({ runtime, getHudLayer, resolvePreviewStyle, syncLineGuide }) {

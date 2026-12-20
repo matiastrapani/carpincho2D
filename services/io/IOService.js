@@ -1,5 +1,5 @@
 /**
- * services/io/IOService.js - Exportación e Importación de archivos (CP2D, Imágenes y SVG)
+ * services/io/IOService.js - Exportación e Importación de archivos (C2D, Imágenes y SVG)
  */
 import { ImageEntity } from '../../entities/ImageEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
@@ -10,11 +10,14 @@ import { RectangleEntity } from '../../entities/RectangleEntity.js';
 import { LineEntity } from '../../entities/LineEntity.js';
 import { PolylineEntity } from '../../entities/PolylineEntity.js';
 import { BezierEntity } from '../../entities/BezierEntity.js';
+import { CompoundPathEntity } from '../../entities/CompoundPathEntity.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { SvgImportHelper } from './SvgImportHelper.js';
+import { saveBlobWithDialog } from './FileSaveHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { ConfirmModal } from '../../ui/components/ConfirmModal.js';
+import { DOCUMENT_EXTENSION } from '../persistence/DocumentSchema.js';
 
 export class IOService {
   constructor(cadService, cadRuntime) {
@@ -118,11 +121,11 @@ export class IOService {
     if (!file) return;
 
     const lowerName = String(file.name || '').toLowerCase();
-    const isCp2d = lowerName.endsWith('.cp2d');
+    const isC2d = lowerName.endsWith(DOCUMENT_EXTENSION);
     const isSvg = file.type === 'image/svg+xml' || lowerName.endsWith('.svg');
     const isRasterImage = !isSvg && file.type.startsWith('image/');
 
-    if (isCp2d && mode === 'auto') {
+    if (isC2d && mode === 'auto') {
       const persistence = this.runtime?.persistenceService;
       if (!persistence) {
         this._logImport(`Servicio de persistencia no disponible para abrir "${file.name}".`);
@@ -133,7 +136,7 @@ export class IOService {
         try {
           await persistence.openFromFile(file);
         } catch (err) {
-          console.error('[Persistence] Error al abrir .cp2d por drag & drop:', err);
+          console.error(`[Persistence] Error al abrir ${DOCUMENT_EXTENSION} por drag & drop:`, err);
           this._logImport(`No se pudo abrir "${file.name}": ${err.message}`);
         }
       };
@@ -142,7 +145,7 @@ export class IOService {
       if (hasWork) {
         ConfirmModal.open({
           title: 'Abrir dibujo',
-          message: '¿Abrir un archivo .cp2d? Se reemplazarán los cambios actuales.',
+          message: `¿Abrir un archivo ${DOCUMENT_EXTENSION}? Se reemplazarán los cambios actuales.`,
           confirmLabel: 'Abrir',
           cancelLabel: 'Cancelar',
           onConfirm: openPackage
@@ -155,7 +158,7 @@ export class IOService {
     }
 
     if (!isSvg && !isRasterImage) {
-      this._logImport(`Formato no soportado: "${file.name}". Use CP2D, SVG, PNG, JPG o WEBP.`);
+      this._logImport(`Formato no soportado: "${file.name}". Use C2D, SVG, PNG, JPG o WEBP.`);
       return;
     }
 
@@ -544,7 +547,7 @@ export class IOService {
             }
           }
 
-          // 3. Envolver Paths genéricos (ej. desde Figma) en entidades de dominio persistibles (.cp2d)
+          // 3. Envolver Paths genéricos (ej. desde Figma) en entidades de dominio persistibles (.c2d)
           if (targetEnt === ent && ent instanceof p.Path && Array.isArray(ent.segments) && ent.segments.length >= 2) {
             const hasHandles = SvgImportHelper.hasBezierHandles(ent);
             let domainObj = null;
@@ -579,6 +582,16 @@ export class IOService {
               ent.remove();
               targetEnt = domainObj.paperItem;
             }
+          }
+
+          if (targetEnt === ent && ent instanceof p.CompoundPath) {
+            const compoundDomain = new CompoundPathEntity(ent, {
+              paper: p,
+              layerManager,
+              layerId: activeLayerId
+            });
+            targetEnt = compoundDomain.paperItem;
+            baseLabel = 'Trazado compuesto';
           }
 
           if (targetEnt.data) delete targetEnt.data._nativeSvgShape;
@@ -758,9 +771,11 @@ export class IOService {
 
   // --- EXPORTACIÓN DE ARCHIVOS ---
 
-  async exportSVG(defaultFileName = 'dibujo_carpincho.svg') {
+  async exportSVG(defaultFileName = null) {
     const p = this._getPaper();
     if (!p.project) return;
+
+    const resolvedName = defaultFileName || this.runtime?.persistenceService?.documentName || 'Sin título';
 
     const svgString = SvgExportHelper.buildSVGString({
       paper: p,
@@ -769,7 +784,15 @@ export class IOService {
     });
 
     p.view?.update();
-    const result = await SvgExportHelper.saveSVGBlob(svgString, defaultFileName);
+    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const result = await saveBlobWithDialog(svgBlob, {
+      suggestedName: resolvedName,
+      extension: '.svg',
+      mimeType: 'image/svg+xml',
+      description: 'Gráfico vectorial SVG (.svg)',
+      modalTitle: 'Exportar SVG',
+      confirmLabel: 'Exportar'
+    });
     if (!result.saved) return;
 
     const hasSelection = (this.service?.selectionManager?.selectedEntities?.length || 0) > 0;

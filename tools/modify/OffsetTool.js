@@ -4,7 +4,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { OffsetCommand } from '../../services/commands/cadCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
@@ -192,20 +192,35 @@ export class OffsetTool extends BaseTool {
     const hudLayer = this.getHudLayer();
     const style = this._resolveEntityPreviewStyle(this.targetEntity);
     const p = this.paper;
+    const isMulti = Array.isArray(solution.previewPaths) && solution.previewPaths.length > 1;
 
-    if (!this.previewPath) {
-      this.previewPath = new p.Path({
-        guide: true,
-        data: { isAuxiliary: true },
-        insert: false
-      });
+    const needsRecreate = !this.previewPath ||
+      (isMulti && !(this.previewPath instanceof p.CompoundPath)) ||
+      (!isMulti && this.previewPath instanceof p.CompoundPath);
+
+    if (needsRecreate) {
+      if (this.previewPath) this.previewPath.remove();
+      this.previewPath = isMulti
+        ? new p.CompoundPath({ guide: true, data: { isAuxiliary: true }, insert: false })
+        : new p.Path({ guide: true, data: { isAuxiliary: true }, insert: false });
     }
     if (this.previewPath.parent !== hudLayer) {
       hudLayer.addChild(this.previewPath);
     }
 
-    this.previewPath.closed = Boolean(solution.closed);
-    this.previewPath.segments = solution.previewSegments.map((s) => s.clone());
+    if (isMulti) {
+      this.previewPath.removeChildren();
+      solution.previewPaths.forEach((sub) => {
+        this.previewPath.addChild(new p.Path({
+          segments: sub.segments.map((s) => s.clone()),
+          closed: Boolean(sub.closed),
+          insert: false
+        }));
+      });
+    } else {
+      this.previewPath.closed = Boolean(solution.closed);
+      this.previewPath.segments = solution.previewSegments.map((s) => s.clone());
+    }
     this.previewPath.visible = true;
     this.previewPath.strokeColor = style.color;
     this.previewPath.strokeWidth = style.strokeWidth;
@@ -225,20 +240,34 @@ export class OffsetTool extends BaseTool {
 
     const hudLayer = this.getHudLayer();
     const p = this.paper;
+    const isMulti = Array.isArray(lastSolution.previewPaths) && lastSolution.previewPaths.length > 1;
+    const needsRecreate = !this.lastPreviewPath ||
+      (isMulti && !(this.lastPreviewPath instanceof p.CompoundPath)) ||
+      (!isMulti && this.lastPreviewPath instanceof p.CompoundPath);
 
-    if (!this.lastPreviewPath) {
-      this.lastPreviewPath = new p.Path({
-        guide: true,
-        data: { isAuxiliary: true },
-        insert: false
-      });
+    if (needsRecreate) {
+      if (this.lastPreviewPath) this.lastPreviewPath.remove();
+      this.lastPreviewPath = isMulti
+        ? new p.CompoundPath({ guide: true, data: { isAuxiliary: true }, insert: false })
+        : new p.Path({ guide: true, data: { isAuxiliary: true }, insert: false });
     }
     if (this.lastPreviewPath.parent !== hudLayer) {
       hudLayer.addChild(this.lastPreviewPath);
     }
 
-    this.lastPreviewPath.closed = Boolean(lastSolution.closed);
-    this.lastPreviewPath.segments = lastSolution.previewSegments.map((s) => s.clone());
+    if (isMulti) {
+      this.lastPreviewPath.removeChildren();
+      lastSolution.previewPaths.forEach((sub) => {
+        this.lastPreviewPath.addChild(new p.Path({
+          segments: sub.segments.map((s) => s.clone()),
+          closed: Boolean(sub.closed),
+          insert: false
+        }));
+      });
+    } else {
+      this.lastPreviewPath.closed = Boolean(lastSolution.closed);
+      this.lastPreviewPath.segments = lastSolution.previewSegments.map((s) => s.clone());
+    }
     this.lastPreviewPath.visible = true;
     this.lastPreviewPath.strokeColor = baseStyle.color;
     this.lastPreviewPath.strokeWidth = baseStyle.strokeWidth;

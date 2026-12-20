@@ -3,8 +3,8 @@
  */
 
 import { BaseTransformTool, hasExceededDragHold } from './BaseTransformTool.js';
-import { MixedDragSession } from '../select/MixedDragSession.js';
-import { MoveSubElementSession } from './MoveSubElementSession.js';
+import { MixedDragSession } from '../select/helpers/MixedDragSession.js';
+import { MoveSubElementSession } from './helpers/MoveSubElementSession.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 

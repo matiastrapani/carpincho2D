@@ -4,7 +4,7 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { EntityVisibilityLockCommand } from '../../services/commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 

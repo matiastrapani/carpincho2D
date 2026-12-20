@@ -12,6 +12,7 @@ import { ArcEntity } from '../../../entities/ArcEntity.js';
 import { RectangleEntity } from '../../../entities/RectangleEntity.js';
 import { PolylineEntity } from '../../../entities/PolylineEntity.js';
 import { BezierEntity } from '../../../entities/BezierEntity.js';
+import { PolyCurveEntity } from '../../../entities/PolyCurveEntity.js';
 import { CornerFilletHelper } from '../../../entities/geometry/CornerFilletHelper.js';
 
 const EPSILON = 1e-6;
@@ -60,6 +61,46 @@ function intersectInfiniteLines(PointCtor, p1, d1, p2, d2) {
   const diff = p2.subtract(p1);
   const t = (diff.x * d2.y - diff.y * d2.x) / cross;
   return new PointCtor(p1.x + d1.x * t, p1.y + d1.y * t);
+}
+
+function intersectInfiniteLineWithCircle(PointCtor, linePt, lineDir, center, radius) {
+  const oc = linePt.subtract(center);
+  const b = oc.dot(lineDir);
+  const c = oc.dot(oc) - radius * radius;
+  const disc = b * b - c;
+  if (disc < -EPSILON) return [];
+
+  const sqrtDisc = Math.sqrt(Math.max(0, disc));
+  const t1 = -b - sqrtDisc;
+  const p1 = new PointCtor(linePt.x + lineDir.x * t1, linePt.y + lineDir.y * t1);
+  if (sqrtDisc <= EPSILON) return [p1];
+
+  const t2 = -b + sqrtDisc;
+  const p2 = new PointCtor(linePt.x + lineDir.x * t2, linePt.y + lineDir.y * t2);
+  return [p1, p2];
+}
+
+function intersectCircles(PointCtor, c1, r1, c2, r2) {
+  const dx = c2.x - c1.x;
+  const dy = c2.y - c1.y;
+  const d = Math.hypot(dx, dy);
+  if (d < EPSILON || d > r1 + r2 + EPSILON || d < Math.abs(r1 - r2) - EPSILON) {
+    return [];
+  }
+
+  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const hSq = Math.max(0, r1 * r1 - a * a);
+  const h = Math.sqrt(hSq);
+
+  const xm = c1.x + (a * dx) / d;
+  const ym = c1.y + (a * dy) / d;
+  const px = (-dy * h) / d;
+  const py = (dx * h) / d;
+
+  const p1 = new PointCtor(xm + px, ym + py);
+  if (h <= EPSILON) return [p1];
+  const p2 = new PointCtor(xm - px, ym - py);
+  return [p1, p2];
 }
 
 function solveLineOffset(paperInst, domainEntity, paperItem, distance, sidePoint, throughMode) {
@@ -223,6 +264,221 @@ function offsetPolygonVertices(paperInst, pts, closed, signedOffset, join = 'mit
   return resultPts;
 }
 
+function angleDegOf(center, pt) {
+  return ArcEntity.normalizeAngle((Math.atan2(pt.y - center.y, pt.x - center.x) * 180) / Math.PI);
+}
+
+function pickClosestPoint(pts, refPt) {
+  if (!pts || pts.length === 0) return null;
+  if (pts.length === 1 || !refPt) return pts[0];
+  return pts[1].getDistance(refPt) < pts[0].getDistance(refPt) ? pts[1] : pts[0];
+}
+
+function joinPrimitivePair(PointCtor, a, b) {
+  if (a.kind === 'line' && b.kind === 'line') {
+    return intersectInfiniteLines(PointCtor, a.p1, a.dir, b.p1, b.dir) || a.p2.clone();
+  }
+  if (a.kind === 'line' && b.kind === 'arc') {
+    const hits = intersectInfiniteLineWithCircle(PointCtor, a.p1, a.dir, b.center, b.radius);
+    return pickClosestPoint(hits, b.origFrom);
+  }
+  if (a.kind === 'arc' && b.kind === 'line') {
+    const hits = intersectInfiniteLineWithCircle(PointCtor, b.p1, b.dir, a.center, a.radius);
+    return pickClosestPoint(hits, a.origTo);
+  }
+  if (a.kind === 'arc' && b.kind === 'arc') {
+    const hits = intersectCircles(PointCtor, a.center, a.radius, b.center, b.radius);
+    const refMid = a.origMid.add(b.origMid).multiply(0.5);
+    return pickClosestPoint(hits, refMid);
+  }
+  return null;
+}
+
+function buildOffsetPolygonWithArcs(paperInst, pts, closed, signedOffset, join = 'miter') {
+  const n = pts.length;
+  const edgeCount = closed ? n : n - 1;
+  if (edgeCount < 1) return null;
+
+  const offsetEdges = [];
+  for (let i = 0; i < edgeCount; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const vec = b.subtract(a);
+    const len = vec.length;
+    if (len < EPSILON) continue;
+    const dir = vec.divide(len);
+    const normal = new paperInst.Point(-dir.y, dir.x).multiply(signedOffset);
+    offsetEdges.push({
+      p1: a.add(normal),
+      p2: b.add(normal),
+      dir,
+      origCorner: b
+    });
+  }
+  if (offsetEdges.length < 1) return null;
+
+  const absOffset = Math.abs(signedOffset);
+  const primitives = [];
+  const cornerCount = closed ? offsetEdges.length : offsetEdges.length - 1;
+
+  // 1. Construir la secuencia completa de primitivas (line y arc)
+  for (let i = 0; i < offsetEdges.length; i++) {
+    const e = offsetEdges[i];
+    primitives.push({
+      kind: 'line',
+      p1: e.p1.clone(),
+      p2: e.p2.clone(),
+      dir: e.dir.clone(),
+      startPt: e.p1.clone(),
+      endPt: e.p2.clone()
+    });
+
+    if (join === 'round' && i < cornerCount) {
+      const e2 = offsetEdges[(i + 1) % offsetEdges.length];
+      const cross = e.dir.x * e2.dir.y - e.dir.y * e2.dir.x;
+      const isOuterCorner = signedOffset > 0 ? cross < -EPSILON : cross > EPSILON;
+
+      if (isOuterCorner && e.p2.getDistance(e2.p1) > EPSILON) {
+        const center = e.origCorner.clone();
+        const v1 = e.p2.subtract(center).normalize();
+        const v2 = e2.p1.subtract(center).normalize();
+        let midDir = v1.add(v2);
+        if (midDir.length < EPSILON) midDir = e.dir;
+        const origMid = center.add(midDir.normalize().multiply(absOffset));
+        const meta = ArcEntity.circleFromThreePoints(e.p2, origMid, e2.p1, paperInst.Point);
+        if (meta) {
+          primitives.push({
+            kind: 'arc',
+            center,
+            radius: absOffset,
+            origFrom: e.p2.clone(),
+            origTo: e2.p1.clone(),
+            origMid,
+            origSweep: ArcEntity.computeSweep(meta.startAngle, meta.endAngle, meta.anticlockwise),
+            anticlockwise: meta.anticlockwise,
+            startPt: e.p2.clone(),
+            endPt: e2.p1.clone()
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Empalmar vecinos y podar de a una primitiva invertida/colapsada
+  const minPrims = closed ? 2 : 1;
+  while (primitives.length >= minPrims) {
+    const count = primitives.length;
+    const joinCount = closed ? count : count - 1;
+    let failedArcPairIdx = -1;
+
+    for (let i = 0; i < count; i++) {
+      const pr = primitives[i];
+      pr.startPt = pr.kind === 'line' ? pr.p1.clone() : pr.origFrom.clone();
+      pr.endPt = pr.kind === 'line' ? pr.p2.clone() : pr.origTo.clone();
+    }
+
+    for (let i = 0; i < joinCount; i++) {
+      const nextIdx = (i + 1) % count;
+      const a = primitives[i];
+      const b = primitives[nextIdx];
+      const pt = joinPrimitivePair(paperInst.Point, a, b);
+      if (!pt) {
+        if (a.kind === 'arc') failedArcPairIdx = i;
+        else if (b.kind === 'arc') failedArcPairIdx = nextIdx;
+        continue;
+      }
+      a.endPt = pt.clone();
+      b.startPt = pt.clone();
+    }
+
+    if (failedArcPairIdx !== -1) {
+      if (count - 1 < minPrims) return null;
+      primitives.splice(failedArcPairIdx, 1);
+      continue;
+    }
+
+    let worstIdx = -1;
+    let worstScore = 0;
+    for (let i = 0; i < count; i++) {
+      const pr = primitives[i];
+      if (pr.kind === 'line') {
+        const forwardLen = pr.endPt.subtract(pr.startPt).dot(pr.dir);
+        if (forwardLen <= EPSILON && (worstIdx === -1 || forwardLen < worstScore)) {
+          worstScore = forwardLen;
+          worstIdx = i;
+        }
+      } else {
+        const sAng = angleDegOf(pr.center, pr.startPt);
+        const eAng = angleDegOf(pr.center, pr.endPt);
+        const sweep = ArcEntity.computeSweep(sAng, eAng, pr.anticlockwise);
+        const collapsed = pr.startPt.getDistance(pr.endPt) <= EPSILON || sweep <= 0.01 || sweep > pr.origSweep + 1;
+        if (collapsed && (worstIdx === -1 || sweep < worstScore)) {
+          worstScore = sweep;
+          worstIdx = i;
+        }
+      }
+    }
+
+    if (worstIdx === -1) break;
+    if (count - 1 < minPrims) return null;
+    primitives.splice(worstIdx, 1);
+  }
+
+  // 3. Emitir únicamente primitivas sobrevivientes válidas
+  const subCurves = [];
+  let hasArc = false;
+
+  for (const pr of primitives) {
+    if (pr.kind === 'line') {
+      if (pr.endPt.subtract(pr.startPt).dot(pr.dir) > EPSILON) {
+        subCurves.push({
+          domainType: 'line',
+          segments: [
+            { point: pr.startPt.clone(), handleIn: null, handleOut: null },
+            { point: pr.endPt.clone(), handleIn: null, handleOut: null }
+          ],
+          params: {}
+        });
+      }
+    } else {
+      const startAngle = angleDegOf(pr.center, pr.startPt);
+      const endAngle = angleDegOf(pr.center, pr.endPt);
+      const midAngle = ArcEntity.computeMidAngle(startAngle, endAngle, pr.anticlockwise);
+      const through = ArcEntity._pointOnCircle(pr.center, pr.radius, midAngle, paperInst.Point);
+      const tempArc = new paperInst.Path.Arc({
+        from: pr.startPt.clone(),
+        through,
+        to: pr.endPt.clone(),
+        insert: false
+      });
+      const arcSegs = tempArc.segments.map((s) => ({
+        point: s.point.clone(),
+        handleIn: s.handleIn.clone(),
+        handleOut: s.handleOut.clone()
+      }));
+      tempArc.remove();
+
+      if (arcSegs.length >= 2) {
+        subCurves.push({
+          domainType: 'arc',
+          segments: arcSegs,
+          params: {
+            center: { x: pr.center.x, y: pr.center.y },
+            radius: pr.radius,
+            startAngle,
+            endAngle,
+            anticlockwise: pr.anticlockwise
+          }
+        });
+        hasArc = true;
+      }
+    }
+  }
+
+  if (subCurves.length === 0) return null;
+  return { subCurves, hasArc };
+}
+
 function solveRectOffset(paperInst, domainEntity, paperItem, distance, sidePoint, throughMode, options, isOrthogonal = true) {
   const corners = domainEntity.corners;
   if (!Array.isArray(corners) || corners.length !== 4) {
@@ -356,7 +612,45 @@ function solvePolygonOrRectOffset(paperInst, domainEntity, paperItem, distance, 
     }
   }
 
-  const offsetPts = offsetPolygonVertices(paperInst, rawPts, closed, sign * dist, options.join || 'miter');
+  const joinMode = options.join || 'miter';
+  const built = buildOffsetPolygonWithArcs(paperInst, rawPts, closed, sign * dist, joinMode);
+  if (!built) return { isValid: false, reason: 'invalidOffset' };
+
+  if (built.hasArc) {
+    const previewEntity = PolyCurveEntity.create(built.subCurves, {
+      paper: paperInst,
+      closed
+    });
+    if (!previewEntity?.paperItem) return { isValid: false, reason: 'invalidOffset' };
+
+    const previewSegments = previewEntity.paperItem.segments.map((s) => s.clone());
+    const previewClosed = Boolean(previewEntity.paperItem.closed);
+    const samplePts = previewEntity.paperItem.segments.map((s) => s.point);
+    previewEntity.paperItem.remove();
+
+    if (closed) {
+      const origAreaSign = Math.sign(computeSignedArea(rawPts));
+      const nextAreaSign = Math.sign(computeSignedArea(samplePts));
+      if (origAreaSign !== 0 && nextAreaSign !== origAreaSign) {
+        return { isValid: false, reason: 'invalidOffset' };
+      }
+    }
+
+    return {
+      isValid: true,
+      distance: dist,
+      anchorPoint: nearestPt || rawPts[0],
+      targetPoint: sidePoint || samplePts[0],
+      previewSegments,
+      closed: previewClosed,
+      descriptor: { kind: 'polycurve', subCurves: built.subCurves, closed: previewClosed }
+    };
+  }
+
+  const offsetPts = built.subCurves.map((sc) => sc.segments[0].point.clone());
+  if (!closed) {
+    offsetPts.push(built.subCurves[built.subCurves.length - 1].segments[1].point.clone());
+  }
   if (!offsetPts || offsetPts.length < (closed ? 3 : 2)) {
     return { isValid: false, reason: 'invalidOffset' };
   }
@@ -395,9 +689,10 @@ function solvePaperCurveOffset(paperInst, paperItem, distance, sidePoint, throug
   let sign = 1;
   if (sidePoint) {
     const joinOpt = options.join || 'miter';
+    const miterLimit = joinOpt === 'miter' ? 1e6 : 4;
     if (paperItem.closed) {
       const inside = paperItem.contains(sidePoint);
-      const probe = paperItem.offset(Math.min(dist, 0.5), { join: joinOpt, miterLimit: 4, insert: false });
+      const probe = paperItem.offset(Math.min(dist, 0.5), { join: joinOpt, miterLimit, insert: false });
       const probeInside = probe?.firstSegment ? paperItem.contains(probe.firstSegment.point) : false;
       probe?.remove?.();
       sign = inside === probeInside ? 1 : -1;
@@ -409,29 +704,79 @@ function solvePaperCurveOffset(paperInst, paperItem, distance, sidePoint, throug
     }
   }
 
+  const joinOpt = options.join || 'miter';
+  const miterLimit = joinOpt === 'miter' ? 1e6 : 4;
   const rawResult = paperItem.offset(sign * dist, {
-    join: options.join || 'miter',
-    miterLimit: 4,
+    join: joinOpt,
+    miterLimit,
     insert: false
   });
   if (!rawResult) return { isValid: false, reason: 'invalidOffset' };
 
-  const targetPath = Array.isArray(rawResult.children) && rawResult.children.length > 0
-    ? rawResult.children[0]
-    : rawResult;
-  const segs = targetPath?.segments || [];
-  if (segs.length < 2) {
+  const origAreaSign = paperItem.closed ? Math.sign(paperItem.area) : 0;
+  const isValidOffsetPath = (ch) => {
+    if (!ch || (ch.segments?.length || 0) < 2) return false;
+    // 1. Descartar lazos cerrados invertidos
+    if (paperItem.closed && ch.closed && origAreaSign !== 0) {
+      const childAreaSign = Math.sign(ch.area);
+      if (childAreaSign !== 0 && childAreaSign !== origAreaSign) return false;
+    }
+    // 2. Descartar tramos cuyo punto medio quede demasiado cerca del original (lazo interno)
+    if (Array.isArray(ch.curves) && ch.curves.length > 0) {
+      let validCurves = 0;
+      for (const curve of ch.curves) {
+        const mid = curve.getPointAtTime(0.5);
+        const near = paperItem.getNearestPoint(mid);
+        if (mid && near && mid.getDistance(near) >= dist * 0.85) {
+          validCurves++;
+        }
+      }
+      if (validCurves === 0) return false;
+    }
+    return true;
+  };
+
+  const rawPaths = Array.isArray(rawResult.children) && rawResult.children.length > 0
+    ? rawResult.children.filter((ch) => (ch?.segments?.length || 0) >= 2)
+    : ((rawResult?.segments?.length || 0) >= 2 ? [rawResult] : []);
+  const pathItems = rawPaths.filter(isValidOffsetPath);
+
+  if (pathItems.length === 0) {
     rawResult.remove?.();
     return { isValid: false, reason: 'invalidOffset' };
   }
 
-  const anchors = segs.map((s) => ({
+  const previewPaths = pathItems.map((pathItem) => ({
+    segments: pathItem.segments.map((s) => s.clone()),
+    closed: Boolean(pathItem.closed)
+  }));
+
+  const firstPath = pathItems[0];
+  const anchors = firstPath.segments.map((s) => ({
     point: s.point.clone(),
     handleIn: s.handleIn.clone(),
     handleOut: s.handleOut.clone()
   }));
-  const closed = Boolean(targetPath.closed);
-  const previewSegments = segs.map((s) => s.clone());
+  const closed = Boolean(firstPath.closed);
+  const previewSegments = previewPaths[0].segments;
+
+  const descriptor = pathItems.length === 1
+    ? { kind: 'bezier', anchors, closed }
+    : {
+        kind: 'polycurve',
+        closed: false,
+        subCurves: pathItems.map((pathItem) => ({
+          domainType: 'bezier',
+          closed: Boolean(pathItem.closed),
+          segments: pathItem.segments.map((s) => ({
+            point: s.point.clone(),
+            handleIn: s.handleIn.clone(),
+            handleOut: s.handleOut.clone()
+          })),
+          params: {}
+        }))
+      };
+
   rawResult.remove?.();
 
   return {
@@ -440,8 +785,9 @@ function solvePaperCurveOffset(paperInst, paperItem, distance, sidePoint, throug
     anchorPoint: nearestPt || paperItem.firstSegment.point.clone(),
     targetPoint: sidePoint || anchors[0].point.clone(),
     previewSegments,
+    previewPaths,
     closed,
-    descriptor: { kind: 'bezier', anchors, closed }
+    descriptor
   };
 }
 
@@ -519,6 +865,9 @@ export function instantiateOffsetEntity(paperInst, sourceEntityOrItem, descripto
   } else if (descriptor.kind === 'bezier') {
     createdDomain = BezierEntity.create(descriptor.anchors, { ...baseOpts, closed: descriptor.closed });
     baseLabel = 'Curva';
+  } else if (descriptor.kind === 'polycurve') {
+    createdDomain = PolyCurveEntity.create(descriptor.subCurves, { ...baseOpts, closed: descriptor.closed });
+    baseLabel = 'Policurva';
   }
 
   if (!createdDomain?.paperItem) return null;

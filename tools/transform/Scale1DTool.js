@@ -3,11 +3,11 @@
  */
 
 import { BaseTransformTool } from './BaseTransformTool.js';
-import { SegmentChainCloner } from './SegmentChainCloner.js';
-import { TransformSnapshotHelper } from './TransformSnapshotHelper.js';
+import { SegmentChainCloner } from './helpers/SegmentChainCloner.js';
+import { TransformSnapshotHelper } from './helpers/TransformSnapshotHelper.js';
 import { ScaleGuideRenderer } from '../../services/renderers/ScaleGuideRenderer.js';
-import { Scale1DGeometryHelper } from './Scale1DGeometryHelper.js';
-import { Scale1DCommitHelper } from './Scale1DCommitHelper.js';
+import { Scale1DGeometryHelper } from './helpers/Scale1DGeometryHelper.js';
+import { Scale1DCommitHelper } from './helpers/Scale1DCommitHelper.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 const MIN_REF_DIST = 1e-6;

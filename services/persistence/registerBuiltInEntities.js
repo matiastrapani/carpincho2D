@@ -16,8 +16,9 @@ import { SplineEntity } from '../../entities/SplineEntity.js';
 import { BezierEntity } from '../../entities/BezierEntity.js';
 import { BSplineEntity } from '../../entities/BSplineEntity.js';
 import { PolyCurveEntity } from '../../entities/PolyCurveEntity.js';
+import { CompoundPathEntity } from '../../entities/CompoundPathEntity.js';
 import { ImageEntity } from '../../entities/ImageEntity.js';
-import { defaultEntityRegistry } from './EntityRegistry.js';
+import { defaultEntityRegistry } from './PersistenceEntityRegistry.js';
 
 function toPoint(p, raw) {
   if (Array.isArray(raw) && raw[0] === 'Point' && Number.isFinite(raw[1]) && Number.isFinite(raw[2])) {
@@ -250,7 +251,7 @@ export function registerBuiltInEntities(registry = defaultEntityRegistry) {
       const entity = BSplineEntity.create(cps, {
         ...buildBaseOptions(entry, ctx),
         closed: Boolean(entry.closed ?? entry.data?.closed),
-        knots: Array.isArray(entry.data?.knots) ? entry.data.knots.slice() : null
+        knots: Array.isArray(entry.knots) ? entry.knots.slice() : null
       });
       return applyCommonState(entity, entry, ctx);
     }
@@ -278,6 +279,25 @@ export function registerBuiltInEntities(registry = defaultEntityRegistry) {
       };
       const entity = new PolyCurveEntity(path, buildBaseOptions(entry, ctx));
       return applyCommonState(entity, entry, ctx);
+    }
+  });
+
+  registry.register('compound_path', {
+    fromJSON(entry, ctx) {
+      const rawChildren = Array.isArray(entry.children) ? entry.children : [];
+      const children = rawChildren.map((ch) => ({
+        closed: Boolean(ch?.closed),
+        segments: (Array.isArray(ch?.segments) ? ch.segments : []).map((s) => ({
+          point: toPoint(ctx.paper, s?.point),
+          handleIn: toPoint(ctx.paper, s?.handleIn) || new ctx.paper.Point(0, 0),
+          handleOut: toPoint(ctx.paper, s?.handleOut) || new ctx.paper.Point(0, 0)
+        })).filter((s) => Boolean(s.point))
+      }));
+      const entity = CompoundPathEntity.create(children, {
+        ...buildBaseOptions(entry, ctx),
+        fillRule: entry.fillRule || 'nonzero'
+      });
+      return applyCommonState(entity, entry, ctx, { applyMatrix: true });
     }
   });
 

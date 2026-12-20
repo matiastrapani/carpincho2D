@@ -4,13 +4,15 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { ConnectCommand } from '../../services/commands/cadCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
 import { EllipticalArcEntity } from '../../entities/EllipticalArcEntity.js';
+import { CircleEntity } from '../../entities/CircleEntity.js';
+import { EllipseEntity } from '../../entities/EllipseEntity.js';
 import { resolveExtendPreviewStyle } from '../../services/engines/modify/ExtendMath.js';
 import {
   isClosedEntity,
@@ -176,11 +178,6 @@ export class ConnectTool extends BaseTool {
       return;
     }
 
-    if (item === this.firstTarget.item) {
-      this._abortWithError(logs.sameEntity);
-      return;
-    }
-
     if (isClosedEntity(this.firstTarget.item) && isClosedEntity(item)) {
       this._abortWithError(logs.bothClosed);
       return;
@@ -202,8 +199,29 @@ export class ConnectTool extends BaseTool {
     const nameA = domainEntity.name || item.name || 'Entidad 2';
     const firstName = this.firstTarget.entity?.name || this.firstTarget.item?.name || 'Entidad 1';
 
+    const hydratedMutations = (solution.mutations || []).map((m) => {
+      if (!m) return m;
+      const sourceEntity = BaseEntity.fromItem(m.entity) || m.entity;
+      const sourceItem = BaseEntity.toPaperItem(sourceEntity);
+      const baseOpts = {
+        paper: this.paper,
+        layerManager: this.runtime.layerManager,
+        layerId: sourceEntity?.layerId || sourceItem?.data?.layerId || DEFAULT_LAYER_ID,
+        name: sourceEntity?.name || sourceItem?.name
+      };
+      if (m.kind === 'arcToCircle' && m.center && Number.isFinite(m.radius)) {
+        const circleEntity = CircleEntity.create(m.center, m.radius, baseOpts);
+        return { ...m, circleEntity };
+      }
+      if (m.kind === 'ellipticalArcToEllipse' && m.center && Number.isFinite(m.radiusX) && Number.isFinite(m.radiusY)) {
+        const ellipseEntity = EllipseEntity.create(m.center, m.radiusX, m.radiusY, m.rotationAngle || 0, baseOpts);
+        return { ...m, ellipseEntity };
+      }
+      return m;
+    });
+
     this.clearPreviews();
-    const cmd = new ConnectCommand(this.service, solution.mutations);
+    const cmd = new ConnectCommand(this.service, hydratedMutations);
     this.service.executeCommand(cmd);
     this.firstTarget = null;
     this.runtime.hud.clear();
@@ -230,7 +248,7 @@ export class ConnectTool extends BaseTool {
     if ((mutation.kind === 'path' || mutation.kind === 'bspline') && Array.isArray(segsSource) && segsSource.length >= 2) {
       return new p.Path({
         segments: segsSource.map((s) => new p.Segment(s.point.clone(), s.handleIn.clone(), s.handleOut.clone())),
-        closed: false,
+        closed: Boolean(mutation.finalClosed),
         insert: false
       });
     }
@@ -248,6 +266,18 @@ export class ConnectTool extends BaseTool {
         p, center, radiusX, radiusY, rotationAngle, startAngle, endAngle, anticlockwise
       );
       return new p.Path({ segments: segs, closed: false, insert: false });
+    }
+    if (mutation.kind === 'arcToCircle' && mutation.center && Number.isFinite(mutation.radius)) {
+      return new p.Path.Circle({ center: mutation.center.clone(), radius: mutation.radius, insert: false });
+    }
+    if (mutation.kind === 'ellipticalArcToEllipse' && mutation.center && Number.isFinite(mutation.radiusX) && Number.isFinite(mutation.radiusY)) {
+      const ell = new p.Path.Ellipse({
+        center: mutation.center.clone(),
+        radius: [mutation.radiusX, mutation.radiusY],
+        insert: false
+      });
+      if (mutation.rotationAngle) ell.rotate(mutation.rotationAngle, mutation.center);
+      return ell;
     }
     return null;
   }
@@ -287,7 +317,7 @@ export class ConnectTool extends BaseTool {
     if (!this.firstTarget || !candidateEntity || !rawPoint) return;
 
     const candItem = BaseEntity.toPaperItem(candidateEntity);
-    if (!candItem || candItem === this.firstTarget.item) return;
+    if (!candItem) return;
     if (isClosedEntity(this.firstTarget.item) && isClosedEntity(candItem)) return;
 
     const hitPoint = this._resolveHitPointOnEntity(candItem, rawPoint);

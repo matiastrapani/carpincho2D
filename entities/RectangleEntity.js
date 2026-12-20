@@ -71,6 +71,7 @@ export class RectangleEntity extends BaseEntity {
     this._initialRectState = null;
     this.hasCreatedInSession = false;
     this._selectedCorners = new Set();
+    this._service = null;
     this._editController = new RectangleEditController(this);
   }
 
@@ -261,13 +262,13 @@ export class RectangleEntity extends BaseEntity {
     });
     if (this.paperItem?.data) {
       this.paperItem.data._rectSelectedCornerIndices = this.selectedCorners;
-      if (service) this.paperItem.data.service = service;
     }
-    this._syncSelectedSegmentsWithService(service || this.paperItem?.data?.service || null);
+    if (service) this._service = service;
+    this._syncSelectedSegmentsWithService(service || this._service || null);
   }
 
   _syncSelectedSegmentsWithService(service = null) {
-    const targetService = service || this.paperItem?.data?.service || null;
+    const targetService = service || this._service || null;
     if (!targetService || !Array.isArray(targetService.selectedSegments) || !this.paperItem) return;
     const keptOtherSegs = targetService.selectedSegments.filter((s) => s && s.path && s.path !== this.paperItem);
     const mappedSegs = this.selectedCorners
@@ -281,7 +282,7 @@ export class RectangleEntity extends BaseEntity {
 
   _rebuildGeometry() {
     if (!this.paperItem) return;
-    const service = this.paperItem.data?.service || null;
+    const service = this._service || null;
     const prevSegs = Array.isArray(this.paperItem.segments) ? [...this.paperItem.segments] : [];
     const selectedCornerIndices = new Set(this._selectedCorners);
     if (Array.isArray(this.paperItem.data?._rectSelectedCornerIndices)) {

@@ -1,10 +1,12 @@
 /**
  * services/persistence/DocumentPersistenceService.js
- * Coordina guardado/apertura de paquetes .cp2d y autoguardado en IndexedDB.
+ * Coordina guardado/apertura de paquetes .c2d y autoguardado en IndexedDB.
  */
 
 import { serializeDocument, deserializeDocument } from './DocumentSerializer.js';
-import { packDocument, unpackDocument, downloadPackageBlob } from './PackageIO.js';
+import { packDocument, unpackDocument } from './PackageIO.js';
+import { DOCUMENT_EXTENSION } from './DocumentSchema.js';
+import { saveBlobWithDialog } from '../io/FileSaveHelper.js';
 import { defaultSessionStorage } from './SessionStorage.js';
 import { registerBuiltInEntities } from './registerBuiltInEntities.js';
 
@@ -43,7 +45,7 @@ export class DocumentPersistenceService {
   }
 
   set documentName(name) {
-    const cleaned = String(name || '').trim().replace(/\.cp2d$/i, '');
+    const cleaned = String(name || '').trim().replace(/\.c2d$/i, '');
     this._documentName = cleaned || 'Sin título';
   }
 
@@ -171,7 +173,7 @@ export class DocumentPersistenceService {
   }
 
   async saveToFile(fileName = null) {
-    const targetName = fileName ? String(fileName).replace(/\.cp2d$/i, '') : this._documentName;
+    const targetName = fileName ? String(fileName).replace(/\.c2d$/i, '') : this._documentName;
     const { assetBlobs, assetsMeta } = await this._collectAssetBlobs(this.cadService.entities);
     const doc = serializeDocument(this.cadService, {
       name: targetName,
@@ -179,11 +181,22 @@ export class DocumentPersistenceService {
     });
 
     const pkgBlob = await packDocument(doc, { assetBlobs });
-    downloadPackageBlob(pkgBlob, targetName);
-    this.documentName = targetName;
+    const saveResult = await saveBlobWithDialog(pkgBlob, {
+      suggestedName: targetName,
+      extension: DOCUMENT_EXTENSION,
+      mimeType: 'application/zip',
+      description: `Dibujo Carpincho2D (${DOCUMENT_EXTENSION})`,
+      modalTitle: 'Guardar dibujo'
+    });
+    if (!saveResult.saved) {
+      return { saved: false, document: doc, blob: pkgBlob };
+    }
 
-    this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] Guardado "${targetName}.cp2d".`, { grouped: false });
-    return { document: doc, blob: pkgBlob };
+    this.documentName = saveResult.baseName || targetName;
+    const actionLabel = saveResult.method === 'picker' ? 'Guardado' : 'Descargado';
+
+    this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] ${actionLabel} "${saveResult.fileName}".`, { grouped: false });
+    return { saved: true, document: doc, blob: pkgBlob, fileName: saveResult.fileName };
   }
 
   async openFromFile(file) {
@@ -199,7 +212,7 @@ export class DocumentPersistenceService {
         assetBlobs
       });
 
-      const fallbackName = file.name ? file.name.replace(/\.cp2d$/i, '') : 'Sin título';
+      const fallbackName = file.name ? file.name.replace(/\.c2d$/i, '') : 'Sin título';
       this.documentName = result.document?.metadata?.name || fallbackName;
       this._refreshAppAfterLoad();
 
@@ -211,7 +224,7 @@ export class DocumentPersistenceService {
         ? ` (${result.unknownCount} entidad(es) desconocida(s) preservada(s))`
         : '';
       this.runtime?.consoleManager?.logSystem?.(
-        `[ARCHIVO] Abierto "${this.documentName}.cp2d"${extra}.`,
+        `[ARCHIVO] Abierto "${this.documentName}${DOCUMENT_EXTENSION}"${extra}.`,
         { grouped: false }
       );
       return result;

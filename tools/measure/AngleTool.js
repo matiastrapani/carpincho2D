@@ -3,7 +3,7 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { CAD_THEME } from '../../config/cadTheme.js';
 

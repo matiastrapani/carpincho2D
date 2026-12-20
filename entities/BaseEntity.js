@@ -722,14 +722,36 @@ export class BaseEntity {
 
   _serializePlainData() {
     const raw = this.paperItem?.data || {};
+    const seen = new WeakSet();
+    const sanitize = (val) => {
+      if (val === null || val === undefined) return val;
+      const t = typeof val;
+      if (t === 'function' || t === 'symbol') return undefined;
+      if (t !== 'object') return val;
+      if (typeof Element !== 'undefined' && val instanceof Element) return undefined;
+      if (typeof Node !== 'undefined' && val instanceof Node) return undefined;
+      if (typeof val.x === 'number' && typeof val.y === 'number') {
+        return { x: val.x, y: val.y };
+      }
+      if (seen.has(val)) return undefined;
+      seen.add(val);
+      if (Array.isArray(val)) {
+        return val.map(sanitize).filter((v) => v !== undefined);
+      }
+      const out = {};
+      for (const [k, v] of Object.entries(val)) {
+        if (k === 'entity' || k === 'controller' || k === 'uid' || k === 'service') continue;
+        const clean = sanitize(v);
+        if (clean !== undefined) out[k] = clean;
+      }
+      return out;
+    };
+
     const plain = {};
     for (const [key, val] of Object.entries(raw)) {
-      if (key === 'entity' || key === 'controller' || key === 'uid') continue;
-      if (val && typeof val === 'object' && typeof val.x === 'number' && typeof val.y === 'number') {
-        plain[key] = { x: val.x, y: val.y };
-      } else if (typeof val !== 'function') {
-        plain[key] = val;
-      }
+      if (key === 'entity' || key === 'controller' || key === 'uid' || key === 'service') continue;
+      const clean = sanitize(val);
+      if (clean !== undefined) plain[key] = clean;
     }
     return plain;
   }

@@ -140,7 +140,7 @@ agregar radio en poligonos
 te cuento que faltan algunas cosas por corregir (bugs)
 y por desarrollar en la app, herramientas de creacion
 y algunas entidades.
-Bspline, puentes curvos,
+  [x] Bspline, puentes curvos,
 arcos parabolicos e hiperbolicos,
 poligonos,
 agrupar/desagrupar,
@@ -151,7 +151,7 @@ modo colaborativo, guardado de sesion y app
 offline para descargar. Más que nada que sepas
 por donde se va a desarrollar lo que falta
 
-falla el osnap en polycurvas
+  [x] falla el osnap en polycurvas
 edicion de bsplines, splines y beziers
 
 iconos pixel perfect
@@ -164,6 +164,6 @@ distribucion de elementos
   [x] osnap tangente e imagenes y rectas
 autosnap en bspline
 
-importacion y guardado falla svg
-falla en offset polylineas
-recuperar tras cerrar
+  [x] importacion y guardado falla svg
+  [x] falla en offset polylineas
+  [x] recuperar tras cerrar

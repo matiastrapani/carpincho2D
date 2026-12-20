@@ -4,6 +4,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
+import { PolylineEntity } from '../../entities/PolylineEntity.js';
 
 export class PolylineTool extends BaseTool {
   constructor(cadService, cadRuntime) {
@@ -288,7 +289,11 @@ export class PolylineTool extends BaseTool {
 
     if (path && path.segments && path.segments.length >= 2 && path.length >= 0.001) {
       if (closed) path.closed = true;
-      this.commitNewEntity(path, 'Polilínea');
+      const polylineEntity = new PolylineEntity(path, {
+        paper: this.paper,
+        layerManager: this.runtime.layerManager
+      });
+      this.commitNewEntity(polylineEntity.paperItem, 'Polilínea');
       const name = path.name || 'Polilínea';
       const vertexCount = path.segments.length;
       const totalLength = path.length.toFixed(2);

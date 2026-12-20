@@ -35,16 +35,16 @@ export function isBlendableEntity(entityOrItem) {
  * Extrae posición, tangente unitaria saliente (hacia afuera de la curva)
  * y segunda derivada (curvatura * normal) en el extremo más cercano a hitPoint.
  */
-export function extractEndpointKinematics(paperInst, item, hitPoint) {
-  if (!item || !hitPoint) return null;
+export function extractEndpointKinematics(paperInst, item, hitPoint, { forceIsStart = null } = {}) {
+  if (!item || (!hitPoint && typeof forceIsStart !== 'boolean')) return null;
 
   const p0 = item.firstSegment?.point;
   const p1 = item.lastSegment?.point;
   if (!p0 || !p1) return null;
 
-  const d0 = p0.getDistance(hitPoint);
-  const d1 = p1.getDistance(hitPoint);
-  const isStart = d0 <= d1;
+  const isStart = typeof forceIsStart === 'boolean'
+    ? forceIsStart
+    : (p0.getDistance(hitPoint) <= p1.getDistance(hitPoint));
   const endPt = isStart ? { x: p0.x, y: p0.y } : { x: p1.x, y: p1.y };
 
   // Caso 1: B-Spline nativa (exacta con De Boor)

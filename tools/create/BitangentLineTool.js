@@ -7,7 +7,7 @@ import { AddLineCommand } from '../../services/commands/cadCommands.js';
 import { TangentSolver } from '../../services/engines/osnap/TangentSolver.js';
 import { BitangentSolver } from '../../services/engines/osnap/BitangentSolver.js';
 import { ConstraintPreviewRenderer } from '../../services/renderers/ConstraintPreviewRenderer.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 const DISCRETE_OSNAP_TYPES = new Set([

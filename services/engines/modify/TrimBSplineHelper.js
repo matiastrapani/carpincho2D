@@ -4,7 +4,12 @@
  */
 
 import { BSplineEntity } from '../../../entities/BSplineEntity.js';
-import { findClosestBSplineParam, mapLengthRatioToBSplineParam, sliceBSpline } from '../curves/BSplineMath.js';
+import {
+  findClosestBSplineParam,
+  mapLengthRatioToBSplineParam,
+  refineBSplineParamNearGuess,
+  sliceBSpline
+} from '../curves/BSplineMath.js';
 import { isSubIntervalSelectedByBox } from './TrimPathSliceHelper.js';
 
 const MIN_SEG = 1e-5;
@@ -21,11 +26,18 @@ function buildSubBSpline(paperInst, controlPoints, uStart, uEnd, closed, knots =
 }
 
 function cutToU(controlPoints, closed, knots, cut, totalLen) {
+  if (Number.isFinite(cut?.offset) && totalLen > 1e-9) {
+    const ratio = Math.max(0, Math.min(1, cut.offset / totalLen));
+    const uGuess = mapLengthRatioToBSplineParam(controlPoints, ratio, { closed, knots });
+    if (cut?.point) {
+      return refineBSplineParamNearGuess(controlPoints, cut.point, uGuess, { closed, knots });
+    }
+    return uGuess;
+  }
   if (cut?.point) {
     return findClosestBSplineParam(controlPoints, cut.point, { closed, knots });
   }
-  if (totalLen <= 1e-9) return 0;
-  return mapLengthRatioToBSplineParam(controlPoints, (cut?.offset || 0) / totalLen, { closed, knots });
+  return 0;
 }
 
 export function extractBSplineTrimEntities(paperInst, targetPath, cuts, clickOffset) {

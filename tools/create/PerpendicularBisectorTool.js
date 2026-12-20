@@ -4,7 +4,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { AddLineCommand } from '../../services/commands/cadCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 const MIN_VEC_LENGTH = 1e-6;

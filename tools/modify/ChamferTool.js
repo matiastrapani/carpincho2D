@@ -7,7 +7,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { ChamferCommand } from '../../services/commands/cadCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { isClosedEntity, isConnectableEntity } from '../../services/engines/modify/ConnectEngine.js';
@@ -16,8 +16,8 @@ import {
   computeChamferDistanceFromCursor,
   evaluateChamferSolution
 } from '../../services/engines/modify/ChamferEngine.js';
-import { ChamferPreviewController } from './ChamferPreviewController.js';
-import { ChamferStateManager } from './ChamferStateManager.js';
+import { ChamferPreviewController } from './helpers/ChamferPreviewController.js';
+import { ChamferStateManager } from './helpers/ChamferStateManager.js';
 
 export class ChamferTool extends BaseTool {
   constructor(cadService, cadRuntime) {

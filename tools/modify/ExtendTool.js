@@ -7,13 +7,13 @@
 import { BaseTool } from '../BaseTool.js';
 import { ExtendCommand } from '../../services/commands/cadCommands.js';
 import { applyPathSegmentsSnapshot } from '../../services/commands/EditCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { ArcEntity } from '../../entities/ArcEntity.js';
-import { ExtendPreviewController } from './ExtendPreviewController.js';
-import { ExtendBoundarySnapResolver } from './ExtendBoundarySnapResolver.js';
+import { ExtendPreviewController } from './helpers/ExtendPreviewController.js';
+import { ExtendBoundarySnapResolver } from './helpers/ExtendBoundarySnapResolver.js';
 import {
   computeExtendInfo,
   computeBezierExtensionSegment,

@@ -5,7 +5,7 @@
 import { BaseTool } from '../BaseTool.js';
 import { CircleTangentSolver } from '../../services/engines/tangent/CircleTangentSolver.js';
 import { TtrPreviewRenderer } from '../../services/renderers/TtrPreviewRenderer.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CircleTtrResolver } from './helpers/CircleTtrResolver.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';

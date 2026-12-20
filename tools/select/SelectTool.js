@@ -3,14 +3,14 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { HandleSelectionHandler } from './HandleSelectionHandler.js';
-import { BoxSelectHandler } from './BoxSelectHandler.js';
-import { ParametricGripHandler } from './ParametricGripHandler.js';
-import { SegmentEditHandler } from './SegmentEditHandler.js';
-import { SelectionMenuHandler } from './SelectionMenuHandler.js';
-import { SelectionDragHandler } from './SelectionDragHandler.js';
-import { EditModeMenuResolver } from './EditModeMenuResolver.js';
-import { SelectKeyHandler } from './SelectKeyHandler.js';
+import { HandleSelectionHandler } from './helpers/HandleSelectionHandler.js';
+import { BoxSelectHandler } from './helpers/BoxSelectHandler.js';
+import { ParametricGripHandler } from './helpers/ParametricGripHandler.js';
+import { SegmentEditHandler } from './helpers/SegmentEditHandler.js';
+import { SelectionMenuHandler } from './helpers/SelectionMenuHandler.js';
+import { SelectionDragHandler } from './helpers/SelectionDragHandler.js';
+import { EditModeMenuResolver } from './helpers/EditModeMenuResolver.js';
+import { SelectKeyHandler } from './helpers/SelectKeyHandler.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 
 export class SelectTool extends BaseTool {

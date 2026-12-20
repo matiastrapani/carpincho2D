@@ -10,7 +10,7 @@ import {
   normalizeDocumentEnvelope
 } from './DocumentSchema.js';
 import { migrateDocument } from './DocumentMigrations.js';
-import { defaultEntityRegistry } from './EntityRegistry.js';
+import { defaultEntityRegistry } from './PersistenceEntityRegistry.js';
 
 function resolveLayerManager(cadService) {
   const lm = cadService?.layerManager || cadService?.runtime?.layerManager || null;

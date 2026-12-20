@@ -3,9 +3,9 @@
  */
 
 import { BaseTransformTool } from './BaseTransformTool.js';
-import { SegmentChainCloner } from './SegmentChainCloner.js';
-import { TransformSnapshotHelper } from './TransformSnapshotHelper.js';
-import { RotateCommitHelper } from './RotateCommitHelper.js';
+import { SegmentChainCloner } from './helpers/SegmentChainCloner.js';
+import { TransformSnapshotHelper } from './helpers/TransformSnapshotHelper.js';
+import { RotateCommitHelper } from './helpers/RotateCommitHelper.js';
 import { RotationGuideRenderer } from '../../services/renderers/RotationGuideRenderer.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 

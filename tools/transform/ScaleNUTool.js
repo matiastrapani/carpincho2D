@@ -3,12 +3,12 @@
  */
 
 import { BaseTransformTool } from './BaseTransformTool.js';
-import { SegmentChainCloner } from './SegmentChainCloner.js';
-import { TransformSnapshotHelper } from './TransformSnapshotHelper.js';
+import { SegmentChainCloner } from './helpers/SegmentChainCloner.js';
+import { TransformSnapshotHelper } from './helpers/TransformSnapshotHelper.js';
 import { ScaleGuideRenderer } from '../../services/renderers/ScaleGuideRenderer.js';
-import { Scale1DGeometryHelper } from './Scale1DGeometryHelper.js';
-import { ScaleNUGeometryHelper } from './ScaleNUGeometryHelper.js';
-import { ScaleNUCommitHelper } from './ScaleNUCommitHelper.js';
+import { Scale1DGeometryHelper } from './helpers/Scale1DGeometryHelper.js';
+import { ScaleNUGeometryHelper } from './helpers/ScaleNUGeometryHelper.js';
+import { ScaleNUCommitHelper } from './helpers/ScaleNUCommitHelper.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 const MIN_AXIS_DIST = 1e-6;

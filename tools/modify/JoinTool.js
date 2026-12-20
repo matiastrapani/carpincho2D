@@ -4,7 +4,7 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { PolyCurveJoinEngine } from '../../services/engines/curves/PolyCurveJoinEngine.js';
 import { JoinEntitiesCommand } from '../../services/commands/cadCommands.js';
 import { MODIFY_CATALOG } from '../../config/catalog/modifyCatalog.js';

@@ -1,6 +1,6 @@
 /**
  * services/persistence/PackageIO.js
- * Lectura y escritura del paquete ZIP estándar (.cp2d) usando fflate.
+ * Lectura y escritura del paquete ZIP estándar (.c2d) usando fflate.
  */
 
 import { DOCUMENT_EXTENSION } from './DocumentSchema.js';
@@ -46,10 +46,11 @@ export async function computeAssetId(data) {
 }
 
 function sanitizeFileName(name = 'documento') {
+  const escapedExt = DOCUMENT_EXTENSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const base = String(name || 'documento')
     .trim()
     .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
-    .replace(/\.cp2d$/i, '');
+    .replace(new RegExp(`${escapedExt}$`, 'i'), '');
   return `${base || 'documento'}${DOCUMENT_EXTENSION}`;
 }
 
@@ -72,7 +73,7 @@ function unzipAsync(fflate, bytes) {
 }
 
 /**
- * Empaqueta document.json, preview.png opcional y el mapa de assets en un Blob .cp2d.
+ * Empaqueta document.json, preview.png opcional y el mapa de assets en un Blob .c2d.
  */
 export async function packDocument(documentData, {
   assetBlobs = new Map(),
@@ -108,7 +109,7 @@ export async function packDocument(documentData, {
 }
 
 /**
- * Desempaqueta un Blob/File/ArrayBuffer .cp2d en { document, assetBlobs, previewBlob }.
+ * Desempaqueta un Blob/File/ArrayBuffer .c2d en { document, assetBlobs, previewBlob }.
  */
 export async function unpackDocument(fileOrBlob, { zipLib = null } = {}) {
   const fflate = resolveFflate({ zipLib });
@@ -162,7 +163,7 @@ export async function unpackDocument(fileOrBlob, { zipLib = null } = {}) {
 }
 
 /**
- * Dispara la descarga local del paquete .cp2d en el navegador.
+ * Dispara la descarga local del paquete .c2d en el navegador.
  */
 export function downloadPackageBlob(blob, fileName = 'documento') {
   if (!(blob instanceof Blob)) {

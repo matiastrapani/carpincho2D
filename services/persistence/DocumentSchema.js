@@ -1,10 +1,10 @@
 /**
  * services/persistence/DocumentSchema.js
- * Definición del sobre versionado (schemaVersion: 1) para documentos .cp2d.
+ * Definición del sobre versionado (schemaVersion: 1) para documentos .c2d.
  */
 
-export const DOCUMENT_FORMAT = 'cp2d-document';
-export const DOCUMENT_EXTENSION = '.cp2d';
+export const DOCUMENT_FORMAT = 'c2d-document';
+export const DOCUMENT_EXTENSION = '.c2d';
 export const CURRENT_SCHEMA_VERSION = 1;
 
 export const DEFAULT_SNAP_FILTERS = Object.freeze({

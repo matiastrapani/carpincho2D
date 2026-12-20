@@ -335,9 +335,12 @@ export class ConnectCommand {
     const names = this.mutations
       .map((m) => m.entity?.name)
       .filter(Boolean);
-    const label = names.length >= 2
-      ? `Conectar ${names[0]} y ${names[1]}`
-      : 'Conectar entidades';
+    let label = 'Conectar entidades';
+    if (names.length >= 2) {
+      label = `Conectar ${names[0]} y ${names[1]}`;
+    } else if (names.length === 1) {
+      label = `Conectar ${names[0]}`;
+    }
     return { tag: 'CONECTAR', label, skipExecuteLog: true };
   }
 
@@ -348,7 +351,15 @@ export class ConnectCommand {
     for (let i = 0; i < this.mutations.length; i++) {
       const m = this.mutations[i];
       if (!m || m.kind === 'intact' || !m.entity) continue;
-      if (m.kind === 'arc') {
+      if (m.kind === 'arcToCircle' && m.circleEntity) {
+        this.service.removeEntity(m.entity, { dispose: false });
+        this.service.restoreEntity(m.circleEntity);
+        this.service?.runtime?.layerManager?.syncZOrder?.();
+      } else if (m.kind === 'ellipticalArcToEllipse' && m.ellipseEntity) {
+        this.service.removeEntity(m.entity, { dispose: false });
+        this.service.restoreEntity(m.ellipseEntity);
+        this.service?.runtime?.layerManager?.syncZOrder?.();
+      } else if (m.kind === 'arc') {
         m.entity.setArcParameters?.(m.finalArcState);
       } else if (m.kind === 'ellipticalArc') {
         m.entity.setEllipticalArcParameters?.(m.finalArcState);
@@ -361,6 +372,10 @@ export class ConnectCommand {
         }
       } else if (m.kind === 'path') {
         applyPathSegmentsSnapshot(paperInst, m.entity, m.finalSegments);
+        if (typeof m.finalClosed === 'boolean') {
+          const paperItem = BaseEntity.toPaperItem(m.entity);
+          if (paperItem) paperItem.closed = m.finalClosed;
+        }
       }
     }
 
@@ -375,7 +390,15 @@ export class ConnectCommand {
     for (let i = this.mutations.length - 1; i >= 0; i--) {
       const m = this.mutations[i];
       if (!m || m.kind === 'intact' || !m.entity) continue;
-      if (m.kind === 'arc') {
+      if (m.kind === 'arcToCircle' && m.circleEntity) {
+        this.service.removeEntity(m.circleEntity, { dispose: false });
+        this.service.restoreEntity(m.entity);
+        this.service?.runtime?.layerManager?.syncZOrder?.();
+      } else if (m.kind === 'ellipticalArcToEllipse' && m.ellipseEntity) {
+        this.service.removeEntity(m.ellipseEntity, { dispose: false });
+        this.service.restoreEntity(m.entity);
+        this.service?.runtime?.layerManager?.syncZOrder?.();
+      } else if (m.kind === 'arc') {
         m.entity.setArcParameters?.(m.initialArcState);
       } else if (m.kind === 'ellipticalArc') {
         m.entity.setEllipticalArcParameters?.(m.initialArcState);
@@ -388,6 +411,10 @@ export class ConnectCommand {
         }
       } else if (m.kind === 'path') {
         applyPathSegmentsSnapshot(paperInst, m.entity, m.initialSegments);
+        if (typeof m.initialClosed === 'boolean') {
+          const paperItem = BaseEntity.toPaperItem(m.entity);
+          if (paperItem) paperItem.closed = m.initialClosed;
+        }
       }
     }
 

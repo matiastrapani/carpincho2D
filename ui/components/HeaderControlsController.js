@@ -50,7 +50,7 @@ export class HeaderControlsController {
       });
     }
 
-    // 0.1. Botón Abrir Dibujo (.cp2d)
+    // 0.1. Botón Abrir Dibujo (.c2d)
     const btnOpen = document.getElementById('btnHeaderOpen');
     if (btnOpen) {
       btnOpen.addEventListener('click', (e) => {
@@ -61,7 +61,7 @@ export class HeaderControlsController {
         const pickAndOpen = () => {
           const input = document.createElement('input');
           input.type = 'file';
-          input.accept = '.cp2d,application/zip';
+          input.accept = '.c2d,application/zip';
           input.style.display = 'none';
           input.addEventListener('change', async () => {
             const file = input.files?.[0];
@@ -70,7 +70,7 @@ export class HeaderControlsController {
             try {
               await persistence.openFromFile(file);
             } catch (err) {
-              console.error('[Persistence] Error al abrir .cp2d:', err);
+              console.error('[Persistence] Error al abrir .c2d:', err);
               this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] No se pudo abrir el archivo: ${err.message}`, { grouped: false });
             }
           });
@@ -82,7 +82,7 @@ export class HeaderControlsController {
         if (hasWork) {
           ConfirmModal.open({
             title: 'Abrir dibujo',
-            message: '¿Abrir un archivo .cp2d? Se reemplazarán los cambios actuales.',
+            message: '¿Abrir un archivo .c2d? Se reemplazarán los cambios actuales.',
             confirmLabel: 'Abrir',
             cancelLabel: 'Cancelar',
             onConfirm: pickAndOpen
@@ -93,7 +93,7 @@ export class HeaderControlsController {
       });
     }
 
-    // 0.2. Botón Guardar Dibujo (.cp2d)
+    // 0.2. Botón Guardar Dibujo (.c2d)
     const btnSave = document.getElementById('btnHeaderSave');
     if (btnSave) {
       btnSave.addEventListener('click', async (e) => {
@@ -103,7 +103,7 @@ export class HeaderControlsController {
         try {
           await persistence.saveToFile();
         } catch (err) {
-          console.error('[Persistence] Error al guardar .cp2d:', err);
+          console.error('[Persistence] Error al guardar .c2d:', err);
           this.runtime?.consoleManager?.logSystem?.(`[ARCHIVO] No se pudo guardar el archivo: ${err.message}`, { grouped: false });
         }
       });
@@ -156,7 +156,7 @@ export class HeaderControlsController {
         e.preventDefault();
         const ioService = this.runtime?.ioService;
         if (ioService && typeof ioService.exportSVG === 'function') {
-          ioService.exportSVG('sketch.svg');
+          ioService.exportSVG();
         }
       });
     }

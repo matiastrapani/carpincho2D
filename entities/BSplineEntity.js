@@ -444,7 +444,8 @@ export class BSplineEntity extends BaseEntity {
       ...base,
       closed: this.closed,
       degree: BSplineEntity.DEGREE,
-      controlPoints: BSplineEntity._normalizePoints(this.paperItem?.data?.controlPoints || [])
+      controlPoints: BSplineEntity._normalizePoints(this.paperItem?.data?.controlPoints || []),
+      knots: Array.isArray(this.paperItem?.data?.knots) ? this.paperItem.data.knots.slice() : null
     };
   }
 }

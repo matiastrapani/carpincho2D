@@ -3,7 +3,7 @@
  */
 
 import { CAD_CATALOG, normalizeCommandKey } from '../../../config/cadCatalog.js';
-import { CommandSelectionHandler } from '../../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../../select/helpers/CommandSelectionHandler.js';
 import { DivideCommand } from '../../../services/commands/cadCommands.js';
 import { CommandInputParser } from '../../../services/input/CommandInputParser.js';
 import { DEFAULT_LAYER_ID } from '../../../config/cadConstants.js';

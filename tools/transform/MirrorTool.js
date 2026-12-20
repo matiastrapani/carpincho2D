@@ -3,10 +3,10 @@
  */
 
 import { BaseTransformTool } from './BaseTransformTool.js';
-import { SegmentChainCloner } from './SegmentChainCloner.js';
-import { TransformSnapshotHelper } from './TransformSnapshotHelper.js';
-import { MirrorGeometryHelper } from './MirrorGeometryHelper.js';
-import { MirrorCommitHelper } from './MirrorCommitHelper.js';
+import { SegmentChainCloner } from './helpers/SegmentChainCloner.js';
+import { TransformSnapshotHelper } from './helpers/TransformSnapshotHelper.js';
+import { MirrorGeometryHelper } from './helpers/MirrorGeometryHelper.js';
+import { MirrorCommitHelper } from './helpers/MirrorCommitHelper.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 
 export class MirrorTool extends BaseTransformTool {

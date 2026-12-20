@@ -3,18 +3,18 @@
  */
 
 import { BaseTool } from '../BaseTool.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { TrimEngine } from '../../services/engines/modify/TrimEngine.js';
-import { TrimPreviewController } from './TrimPreviewController.js';
+import { TrimPreviewController } from './helpers/TrimPreviewController.js';
 import {
   resolveTrimShiftExtendCandidate,
   executeTrimShiftExtend
-} from './TrimShiftExtendHelper.js';
-import { TrimPointSplitController } from './TrimPointSplitController.js';
-import { TrimStateManager } from './TrimStateManager.js';
+} from './helpers/TrimShiftExtendHelper.js';
+import { TrimPointSplitController } from './helpers/TrimPointSplitController.js';
+import { TrimStateManager } from './helpers/TrimStateManager.js';
 
 export class TrimTool extends BaseTool {
   constructor(cadService, cadRuntime, mode = 'trim') {

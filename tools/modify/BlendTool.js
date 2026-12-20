@@ -5,7 +5,7 @@
 
 import { BaseTool } from '../BaseTool.js';
 import { BlendCommand } from '../../services/commands/cadCommands.js';
-import { CommandSelectionHandler } from '../select/CommandSelectionHandler.js';
+import { CommandSelectionHandler } from '../select/helpers/CommandSelectionHandler.js';
 import { CAD_CATALOG } from '../../config/cadCatalog.js';
 import { BaseEntity } from '../../entities/BaseEntity.js';
 import { BSplineEntity } from '../../entities/BSplineEntity.js';
@@ -168,14 +168,11 @@ export class BlendTool extends BaseTool {
       return;
     }
 
-    if (item === this.firstTarget.item) {
-      this._abortWithError(logs.sameEntity);
-      return;
-    }
-
     this.secondTarget = { entity: domainEntity, item, hitPoint: rawClickPoint.clone() };
     this.hoveredCandidate = null;
-    this.service.selectEntity(domainEntity, true);
+    if (item !== this.firstTarget.item) {
+      this.service.selectEntity(domainEntity, true);
+    }
     this.runtime.selectionRenderer?.updateEntitiesStroke?.();
     this.refreshCursorMode();
     this._announceStep();
@@ -186,7 +183,13 @@ export class BlendTool extends BaseTool {
     const { logs } = CAD_CATALOG.tools.blend;
     if (!this.firstTarget || !this.secondTarget) return;
 
-    const endB = extractEndpointKinematics(this.paper, this.secondTarget.item, this.secondTarget.hitPoint);
+    const isSameEntity = this.secondTarget.item === this.firstTarget.item;
+    const endB = extractEndpointKinematics(
+      this.paper,
+      this.secondTarget.item,
+      this.secondTarget.hitPoint,
+      isSameEntity ? { forceIsStart: !this.firstTarget.kinematics.isStart } : undefined
+    );
     const blendData = computeBlendBSpline(this.firstTarget.kinematics, endB, {
       continuity: this.continuity,
       tension: this.tension
@@ -226,9 +229,15 @@ export class BlendTool extends BaseTool {
     this.clearPreviews();
     if (!this.firstTarget || !candidateEntity || !rawPoint) return;
     const candItem = BaseEntity.toPaperItem(candidateEntity);
-    if (!candItem || candItem === this.firstTarget.item) return;
+    if (!candItem) return;
 
-    const endB = extractEndpointKinematics(this.paper, candItem, rawPoint);
+    const isSameEntity = candItem === this.firstTarget.item;
+    const endB = extractEndpointKinematics(
+      this.paper,
+      candItem,
+      rawPoint,
+      isSameEntity ? { forceIsStart: !this.firstTarget.kinematics.isStart } : undefined
+    );
     const blendData = computeBlendBSpline(this.firstTarget.kinematics, endB, {
       continuity: this.continuity,
       tension: this.tension
