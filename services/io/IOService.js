@@ -11,13 +11,14 @@ import { LineEntity } from '../../entities/LineEntity.js';
 import { PolylineEntity } from '../../entities/PolylineEntity.js';
 import { BezierEntity } from '../../entities/BezierEntity.js';
 import { CompoundPathEntity } from '../../entities/CompoundPathEntity.js';
+import { PointEntity } from '../../entities/PointEntity.js';
 import { SvgExportHelper } from './SvgExportHelper.js';
 import { SvgImportHelper } from './SvgImportHelper.js';
 import { saveBlobWithDialog } from './FileSaveHelper.js';
 import { AddEntityCommand, ImportSVGCommand } from '../commands/cadCommands.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
 import { ConfirmModal } from '../../ui/components/ConfirmModal.js';
-import { DOCUMENT_EXTENSION } from '../persistence/DocumentSchema.js';
+import { DOCUMENT_EXTENSION, generateStableId } from '../persistence/DocumentSchema.js';
 
 export class IOService {
   constructor(cadService, cadRuntime) {
@@ -286,7 +287,11 @@ export class IOService {
     const commandTitle = source !== 'console' ? 'Importar SVG' : null;
     const fileLabel = fileName ? `"${fileName}"` : 'SVG';
 
-    const { sanitizedSvg, primitiveSpecsById } = SvgImportHelper.extractExactSvgPrimitivesMap(svgString);
+    const {
+      sanitizedSvg,
+      primitiveSpecsById,
+      groupMetaById = new Map()
+    } = SvgImportHelper.extractExactSvgPrimitivesMap(svgString);
 
     p.project.importSVG(sanitizedSvg, {
       expandShapes: true,
@@ -308,6 +313,7 @@ export class IOService {
         const fallbackLayerColor = activeCadLayer?.color || '#00e5ff';
 
         const importedEntities = [];
+        const importedGroupMap = new Map();
 
         const processVectorEntity = (ent) => {
           if (!ent || ent.clipMask) return;
@@ -321,6 +327,7 @@ export class IOService {
           let baseLabel = 'Curva';
           const nativeShape = ent.data?._nativeSvgShape || null;
           const exactSpec = ent.name && primitiveSpecsById.has(ent.name) ? primitiveSpecsById.get(ent.name) : null;
+          const groupMeta = ent.name && groupMetaById.has(ent.name) ? groupMetaById.get(ent.name) : null;
 
           const copyImportedStyles = (targetItem) => {
             targetItem.strokeColor = ent.strokeColor;
@@ -333,7 +340,20 @@ export class IOService {
           };
 
           // 1. Primitivas analíticas explícitas del SVG
-          if (exactSpec?.kind === 'circle' || nativeShape?.kind === 'circle') {
+          if (exactSpec?.kind === 'point') {
+            const center = ent.bounds ? ent.bounds.center.clone() : new p.Point(exactSpec.cx, exactSpec.cy);
+            const pointDomain = PointEntity.create(center, {
+              paper: p,
+              layerManager,
+              layerId: activeLayerId
+            });
+            if (pointDomain?.paperItem) {
+              copyImportedStyles(pointDomain.paperItem);
+              ent.remove();
+              targetEnt = pointDomain.paperItem;
+              baseLabel = 'Punto';
+            }
+          } else if (exactSpec?.kind === 'circle' || nativeShape?.kind === 'circle') {
             const center = ent.bounds ? ent.bounds.center.clone() : nativeShape.center;
             const radius = ent.bounds
               ? (ent.bounds.width + ent.bounds.height) * 0.25
@@ -652,6 +672,22 @@ export class IOService {
             return;
           }
           const domainEntity = cadService._resolveDomainEntity?.(targetEnt) || targetEnt;
+          if (groupMeta?.groupId) {
+            let mappedGroup = importedGroupMap.get(groupMeta.groupId);
+            if (!mappedGroup) {
+              mappedGroup = {
+                groupId: generateStableId('grp'),
+                groupName: groupMeta.groupName || 'Grupo'
+              };
+              importedGroupMap.set(groupMeta.groupId, mappedGroup);
+            }
+            targetEnt.data.groupId = mappedGroup.groupId;
+            targetEnt.data.groupName = mappedGroup.groupName;
+            if (domainEntity?.data && typeof domainEntity.data === 'object') {
+              domainEntity.data.groupId = mappedGroup.groupId;
+              domainEntity.data.groupName = mappedGroup.groupName;
+            }
+          }
           importedEntities.push(domainEntity);
         };
 

@@ -60,6 +60,16 @@ function applyCommonState(entity, entry, context, { applyMatrix = false } = {}) 
   if (entry.parentId !== undefined) {
     data.parentId = entry.parentId ?? null;
   }
+  const groupId = entry.groupId ?? entry.data?.groupId ?? null;
+  const groupName = entry.groupName ?? entry.data?.groupName ?? null;
+  if (groupId) {
+    data.groupId = String(groupId);
+    if (entity.data && typeof entity.data === 'object') entity.data.groupId = String(groupId);
+  }
+  if (groupName) {
+    data.groupName = String(groupName);
+    if (entity.data && typeof entity.data === 'object') entity.data.groupName = String(groupName);
+  }
 
   const isHidden = entry.visible === false || Boolean(entry.data?.isHidden);
   data.isHidden = isHidden;

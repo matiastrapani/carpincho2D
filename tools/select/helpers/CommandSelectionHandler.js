@@ -63,7 +63,9 @@ export class CommandSelectionHandler {
     if (!this._isLayerEditable(entity)) return false;
     if (!this.allowGrouped) {
       const paperItem = this._resolvePaperItem(entity);
-      if (paperItem?.data?.groupId || entity?.data?.groupId) return false;
+      const groupId = paperItem?.data?.groupId || entity?.data?.groupId || null;
+      const activeGroupId = this.service.selectionManager?.activeGroupId || null;
+      if (activeGroupId ? groupId !== activeGroupId : Boolean(groupId)) return false;
     }
     return this.entityFilterFn ? Boolean(this.entityFilterFn(entity)) : true;
   }

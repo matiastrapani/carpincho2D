@@ -61,7 +61,9 @@ export class TrimTool extends BaseTool {
   _isEntityInteractive(entity) {
     const item = this._resolvePaperItem(entity);
     if (!item || item.visible === false) return false;
-    if (item.data?.groupId || entity?.data?.groupId) return false;
+    const groupId = item.data?.groupId || entity?.data?.groupId || null;
+    const activeGroupId = this.service.selectionManager?.activeGroupId || null;
+    if (activeGroupId ? groupId !== activeGroupId : Boolean(groupId)) return false;
     if (typeof this.runtime.layerManager?.isEntityInteractive === 'function') {
       return this.runtime.layerManager.isEntityInteractive(item);
     }

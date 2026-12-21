@@ -515,20 +515,6 @@ export class CADService {
   }
 
   registerEntity(entity) {
-    const activeGroupId = this.activeGroupId;
-    if (activeGroupId && entity) {
-      const paperItem = BaseEntity.toPaperItem(entity);
-      const existingGroupId = paperItem?.data?.groupId || entity.data?.groupId;
-      if (!existingGroupId) {
-        if (entity.data && typeof entity.data === 'object') {
-          entity.data.groupId = activeGroupId;
-        }
-        if (paperItem) {
-          if (!paperItem.data) paperItem.data = {};
-          paperItem.data.groupId = activeGroupId;
-        }
-      }
-    }
     return this.entityRegistry.registerEntity(entity);
   }
 

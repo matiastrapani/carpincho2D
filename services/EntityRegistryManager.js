@@ -53,6 +53,25 @@ export class EntityRegistryManager {
     );
   }
 
+  _applyActiveGroupIfMissing(domainEntity, paperItem) {
+    const activeGroupId = this.service.activeGroupId;
+    if (!activeGroupId) return;
+
+    const existingGroupId = paperItem?.data?.groupId || domainEntity?.data?.groupId;
+    if (existingGroupId) return;
+
+    const activeGroupName = this.service.selectionManager?.getGroupName?.(activeGroupId) || null;
+    if (domainEntity?.data && typeof domainEntity.data === 'object') {
+      domainEntity.data.groupId = activeGroupId;
+      if (activeGroupName) domainEntity.data.groupName = activeGroupName;
+    }
+    if (paperItem) {
+      if (!paperItem.data) paperItem.data = {};
+      paperItem.data.groupId = activeGroupId;
+      if (activeGroupName) paperItem.data.groupName = activeGroupName;
+    }
+  }
+
   registerEntity(entity) {
     if (!entity) return false;
 
@@ -67,6 +86,8 @@ export class EntityRegistryManager {
 
     const domainEntity = this.resolveDomainEntity(entity);
     if (!domainEntity) return false;
+
+    this._applyActiveGroupIfMissing(domainEntity, paperItem);
 
     const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
     if (layerManager && !paperItem?.data?.layerId) {
@@ -119,6 +140,8 @@ export class EntityRegistryManager {
     const domainEntity = this.resolveDomainEntity(entity);
     if (!domainEntity) return false;
 
+    this._applyActiveGroupIfMissing(domainEntity, paperItem);
+
     const layerManager = this.service.layerManager || this.service.runtime?.layerManager || null;
     const effectiveLayerId = layerId
       || paperItem?.data?.layerId
@@ -147,6 +170,10 @@ export class EntityRegistryManager {
     const activeTool = runtime?.toolManager?.activeTool;
     if (activeTool && typeof activeTool.cancel === 'function') {
       activeTool.cancel();
+    }
+
+    if (service.activeGroupId && typeof service.exitGroupEditMode === 'function') {
+      service.exitGroupEditMode({ selectGroup: false });
     }
 
     service.selectionManager.deselectAllEditingEntities();

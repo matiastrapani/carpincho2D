@@ -4,11 +4,14 @@
 
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { DEFAULT_LAYER_ID } from '../../config/cadConstants.js';
+import { resolveEntityTypeLabel } from './PropertySingleView.js';
 
 export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer, getHexColor }) {
   const { defaultColor } = CAD_THEME.properties;
 
   const state = {
+    sharedTypeLabel: null,
+    allSameType: true,
     sharedLayerId: null,
     allSameLayer: true,
     sharedColor: null,
@@ -27,6 +30,15 @@ export function analyzeBatchSelection(selectedEntities, { getLayer, activeLayer,
 
   for (const ent of selectedEntities) {
     const paperItem = ent.paperItem || ent;
+    const isRaster = paperItem?.className === 'Raster' || Boolean(ent?.data?.isImageEntity || paperItem?.data?.isImageEntity);
+    const entTypeLabel = resolveEntityTypeLabel(ent, isRaster);
+
+    if (state.sharedTypeLabel === null) {
+      state.sharedTypeLabel = entTypeLabel;
+    } else if (state.sharedTypeLabel !== entTypeLabel) {
+      state.allSameType = false;
+    }
+
     const entLayerId = String(ent.data?.layerId ?? DEFAULT_LAYER_ID);
     if (state.sharedLayerId === null) {
       state.sharedLayerId = entLayerId;

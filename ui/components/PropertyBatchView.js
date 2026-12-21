@@ -6,6 +6,7 @@
 import { CAD_THEME } from '../../config/cadTheme.js';
 import { PropertyControls } from './PropertyControls.js';
 import { GroupEntitiesCommand, UngroupEntitiesCommand } from '../../services/commands/cadCommands.js';
+import { RenameGroupCommand } from '../../services/commands/GroupCommands.js';
 import { analyzeBatchSelection } from './BatchSelectionAnalyzer.js';
 import {
   buildLayerOptions,
@@ -89,8 +90,15 @@ export class PropertyBatchView {
       .filter(Boolean);
     const hasAnyGroup = groupIds.length > 0;
     const isSingleGroup = groupIds.length === selectedEntities.length && new Set(groupIds).size === 1;
-    const nameLabel = isSingleGroup ? 'Grupo' : 'Nombres';
-    const nameValue = isSingleGroup ? `Grupo (${selectedEntities.length} objetos)` : '-- Varios --';
+    const sharedGroupId = isSingleGroup ? groupIds[0] : null;
+    const groupName = sharedGroupId
+      ? (this.runtime?.service?.selectionManager?.getGroupName?.(sharedGroupId) || 'Grupo')
+      : '';
+    const typeValue = (isSingleGroup
+      ? 'Grupo'
+      : (s.allSameType && s.sharedTypeLabel ? s.sharedTypeLabel : '-- Varios --')).replace(/"/g, '&quot;');
+    const nameLabel = isSingleGroup ? 'Nombre' : 'Nombres';
+    const nameValue = (isSingleGroup ? groupName : '-- Varios --').replace(/"/g, '&quot;');
 
     const groupActionsHtml = `
       <div class="flex items-center gap-1.5 mt-3 pt-2 border-t border-[#27272a]/60">
@@ -107,8 +115,12 @@ export class PropertyBatchView {
     container.innerHTML = `
       <div class="pb-6">
         <div class="flex items-center justify-between gap-2 mb-1.5 w-full mt-2">
-          <span class="text-[11px] ${isSingleGroup ? 'text-purple-300 font-medium' : 'text-zinc-400'} w-[55px] shrink-0">${nameLabel}</span>
-          <input type="text" id="propBatchNameInput" value="${nameValue}" disabled class="w-full bg-[#121215] ${isSingleGroup ? 'text-purple-200' : 'text-zinc-500'} text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
+          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">Tipo</span>
+          <input type="text" id="propBatchTypeInput" value="${typeValue}" readonly disabled class="w-full bg-[#121215] text-zinc-500 text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0 cursor-not-allowed select-none">
+        </div>
+        <div class="flex items-center justify-between gap-2 mb-1.5 w-full">
+          <span class="text-[11px] text-zinc-400 w-[55px] shrink-0">${nameLabel}</span>
+          <input type="text" id="propBatchNameInput" value="${nameValue}" ${isSingleGroup ? `data-group-id="${sharedGroupId}"` : 'disabled'} class="w-full bg-[#121215] ${isSingleGroup ? 'text-zinc-200' : 'text-zinc-500 cursor-not-allowed select-none'} text-[11px] px-2 py-1 rounded outline-none border border-[#27272a]/30 flex-1 min-w-0">
         </div>
         ${renderLayerRow({ selectId: 'propBatchLayerSelect', layerOptions })}
         ${renderColorRow({
@@ -167,8 +179,30 @@ export class PropertyBatchView {
   _bindBatchGroupEvents(container, selectedEntities) {
     const btnGroup = container.querySelector('#btnPropGroup');
     const btnUngroup = container.querySelector('#btnPropUngroup');
+    const nameInput = container.querySelector('#propBatchNameInput');
     const cadService = this.runtime?.cadService || this.runtime?.service || null;
     if (!cadService) return;
+
+    if (nameInput && nameInput.dataset.groupId) {
+      const commitRename = () => {
+        const groupId = nameInput.dataset.groupId;
+        const nextName = nameInput.value.trim();
+        const currentName = cadService.selectionManager?.getGroupName?.(groupId) || 'Grupo';
+        if (!nextName) {
+          nameInput.value = currentName;
+          return;
+        }
+        if (nextName === currentName) return;
+        cadService.executeCommand(new RenameGroupCommand(cadService, groupId, nextName));
+      };
+      nameInput.addEventListener('change', commitRename);
+      nameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          nameInput.blur();
+        }
+      });
+    }
 
     btnGroup?.addEventListener('click', () => {
       if (selectedEntities.length < 2) return;

@@ -161,7 +161,11 @@ export class PropertyPanelUI {
 
       this.singleView.render(fieldsContainer, entity);
     } else {
-      if (badge) badge.textContent = `${count} seleccionados`;
+      const groupIds = this.selectedEntities
+        .map((ent) => ent?.data?.groupId || ent?.paperItem?.data?.groupId || null)
+        .filter(Boolean);
+      const isSingleGroup = groupIds.length === count && new Set(groupIds).size === 1;
+      if (badge) badge.textContent = isSingleGroup ? 'Grupo' : `${count} seleccionados`;
       this.batchView.render(fieldsContainer, this.selectedEntities);
     }
     PropertyControls.convertSelectsToCustom(fieldsContainer);

@@ -6,6 +6,7 @@
 import { CopyEntitiesCommand } from './commands/BatchTransformCommands.js';
 import { ImageGripHelper } from '../entities/ImageGripHelper.js';
 import { SvgExportHelper } from './io/SvgExportHelper.js';
+import { generateStableId } from './persistence/DocumentSchema.js';
 
 const CLIPBOARD_SVG_ATTR = 'data-carpincho-clipboard="1"';
 
@@ -113,6 +114,36 @@ export class EntityClipboardService {
     return String(rawName || 'Entidad').replace(/\s+\d+$/, '').trim() || 'Entidad';
   }
 
+  _isGroupNameTaken(candidateName) {
+    const needle = String(candidateName || '').trim().toLowerCase();
+    if (!needle) return false;
+    const entities = this.service?.entities || [];
+    return entities.some((ent) => {
+      const entPaper = ent?.paperItem || ent;
+      const existing = String(entPaper?.data?.groupName || ent?.data?.groupName || '').trim().toLowerCase();
+      return existing === needle;
+    });
+  }
+
+  _generateCopyGroupName(sourceGroupName) {
+    const clean = String(sourceGroupName || '').trim() || 'Grupo';
+    const copyStemMatch = clean.match(/^(.*?)\s+copia(?:\s+\d+)?$/i);
+    const baseRoot = (copyStemMatch ? copyStemMatch[1] : clean).trim() || 'Grupo';
+
+    const firstCandidate = `${baseRoot} copia`;
+    if (!this._isGroupNameTaken(firstCandidate)) {
+      return firstCandidate;
+    }
+
+    let counter = 2;
+    let candidate = `${baseRoot} copia ${counter}`;
+    while (this._isGroupNameTaken(candidate)) {
+      counter += 1;
+      candidate = `${baseRoot} copia ${counter}`;
+    }
+    return candidate;
+  }
+
   cloneEntityDetached(sourceEnt, newName = null) {
     const domain = this.service?._resolveDomainEntity?.(sourceEnt);
     const isDomainWrapper = Boolean(domain && domain.paperItem && typeof domain.clone === 'function');
@@ -161,6 +192,8 @@ export class EntityClipboardService {
       const paperItem = src?.paperItem || src;
       const rawName = src?.name || paperItem?.name || paperItem?.data?.name || 'Entidad';
       const layerId = paperItem?.data?.layerId || null;
+      const groupId = paperItem?.data?.groupId || src?.data?.groupId || null;
+      const groupName = paperItem?.data?.groupName || src?.data?.groupName || null;
       const template = this.cloneEntityDetached(src);
       if (!template) return;
       (template.paperItem || template)?.remove?.();
@@ -168,7 +201,9 @@ export class EntityClipboardService {
       entries.push({
         template,
         sourceName: String(rawName).trim() || 'Entidad',
-        layerId
+        layerId,
+        groupId,
+        groupName
       });
     });
 
@@ -237,8 +272,14 @@ export class EntityClipboardService {
         : false;
     };
 
+    const activeGroupId = this.service?.activeGroupId || null;
+    const activeGroupName = activeGroupId
+      ? (this.service?.selectionManager?.getGroupName?.(activeGroupId) || 'Grupo')
+      : null;
+    const pastedGroupMap = new Map();
+
     const pastedEntities = [];
-    this.items.forEach(({ template, sourceName, baseName, layerId }) => {
+    this.items.forEach(({ template, sourceName, baseName, layerId, groupId, groupName }) => {
       const originName = sourceName || baseName || 'Entidad';
       const nextName = this.generateCopyEntityName(originName);
       const cloned = this.cloneEntityDetached(template, nextName);
@@ -249,6 +290,44 @@ export class EntityClipboardService {
         if (!clonedPaper.data) clonedPaper.data = {};
         clonedPaper.data.layerId = hasLayer(layerId) ? layerId : activeLayerId;
       }
+
+      if (activeGroupId) {
+        if (cloned?.data && typeof cloned.data === 'object') {
+          cloned.data.groupId = activeGroupId;
+          cloned.data.groupName = activeGroupName;
+        }
+        if (clonedPaper?.data) {
+          clonedPaper.data.groupId = activeGroupId;
+          clonedPaper.data.groupName = activeGroupName;
+        }
+      } else if (groupId) {
+        let mapped = pastedGroupMap.get(groupId);
+        if (!mapped) {
+          mapped = {
+            groupId: generateStableId('grp'),
+            groupName: this._generateCopyGroupName(groupName || 'Grupo')
+          };
+          pastedGroupMap.set(groupId, mapped);
+        }
+        if (cloned?.data && typeof cloned.data === 'object') {
+          cloned.data.groupId = mapped.groupId;
+          cloned.data.groupName = mapped.groupName;
+        }
+        if (clonedPaper?.data) {
+          clonedPaper.data.groupId = mapped.groupId;
+          clonedPaper.data.groupName = mapped.groupName;
+        }
+      } else {
+        if (cloned?.data && typeof cloned.data === 'object') {
+          delete cloned.data.groupId;
+          delete cloned.data.groupName;
+        }
+        if (clonedPaper?.data) {
+          delete clonedPaper.data.groupId;
+          delete clonedPaper.data.groupName;
+        }
+      }
+
       pastedEntities.push(cloned);
     });
 

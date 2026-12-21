@@ -137,6 +137,19 @@ export class SelectionManager {
     return paperItem?.data?.groupId || target?.data?.groupId || null;
   }
 
+  getGroupName(groupId = this.activeGroupId) {
+    if (!groupId || !Array.isArray(this.service?.entities)) return 'Grupo';
+    for (let i = 0; i < this.service.entities.length; i++) {
+      const candidate = this._resolveEntity(this.service.entities[i]);
+      const cItem = this._resolvePaperItem(candidate);
+      const cGroupId = cItem?.data?.groupId || candidate?.data?.groupId || null;
+      if (cGroupId === groupId) {
+        return cItem?.data?.groupName || candidate?.data?.groupName || 'Grupo';
+      }
+    }
+    return 'Grupo';
+  }
+
   _expandWithGroupMembers(entityOrItem) {
     const target = this._resolveEntity(entityOrItem);
     const groupId = this.getEntityGroupId(target);
@@ -625,8 +638,9 @@ export class SelectionManager {
     this._refreshRender({ stroke: true, handles: true, updateView: true });
     this._notify();
 
+    const groupName = this.getGroupName(groupId);
     this._getRuntime()?.consoleManager?.logSystem(
-      '[GRUPO] Modo edición de grupo iniciado (Esc para salir).',
+      `[GRUPO] Editando ${groupName} (Esc para salir).`,
       { grouped: false }
     );
     return true;

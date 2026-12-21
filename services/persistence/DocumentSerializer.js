@@ -50,6 +50,18 @@ function serializeLayers(layerManager) {
   return layers;
 }
 
+function attachGroupMetadata(entry, entity) {
+  if (!entry || typeof entry !== 'object' || !entity) return entry;
+  const item = entity.paperItem || entity;
+  const groupId = item?.data?.groupId || entity?.data?.groupId || null;
+  const groupName = item?.data?.groupName || entity?.data?.groupName || null;
+  if (groupId) {
+    entry.groupId = String(groupId);
+    if (groupName) entry.groupName = String(groupName);
+  }
+  return entry;
+}
+
 function serializeEntities(cadService, registry, context) {
   const serialized = [];
   const entities = Array.isArray(cadService.entities) ? cadService.entities : [];
@@ -60,13 +72,13 @@ function serializeEntities(cadService, registry, context) {
 
     if (descriptor?.toJSON) {
       const entry = descriptor.toJSON(entity, context);
-      if (entry) serialized.push(entry);
+      if (entry) serialized.push(attachGroupMetadata(entry, entity));
       continue;
     }
 
     if (typeof entity.toJSON === 'function') {
       const entry = entity.toJSON();
-      if (entry) serialized.push(entry);
+      if (entry) serialized.push(attachGroupMetadata(entry, entity));
       continue;
     }
 

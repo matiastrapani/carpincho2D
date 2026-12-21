@@ -364,3 +364,51 @@
 #propertyFieldsContainer .border-b {
   border-bottom: none !important;
 }
+
+/* ==========================================================================
+   5. PÍLDORA FLOTANTE DE MODO EDICIÓN DE GRUPO
+   ========================================================================== */
+.group-edit-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  border-radius: 9999px;
+  background-color: var(--cad-bg-panel);
+  color: var(--cad-text-base);
+  box-shadow: 5px 5px 15px 0 rgba(0, 0, 0, 0.70) !important;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 0.75rem;
+  line-height: 1;
+  pointer-events: auto;
+}
+
+.group-edit-banner.hidden {
+  display: none;
+}
+
+.group-edit-banner-name {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.group-edit-banner-exit {
+  border: none;
+  border-radius: 9999px;
+  padding: 4px 9px;
+  background-color: var(--cad-bg-active-chip);
+  color: var(--cad-text-base);
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.group-edit-banner-exit:hover {
+  background-color: #3f3f46;
+  color: var(--cad-text-bright);
+}

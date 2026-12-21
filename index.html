@@ -55,6 +55,12 @@
       <div id="mainViewport" class="relative flex-1 min-h-0 w-full overflow-hidden">
         <canvas id="cadCanvas" class="tool-draw" tabindex="0"></canvas>
 
+        <!-- Píldora flotante de modo edición de grupo -->
+        <div id="groupEditBanner" class="group-edit-banner hidden" role="status" aria-live="polite">
+          <span id="groupEditBannerName" class="group-edit-banner-name">Grupo</span>
+          <button id="btnExitGroupEdit" type="button" class="group-edit-banner-exit tooltip-bottom-right" data-tooltip="Salir de modo edición">SALIR</button>
+        </div>
+
         <!-- Contenedor donde se inyecta la UI dinámicamente -->
         <div id="app-ui-container"></div>
       </div>

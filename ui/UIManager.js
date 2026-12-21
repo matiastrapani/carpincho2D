@@ -45,6 +45,7 @@ export class UIManager {
     this.sidebarLayoutController.init();
     this.bindImageImport();
     this.bindGroupButtons();
+    this.bindGroupEditBanner();
     this.headerControlsController.init();
   }
 
@@ -173,6 +174,42 @@ export class UIManager {
     }
   }
 
+  bindGroupEditBanner() {
+    const btnExit = document.getElementById('btnExitGroupEdit');
+    if (btnExit) {
+      this._onExitGroupEditClick = () => {
+        this.service?.exitGroupEditMode?.();
+        this.runtime?.consoleManager?.focusInput?.();
+      };
+      btnExit.addEventListener('click', this._onExitGroupEditClick);
+    }
+
+    if (this.service?.selectionManager?.subscribe) {
+      this._unsubscribeGroupEditBanner = this.service.selectionManager.subscribe(() => {
+        this.syncGroupEditBanner();
+      });
+    }
+    this.syncGroupEditBanner();
+  }
+
+  syncGroupEditBanner() {
+    const banner = document.getElementById('groupEditBanner');
+    const nameEl = document.getElementById('groupEditBannerName');
+    if (!banner) return;
+
+    const activeGroupId = this.service?.activeGroupId || null;
+    if (!activeGroupId) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    if (nameEl) {
+      const groupName = this.service.selectionManager?.getGroupName?.(activeGroupId) || 'Grupo';
+      nameEl.textContent = `Editando ${groupName}`;
+    }
+    banner.classList.remove('hidden');
+  }
+
   updateUndoRedoUI() {
     this.headerControlsController?.updateUndoRedoUI();
   }
@@ -195,6 +232,14 @@ export class UIManager {
     if (this._onUngroupClick) {
       document.getElementById('btnUngroup')?.removeEventListener('click', this._onUngroupClick);
       this._onUngroupClick = null;
+    }
+    if (this._onExitGroupEditClick) {
+      document.getElementById('btnExitGroupEdit')?.removeEventListener('click', this._onExitGroupEditClick);
+      this._onExitGroupEditClick = null;
+    }
+    if (typeof this._unsubscribeGroupEditBanner === 'function') {
+      this._unsubscribeGroupEditBanner();
+      this._unsubscribeGroupEditBanner = null;
     }
   }
 }

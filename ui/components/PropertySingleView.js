@@ -33,7 +33,7 @@ const ENTITY_TYPE_LABELS = {
   compound_path: 'Trazado compuesto'
 };
 
-function resolveEntityTypeLabel(entity, isRaster = false) {
+export function resolveEntityTypeLabel(entity, isRaster = false) {
   if (isRaster) return 'Imagen';
   const rawType = entity?.data?.entity?.type || entity?.type || '';
   const key = String(rawType).toLowerCase();

@@ -11,8 +11,8 @@ cotas
 modo colaborativo en linea
 app offline
 arcos conicos: parabola, hiperbola, triangulo de control, cuadrilatero de control
-entidad bspline y entidad spline
-edicion de splines
+  [x] entidad bspline y entidad spline
+  [x] edicion de splines
 booleanas
 rellenos hatchs y lineas punteadas
 bloques
@@ -176,4 +176,3 @@ autosnap en bspline
   [x] grilla falla al abrir
   reescribir al guardar?
   las herramientas de modificacion en grupos se pueden aplicar pero solo cuando esta en modo edicion de grupos
-  

@@ -82,6 +82,24 @@ export class SvgExportHelper {
     const data = ent?.data;
     const fmt = (val) => Number(Number(val).toFixed(precision));
 
+    if (data?.isPointEntity) {
+      const center = data.centerPt || ent.position;
+      if (!center || !Number.isFinite(center.x) || !Number.isFinite(center.y)) return null;
+      const rawR = (ent.bounds?.width || 0) * 0.5;
+      const r = rawR > 0 ? rawR : 3.5;
+      return {
+        tagName: 'circle',
+        attrs: {
+          cx: String(fmt(center.x)),
+          cy: String(fmt(center.y)),
+          r: String(fmt(r)),
+          fill: 'none',
+          'stroke-width': '1',
+          'data-entity-type': 'point'
+        }
+      };
+    }
+
     if (data?.isCircleEntity) {
       const center = data.centerPt || ent.position;
       const radius = Number(data.radius);
@@ -171,8 +189,38 @@ export class SvgExportHelper {
     };
   }
 
+  static _copyInheritedSvgStyles(el, stopAtEl) {
+    if (!el || !stopAtEl) return;
+    const inheritedAttrs = [
+      'fill',
+      'fill-opacity',
+      'fill-rule',
+      'stroke',
+      'stroke-opacity',
+      'stroke-width',
+      'stroke-linecap',
+      'stroke-linejoin',
+      'stroke-miterlimit',
+      'stroke-dasharray',
+      'stroke-dashoffset',
+      'opacity'
+    ];
+    let ancestor = el.parentNode;
+    while (ancestor && ancestor !== stopAtEl && ancestor.nodeType === 1) {
+      inheritedAttrs.forEach((attr) => {
+        if (!el.hasAttribute(attr) && ancestor.hasAttribute(attr)) {
+          el.setAttribute(attr, ancestor.getAttribute(attr));
+        }
+      });
+      ancestor = ancestor.parentNode;
+    }
+    if (!el.hasAttribute('fill')) {
+      el.setAttribute('fill', 'none');
+    }
+  }
+
   static _injectExactSvgPrimitives(svgString, replacements) {
-    if (!svgString || replacements.size === 0 || typeof DOMParser === 'undefined') {
+    if (!svgString || typeof DOMParser === 'undefined') {
       return svgString;
     }
 
@@ -180,32 +228,93 @@ export class SvgExportHelper {
     const doc = parser.parseFromString(svgString, 'image/svg+xml');
     if (doc.querySelector('parsererror')) return svgString;
 
-    replacements.forEach(({ spec, originalName }, markerId) => {
-      const el = doc.getElementById(markerId);
-      if (!el) return;
+    const svgRoot = doc.documentElement;
+    const groupedBuckets = new Map();
 
-      if (spec.tagName === 'circle' || spec.tagName === 'ellipse') {
-        const shapeEl = doc.createElementNS('http://www.w3.org/2000/svg', spec.tagName);
-        const excludedAttrs = new Set(['d', 'id', 'cx', 'cy', 'r', 'rx', 'ry']);
-        Array.from(el.attributes).forEach((attr) => {
-          if (!excludedAttrs.has(attr.name)) {
-            shapeEl.setAttribute(attr.name, attr.value);
+    if (replacements && replacements.size > 0) {
+      replacements.forEach(({ spec, originalName, groupId, groupName }, markerId) => {
+        const el = doc.getElementById(markerId);
+        if (!el) return;
+
+        let finalEl = el;
+
+        if (spec && (spec.tagName === 'circle' || spec.tagName === 'ellipse')) {
+          const shapeEl = doc.createElementNS('http://www.w3.org/2000/svg', spec.tagName);
+          const excludedAttrs = new Set(['d', 'id', 'cx', 'cy', 'r', 'rx', 'ry']);
+          Array.from(el.attributes).forEach((attr) => {
+            if (!excludedAttrs.has(attr.name)) {
+              shapeEl.setAttribute(attr.name, attr.value);
+            }
+          });
+          Object.entries(spec.attrs).forEach(([k, v]) => shapeEl.setAttribute(k, v));
+          if (originalName) {
+            shapeEl.setAttribute('id', originalName);
           }
-        });
-        Object.entries(spec.attrs).forEach(([k, v]) => shapeEl.setAttribute(k, v));
-        if (originalName) {
-          shapeEl.setAttribute('id', originalName);
-        }
-        el.parentNode?.replaceChild(shapeEl, el);
-      } else {
-        el.setAttribute('d', spec.d);
-        if (originalName) {
-          el.setAttribute('id', originalName);
+          el.parentNode?.replaceChild(shapeEl, el);
+          finalEl = shapeEl;
         } else {
-          el.removeAttribute('id');
+          if (spec?.d) {
+            el.setAttribute('d', spec.d);
+          }
+          if (originalName) {
+            el.setAttribute('id', originalName);
+          } else {
+            el.removeAttribute('id');
+          }
         }
-      }
-    });
+
+        SvgExportHelper._copyInheritedSvgStyles(finalEl, svgRoot);
+        if (groupId) {
+          if (!groupedBuckets.has(groupId)) {
+            groupedBuckets.set(groupId, {
+              groupName: groupName || 'Grupo',
+              elements: []
+            });
+          }
+          groupedBuckets.get(groupId).elements.push(finalEl);
+        }
+      });
+    }
+
+    if (svgRoot && groupedBuckets.size > 0) {
+      groupedBuckets.forEach(({ groupName, elements }, groupId) => {
+        const groupEl = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+        groupEl.setAttribute('id', groupName);
+        groupEl.setAttribute('data-group-id', groupId);
+        groupEl.setAttribute('data-group-name', groupName);
+        elements.forEach((memberEl) => {
+          groupEl.appendChild(memberEl);
+        });
+        svgRoot.appendChild(groupEl);
+      });
+    }
+
+    const technicalLayerNames = new Set([
+      CANVAS_LAYERS.HUD,
+      CANVAS_LAYERS.NODES,
+      CANVAS_LAYERS.DRAW,
+      CANVAS_LAYERS.POINTS
+    ].filter(Boolean));
+
+    let removedAny = true;
+    while (removedAny) {
+      removedAny = false;
+      doc.querySelectorAll('g').forEach((g) => {
+        if (g.hasAttribute('data-group-id')) return;
+        const gId = g.getAttribute('id') || '';
+        if (g.children.length === 0) {
+          g.remove();
+          removedAny = true;
+        } else if (technicalLayerNames.has(gId)) {
+          while (g.firstChild) {
+            SvgExportHelper._copyInheritedSvgStyles(g.firstChild, g.parentNode);
+            g.parentNode?.insertBefore(g.firstChild, g);
+          }
+          g.remove();
+          removedAny = true;
+        }
+      });
+    }
 
     return new XMLSerializer().serializeToString(doc);
   }
@@ -264,10 +373,17 @@ export class SvgExportHelper {
 
         SvgExportHelper._restoreRealEntityStyles(ent, service, runtime);
         const exactSpec = SvgExportHelper._buildExactSvgPrimitive(ent, EXPORT_PRECISION);
-        if (exactSpec) {
+        const groupId = rawEnt?.data?.groupId || ent.data?.groupId || null;
+        const groupName = rawEnt?.data?.groupName || ent.data?.groupName || null;
+        if (exactSpec || groupId) {
           const markerId = `__carpincho_prim_${markerCounter++}__`;
           savedEntityNames.push({ ent, prevName: ent.name });
-          primitiveReplacements.set(markerId, { spec: exactSpec, originalName: ent.name || '' });
+          primitiveReplacements.set(markerId, {
+            spec: exactSpec,
+            originalName: ent.name || '',
+            groupId,
+            groupName
+          });
           ent.name = markerId;
         }
 

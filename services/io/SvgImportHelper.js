@@ -368,22 +368,49 @@ export class SvgImportHelper {
 
   static extractExactSvgPrimitivesMap(svgString) {
     const primitiveSpecsById = new Map();
-    if (!svgString || typeof DOMParser === 'undefined') return { sanitizedSvg: svgString, primitiveSpecsById };
+    const groupMetaById = new Map();
+    if (!svgString || typeof DOMParser === 'undefined') {
+      return { sanitizedSvg: svgString, primitiveSpecsById, groupMetaById };
+    }
 
     const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
-    if (doc.querySelector('parsererror')) return { sanitizedSvg: svgString, primitiveSpecsById };
+    if (doc.querySelector('parsererror')) {
+      return { sanitizedSvg: svgString, primitiveSpecsById, groupMetaById };
+    }
 
     let counter = 0;
 
+    const findAncestorGroupMeta = (el) => {
+      let cur = el?.parentNode;
+      while (cur && cur.nodeType === 1) {
+        if (cur.tagName && cur.tagName.toLowerCase() === 'g' && cur.hasAttribute('data-group-id')) {
+          return {
+            groupId: cur.getAttribute('data-group-id'),
+            groupName: cur.getAttribute('data-group-name') || cur.getAttribute('id') || 'Grupo'
+          };
+        }
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+
+    const ensureMarkerId = (el) => {
+      const existing = el.getAttribute('id') || '';
+      if (existing.startsWith('__carpincho_exact_prim_')) return existing;
+      const markerId = `__carpincho_exact_prim_${counter++}__`;
+      el.setAttribute('id', markerId);
+      return markerId;
+    };
+
     doc.querySelectorAll('circle').forEach((el) => {
+      const isPoint = el.getAttribute('data-entity-type') === 'point';
       if (SvgImportHelper.hasAncestorTransform(el)) return;
       const cx = Number(el.getAttribute('cx') ?? 0);
       const cy = Number(el.getAttribute('cy') ?? 0);
       const r = Number(el.getAttribute('r') ?? 0);
       if (![cx, cy, r].every(Number.isFinite) || r <= 1e-6) return;
-      const markerId = `__carpincho_exact_prim_${counter++}__`;
-      primitiveSpecsById.set(markerId, { kind: 'circle', cx, cy, r });
-      el.setAttribute('id', markerId);
+      const markerId = ensureMarkerId(el);
+      primitiveSpecsById.set(markerId, { kind: isPoint ? 'point' : 'circle', cx, cy, r });
     });
 
     doc.querySelectorAll('ellipse').forEach((el) => {
@@ -394,9 +421,8 @@ export class SvgImportHelper {
       const ry = Number(el.getAttribute('ry') ?? 0);
       const rotationAngle = SvgImportHelper.parseRotateTransformDeg(el.getAttribute('transform'));
       if (![cx, cy, rx, ry, rotationAngle].every(Number.isFinite) || rx <= 1e-6 || ry <= 1e-6) return;
-      const markerId = `__carpincho_exact_prim_${counter++}__`;
+      const markerId = ensureMarkerId(el);
       primitiveSpecsById.set(markerId, { kind: 'ellipse', cx, cy, rx, ry, rotationAngle });
-      el.setAttribute('id', markerId);
     });
 
     doc.querySelectorAll('rect').forEach((el) => {
@@ -410,24 +436,32 @@ export class SvgImportHelper {
       const rotationAngle = SvgImportHelper.parseRotateTransformDeg(el.getAttribute('transform'));
       if (![x, y, width, height, rotationAngle].every(Number.isFinite) || width <= 1e-6 || height <= 1e-6) return;
       const cornerRadius = Math.max(0, Number.isFinite(rx) && rx > 0 ? rx : (Number.isFinite(ry) ? ry : 0));
-      const markerId = `__carpincho_exact_prim_${counter++}__`;
+      const markerId = ensureMarkerId(el);
       primitiveSpecsById.set(markerId, { kind: 'rect', x, y, width, height, rotationAngle, cornerRadius });
-      el.setAttribute('id', markerId);
     });
 
     doc.querySelectorAll('path[d]').forEach((pathEl) => {
       if (SvgImportHelper.hasAncestorTransform(pathEl)) return;
       const parsedArc = SvgImportHelper.parseExactSvgArcCommand(pathEl.getAttribute('d'));
       if (!parsedArc) return;
-      const markerId = `__carpincho_exact_prim_${counter++}__`;
+      const markerId = ensureMarkerId(pathEl);
       primitiveSpecsById.set(markerId, { kind: 'arc', ...parsedArc });
-      pathEl.setAttribute('id', markerId);
     });
 
-    if (primitiveSpecsById.size === 0) return { sanitizedSvg: svgString, primitiveSpecsById };
+    doc.querySelectorAll('circle, ellipse, rect, path, line, polyline, polygon').forEach((el) => {
+      const groupMeta = findAncestorGroupMeta(el);
+      if (!groupMeta) return;
+      const markerId = ensureMarkerId(el);
+      groupMetaById.set(markerId, groupMeta);
+    });
+
+    if (primitiveSpecsById.size === 0 && groupMetaById.size === 0) {
+      return { sanitizedSvg: svgString, primitiveSpecsById, groupMetaById };
+    }
     return {
       sanitizedSvg: new XMLSerializer().serializeToString(doc),
-      primitiveSpecsById
+      primitiveSpecsById,
+      groupMetaById
     };
   }
 }
